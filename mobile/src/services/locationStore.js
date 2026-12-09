@@ -105,6 +105,51 @@ export const DEFAULT_LOCATION = {
   musicTag: 'Tamil hits',
 };
 
+const COUNTRY_CODE_MAP = Object.fromEntries(
+  COUNTRIES_AND_STATES.map((c) => [c.countryCode.toUpperCase(), c])
+);
+
+const COUNTRY_NAME_MAP = Object.fromEntries(
+  COUNTRIES_AND_STATES.map((c) => [c.countryName.toLowerCase(), c])
+);
+
+export function getCountryDisplayName(codeOrName) {
+  const raw = String(codeOrName || '').trim();
+  if (!raw) return DEFAULT_LOCATION.countryName;
+  const byCode = COUNTRY_CODE_MAP[raw.toUpperCase()];
+  if (byCode) return byCode.countryName;
+  const cleanedSlug = raw.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const byName = COUNTRY_NAME_MAP[cleanedSlug.toLowerCase()];
+  if (byName) return byName.countryName;
+  return cleanedSlug
+    .split(' ')
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''))
+    .join(' ');
+}
+
+export function normalizeLocation(input) {
+  if (!input || typeof input !== 'object') return DEFAULT_LOCATION;
+  const codeGuess = String(input.countryCode || '').trim().toUpperCase();
+  const nameGuess = String(input.countryName || '').replace(/[-_]+/g, ' ').trim().toLowerCase();
+
+  const matchedCountry =
+    COUNTRY_CODE_MAP[codeGuess] ||
+    COUNTRY_NAME_MAP[nameGuess] ||
+    COUNTRIES_AND_STATES[0];
+
+  const matchedState =
+    matchedCountry.states.find(
+      (s) => s.name.toLowerCase() === String(input.state || '').trim().toLowerCase()
+    ) || matchedCountry.states[0];
+
+  return {
+    countryCode: matchedCountry.countryCode,
+    countryName: matchedCountry.countryName,
+    state: matchedState.name,
+    musicTag: matchedState.musicTag,
+  };
+}
+
 const LOCATION_FILE = FileSystem.documentDirectory
   ? `${FileSystem.documentDirectory}airbeats_location.json`
   : null;
@@ -119,9 +164,7 @@ export const locationStore = {
       if (!info.exists) return cachedLocation;
       const raw = await FileSystem.readAsStringAsync(LOCATION_FILE);
       const parsed = JSON.parse(raw);
-      if (parsed?.countryCode && parsed?.state) {
-        cachedLocation = parsed;
-      }
+      cachedLocation = normalizeLocation(parsed);
       return cachedLocation;
     } catch {
       return cachedLocation;
@@ -129,10 +172,10 @@ export const locationStore = {
   },
 
   async save(location) {
-    cachedLocation = location;
+    cachedLocation = normalizeLocation(location);
     if (LOCATION_FILE) {
       try {
-        await FileSystem.writeAsStringAsync(LOCATION_FILE, JSON.stringify(location));
+        await FileSystem.writeAsStringAsync(LOCATION_FILE, JSON.stringify(cachedLocation));
       } catch {
         // Keep in-memory selection if disk write fails.
       }

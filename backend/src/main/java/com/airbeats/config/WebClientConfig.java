@@ -14,7 +14,7 @@ import java.time.Duration;
 @Configuration
 public class WebClientConfig {
 
-    private static final int MAX_IN_MEMORY_BYTES = 1024 * 1024;
+    private static final int MAX_IN_MEMORY_BYTES = 2560 * 1024;
 
     @Bean(name = "spotifyAuthWebClient")
     public WebClient spotifyAuthWebClient(
@@ -26,6 +26,16 @@ public class WebClientConfig {
     public WebClient spotifyApiWebClient(
             @Value("${app.spotify.api-base-url:https://api.spotify.com/v1}") String apiBaseUrl) {
         return buildSafeWebClient(apiBaseUrl);
+    }
+
+    @Bean(name = "youtubeWebClient")
+    public WebClient youtubeWebClient() {
+        return buildSafeWebClient("https://www.youtube.com");
+    }
+
+    @Bean(name = "saavnWebClient")
+    public WebClient saavnWebClient() {
+        return buildSafeWebClient("https://www.jiosaavn.com");
     }
 
     @Bean(name = "audiusWebClient")

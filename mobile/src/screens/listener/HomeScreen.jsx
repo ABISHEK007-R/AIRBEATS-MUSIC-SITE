@@ -22,12 +22,14 @@ import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { COLORS, RADII } from '../../theme/colors';
+import { getCountryDisplayName } from '../../services/locationStore';
 import { formatDurationMs } from '../../utils/formatDuration';
 
 export function HomeScreen() {
   const { isAdmin, setAdminPreviewListenerMode } = useAuth();
   const { location, setPickerVisible } = useLocation();
   const { currentTrack, recentTracks, playTrack } = usePlayer();
+  const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
   const [topTracks, setTopTracks] = useState([]);
   const [playlists, setPlaylists] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -128,7 +130,7 @@ export function HomeScreen() {
             Top 10 in {location.state}
           </Text>
           <Text style={styles.locationSub}>
-            {location.countryName} • Popular regional & national hits
+            {countryDisplay} • Full-length popular hits
           </Text>
         </View>
         <TouchableOpacity
@@ -171,7 +173,7 @@ export function HomeScreen() {
           >
             <Ionicons name="location" size={14} color={COLORS.primary} />
             <Text style={styles.locationBtnText} numberOfLines={1}>
-              {location.state}, {location.countryCode}
+              {location.state}, {countryDisplay}
             </Text>
             <Ionicons name="chevron-down" size={13} color={COLORS.textMuted} />
           </TouchableOpacity>
@@ -182,7 +184,7 @@ export function HomeScreen() {
         <View style={styles.center}>
           <ActivityIndicator size="large" color={COLORS.primary} />
           <Text style={styles.loadingHint}>
-            Loading Top 10 for {location.state}, {location.countryName}...
+            Loading Top 10 for {location.state}, {countryDisplay}...
           </Text>
         </View>
       ) : (
@@ -296,7 +298,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: RADII.pill,
-    maxWidth: 168,
+    maxWidth: 196,
   },
   locationBtnText: {
     color: COLORS.text,

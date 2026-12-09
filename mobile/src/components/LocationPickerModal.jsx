@@ -72,7 +72,7 @@ export function LocationPickerModal() {
                   onPress={() => handleOpenCountry(c.countryCode)}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {c.countryName} ({c.countryCode})
+                    {c.countryName}
                   </Text>
                 </TouchableOpacity>
               );

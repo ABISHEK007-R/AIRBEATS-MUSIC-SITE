@@ -5,7 +5,11 @@ const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 // Hard ringtone, notification, alarm, and SFX exclusion patterns
 const RINGTONE_OR_SFX_RE =
-  /\b(ringtone|ring\s*tone|caller\s*tune|hellotune|jio\s*tune|notification|alert\s*tone|alarm\s*tone|sfx|sound\s*effect|sample\s*pack|snippet|teaser|promo|type\s*beat|karaoke|instrumental\s*ringtone|sms\s*tone|message\s*tone)\b/i;
+  /\b(ringtone|ring\s*tone|caller\s*tune|hellotune|jio\s*tune|notification|alert\s*tone|alarm\s*tone|sfx|sound\s*effect|sample\s*pack|snippet|teaser|promo|whatsapp\s*status|sms\s*tone|message\s*tone)\b/i;
+
+// Unoriginal edits / covers / remixes used to prioritize official original releases
+const UNORIGINAL_MODIFIER_RE =
+  /\b(cover|tribute|karaoke|instrumental|8d\s*audio|8d|slowed|reverb|sped\s*up|nightcore|lofi|lo-fi|remix|mashup|reaction|tutorial|loop|1\s*hour|extended\s*loop)\b/i;
 
 const BLOCKED_EXTENSIONS = [
   '.exe', '.msi', '.bat', '.cmd', '.sh', '.ps1', '.vbs', '.apk', '.aab',
@@ -14,27 +18,38 @@ const BLOCKED_EXTENSIONS = [
   '.zip', '.rar', '.7z', '.tar', '.gz', '.iso', '.dmg', '.pkg',
 ];
 
-const ALLOWED_AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.aac', '.ogg', '.wav', '.flac'];
+const ALLOWED_AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.aac', '.ogg', '.wav', '.flac', '.mp4'];
 const ALLOWED_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
 
+// Strictly full-length audio CDNs only — NO 30-second preview hosts.
 const TRUSTED_AUDIO_HOSTS = [
+  'aac.saavncdn.com',
+  '.saavncdn.com',
   'api.audius.co',
   'creatornode.audius.co',
   '.audius.co',
-  'audio-ssl.itunes.apple.com',
-  '.dzcdn.net',
-  'p.scdn.co',
   'www.soundhelix.com',
 ];
 
 const TRUSTED_ARTWORK_HOSTS = [
+  '.saavncdn.com',
+  'i.ytimg.com',
+  'yt3.ggpht.com',
   '.mzstatic.com',
-  '.dzcdn.net',
-  'i.scdn.co',
+  '.audius.co',
   '.open-audio-validator.com',
   '.monophonic.digital',
-  '.audius.co',
 ];
+
+function decodeHtmlEntities(str) {
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
 
 function matchesHost(host, patterns) {
   return patterns.some((pattern) => {
@@ -76,7 +91,8 @@ function parseSafeHttpsUrl(rawUrl) {
 export const mediaSafety = {
   sanitizeText(raw, maxLen = 160, fallback = '') {
     if (typeof raw !== 'string') return fallback;
-    const cleaned = raw
+    const decoded = decodeHtmlEntities(raw);
+    const cleaned = decoded
       .replace(CONTROL_CHARS_RE, ' ')
       .replace(HTML_TAG_RE, '')
       .replace(SCRIPT_RE, '')
@@ -86,33 +102,41 @@ export const mediaSafety = {
     return cleaned.length <= maxLen ? cleaned : cleaned.slice(0, maxLen).trim();
   },
 
-  isRingtoneOrJunkTrack({ title, albumName, genre, durationMs, externalSource }) {
+  isRingtoneOrJunkTrack({ title, albumName, genre, durationMs }) {
     const combined = `${title || ''} ${albumName || ''} ${genre || ''}`;
     if (RINGTONE_OR_SFX_RE.test(combined)) {
       return true;
     }
-    const minDurationMs = externalSource === 'ITUNES' ? 75000 : 90000;
-    if (Number(durationMs || 0) < minDurationMs) {
-      return true;
-    }
-    return false;
+    // Strictly reject any clip or short preview under 60 seconds.
+    return Number(durationMs || 0) < 60000;
+  },
+
+  hasUnoriginalModifier(text, query = '') {
+    const qLower = String(query || '').toLowerCase();
+    const match = UNORIGINAL_MODIFIER_RE.exec(String(text || ''));
+    if (!match) return false;
+    return !qLower.includes(match[1].toLowerCase());
   },
 
   validateTrustedAudioUrl(rawUrl) {
     const parsed = parseSafeHttpsUrl(rawUrl);
     if (!parsed) return null;
     const host = parsed.hostname.toLowerCase();
-    if (!matchesHost(host, TRUSTED_AUDIO_HOSTS)) return null;
-
     const path = parsed.pathname.toLowerCase();
+
+    // Explicitly block known 30-second preview subdomains/paths
+    if (host.startsWith('preview.') || host === 'p.scdn.co' || host.includes('itunes.apple.com') || path.includes('preview')) {
+      return null;
+    }
+
+    if (!matchesHost(host, TRUSTED_AUDIO_HOSTS)) return null;
     if (BLOCKED_EXTENSIONS.some((ext) => path.endsWith(ext))) return null;
 
-    const isSpotifyPreview = host === 'p.scdn.co' && path.startsWith('/mp3-preview/');
     const isAudiusStream =
       (host === 'api.audius.co' && path.includes('/tracks/') && path.endsWith('/stream')) ||
       (host.endsWith('audius.co') && path.startsWith('/tracks/cidstream/'));
 
-    if (!isSpotifyPreview && !isAudiusStream && !ALLOWED_AUDIO_EXTENSIONS.some((ext) => path.endsWith(ext))) {
+    if (!isAudiusStream && !ALLOWED_AUDIO_EXTENSIONS.some((ext) => path.endsWith(ext))) {
       return null;
     }
     return parsed.toString();
@@ -127,20 +151,25 @@ export const mediaSafety = {
     const path = parsed.pathname.toLowerCase();
     if (BLOCKED_EXTENSIONS.some((ext) => path.endsWith(ext))) return null;
 
-    const isSpotifyImg = host === 'i.scdn.co' && path.startsWith('/image/');
-    if (!isSpotifyImg && !ALLOWED_IMAGE_EXTENSIONS.some((ext) => path.endsWith(ext))) {
+    const isYtAvatar = host === 'yt3.ggpht.com';
+    if (!isYtAvatar && !ALLOWED_IMAGE_EXTENSIONS.some((ext) => path.endsWith(ext))) {
       return null;
     }
     return parsed.toString();
   },
 
   isValidAudioContentType(contentType) {
-    if (typeof contentType !== 'string') return false;
+    if (typeof contentType !== 'string') return true;
     const lower = contentType.toLowerCase();
-    return lower.startsWith('audio/') || lower.startsWith('application/ogg');
+    return (
+      lower.startsWith('audio/') ||
+      lower.startsWith('application/ogg') ||
+      lower.startsWith('video/mp4') ||
+      lower.startsWith('application/octet-stream')
+    );
   },
 
-  sanitizeTrack(track, { filterRingtones = false } = {}) {
+  sanitizeTrack(track, { filterRingtones = true } = {}) {
     if (!track || typeof track !== 'object') return null;
     const playbackUrl = this.validateTrustedAudioUrl(track.playbackUrl || track.streamUrl || track.previewUrl);
     if (!playbackUrl) return null;
@@ -157,7 +186,6 @@ export const mediaSafety = {
         albumName,
         genre,
         durationMs: track.durationMs,
-        externalSource: track.externalSource,
       })
     ) {
       return null;
@@ -173,7 +201,7 @@ export const mediaSafety = {
       playbackUrl,
       premiumOnly: false,
       streamable: true,
-      audioQualityKbps: 320,
+      audioQualityKbps: track.audioQualityKbps || 320,
       adFree: true,
     };
   },

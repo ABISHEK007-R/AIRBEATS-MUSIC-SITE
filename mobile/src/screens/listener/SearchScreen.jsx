@@ -19,10 +19,12 @@ import { TrackRow } from '../../components/TrackRow';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { COLORS, RADII } from '../../theme/colors';
+import { getCountryDisplayName } from '../../services/locationStore';
 
 export function SearchScreen() {
   const { location, setPickerVisible } = useLocation();
   const { currentTrack, playTrack } = usePlayer();
+  const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [playlists, setPlaylists] = useState([]);
@@ -95,12 +97,12 @@ export function SearchScreen() {
           >
             <Ionicons name="location" size={14} color={COLORS.primary} />
             <Text style={styles.locationBtnText} numberOfLines={1}>
-              {location.state}, {location.countryCode}
+              {location.state}, {countryDisplay}
             </Text>
           </TouchableOpacity>
         </View>
         <Text style={styles.sub}>
-          Official song search • Ringtones & SFX filtered out
+          YouTube-verified official search • Full songs only
         </Text>
 
         <View style={styles.searchBar}>
@@ -155,7 +157,7 @@ export function SearchScreen() {
               <Text style={styles.empty}>
                 {query.trim()
                   ? 'No full matching songs found. Try an artist or song title.'
-                  : `Search songs tailored for ${location.state}, ${location.countryName}.`}
+                  : `Search full songs tailored for ${location.state}, ${countryDisplay}.`}
               </Text>
             </View>
           }
@@ -227,7 +229,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: RADII.pill,
-    maxWidth: 168,
+    maxWidth: 196,
   },
   locationBtnText: {
     color: COLORS.text,

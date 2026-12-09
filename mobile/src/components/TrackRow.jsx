@@ -5,8 +5,6 @@ import { COLORS, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
 export function TrackRow({ track, isActive, rank, onPlay, onAddToPlaylist }) {
-  const isFullTrack = track.externalSource === 'AUDIUS' || track.externalSource === 'INTERNAL';
-
   return (
     <TouchableOpacity
       style={[styles.row, isActive && styles.rowActive]}
@@ -40,10 +38,8 @@ export function TrackRow({ track, isActive, rank, onPlay, onAddToPlaylist }) {
           <Text style={styles.subtitle} numberOfLines={1}>
             {track.artistName} • {formatDurationMs(track.durationMs)}
           </Text>
-          <View style={[styles.badge, isFullTrack ? styles.fullBadge : styles.clipBadge]}>
-            <Text style={[styles.badgeText, isFullTrack ? styles.fullText : styles.clipText]}>
-              {isFullTrack ? 'FULL' : 'CLIP'}
-            </Text>
+          <View style={[styles.badge, styles.fullBadge]}>
+            <Text style={[styles.badgeText, styles.fullText]}>FULL</Text>
           </View>
         </View>
       </View>

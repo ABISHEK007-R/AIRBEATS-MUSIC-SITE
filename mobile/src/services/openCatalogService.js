@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { mediaSafety } from '../utils/mediaSafety';
-import { DEFAULT_LOCATION } from './locationStore';
+import { decryptSaavnMediaUrl } from '../utils/saavnCrypto';
+import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
 
 const STARTER_TRACKS = [
   {
@@ -113,9 +114,9 @@ let localPlaylists = [
 const trackCache = new Map(STARTER_TRACKS.map((t) => [t.id, t]));
 
 const safeExternalHttp = axios.create({
-  timeout: 7000,
-  maxContentLength: 1500000,
-  maxBodyLength: 1500000,
+  timeout: 6500,
+  maxContentLength: 2500000,
+  maxBodyLength: 2500000,
   maxRedirects: 0,
   headers: { Accept: 'application/json' },
 });
@@ -137,75 +138,246 @@ function normalizeWords(text) {
     .filter((w) => w.length > 1);
 }
 
-function scoreTrackRelevance(track, query, location) {
-  const qLower = (query || '').toLowerCase().trim();
-  const titleLower = (track.title || '').toLowerCase();
-  const artistLower = (track.artistName || '').toLowerCase();
-  const combined = `${titleLower} ${artistLower}`;
+function parseYouTubeDurationMs(lengthStr) {
+  if (typeof lengthStr !== 'string') return 0;
+  const parts = lengthStr.trim().split(':').map((p) => Number(p));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000;
+  if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+  return 0;
+}
+
+function parseYouTubeViews(viewsText) {
+  if (typeof viewsText !== 'string') return 0;
+  const upper = viewsText.toUpperCase();
+  const numericMatch = upper.match(/([\d,.]+)\s*([KMB])?/);
+  if (!numericMatch) return 0;
+  const base = Number(numericMatch[1].replace(/,/g, ''));
+  if (Number.isNaN(base)) return 0;
+  const unit = numericMatch[2];
+  if (unit === 'B') return Math.round(base * 1_000_000_000);
+  if (unit === 'M') return Math.round(base * 1_000_000);
+  if (unit === 'K') return Math.round(base * 1_000);
+  return Math.round(base);
+}
+
+function cleanYouTubeMusicTitle(rawTitle, ownerName) {
+  let cleaned = String(rawTitle || '')
+    .replace(/\[[^\]]*(official|audio|video|4k|hd|lyrics|mv|visualizer)[^\]]*\]/gi, ' ')
+    .replace(/\([^)]*(official|audio|video|4k|hd|lyrics|mv|visualizer|full\s*song)[^)]*\)/gi, ' ')
+    .replace(/\|.*$/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let artist = String(ownerName || '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/VEVO$/i, '')
+    .trim();
+
+  const dashIdx = cleaned.indexOf(' - ');
+  if (dashIdx > 0 && dashIdx < 48) {
+    const left = cleaned.slice(0, dashIdx).trim();
+    const right = cleaned.slice(dashIdx + 3).trim();
+    if (left && right) {
+      artist = left;
+      cleaned = right;
+    }
+  }
+
+  return {
+    canonicalTitle: mediaSafety.sanitizeText(cleaned, 140, rawTitle),
+    canonicalArtist: mediaSafety.sanitizeText(artist, 120, ownerName),
+  };
+}
+
+function scoreYouTubeCandidate(cand, query, location) {
+  const qLower = String(query || '').toLowerCase().trim();
+  const rawTitle = String(cand.rawTitle || '');
+  const titleLower = rawTitle.toLowerCase();
+  const ownerLower = String(cand.ownerName || '').toLowerCase();
+  const cleanTitleLower = String(cand.canonicalTitle || '').toLowerCase();
   const queryWords = normalizeWords(qLower);
 
   let score = 0;
-  if (titleLower === qLower) score += 140;
-  else if (titleLower.startsWith(qLower)) score += 90;
-  else if (titleLower.includes(qLower)) score += 60;
 
-  if (artistLower.includes(qLower)) score += 45;
+  if (cleanTitleLower === qLower) score += 140;
+  else if (cleanTitleLower.startsWith(qLower) || titleLower.includes(qLower)) score += 90;
 
   if (queryWords.length > 0) {
-    const matchedWords = queryWords.filter((w) => combined.includes(w)).length;
-    score += Math.round((matchedWords / queryWords.length) * 55);
+    const combined = `${titleLower} ${ownerLower}`;
+    const hits = queryWords.filter((w) => combined.includes(w)).length;
+    score += Math.round((hits / queryWords.length) * 80);
   }
 
-  // Prefer full-length streams over 30s preview clips when relevance is similar.
-  if (track.externalSource === 'AUDIUS' || track.externalSource === 'INTERNAL') {
-    score += 35;
+  // Originality signals (official artist / label / official upload)
+  if (cand.isVerifiedArtist) score += 75;
+  else if (cand.isVerifiedChannel) score += 45;
+
+  if (ownerLower.endsWith('- topic') || /(t-series|sony\s*music|saregama|zee\s*music|universal|warner|atlantic|republic|hybe|vevo)/i.test(ownerLower)) {
+    score += 55;
   }
 
-  // Penalize unofficial covers / karaoke / tributes.
-  if (/\b(cover|tribute|karaoke|instrumental|8d|slowed|reverb|sped up)\b/i.test(titleLower)) {
-    score -= 35;
+  if (/\b(official\s*audio|official\s*music\s*video)\b/i.test(titleLower)) score += 50;
+  else if (/\b(official\s*video|official\s*lyric|full\s*song|lyrical)\b/i.test(titleLower)) score += 35;
+
+  // Strongly penalize covers, remixes, slowed/sped-up edits, karaoke, 8D, live bootlegs unless requested
+  if (mediaSafety.hasUnoriginalModifier(rawTitle, query)) {
+    score -= 130;
   }
 
-  // Location / state cultural flavor bonus
-  const tagWords = normalizeWords(location?.musicTag || '');
-  if (tagWords.some((w) => combined.includes(w) || (track.genre || '').toLowerCase().includes(w))) {
-    score += 20;
+  // Standard full-song length check (1m50s to 6m20s)
+  if (cand.durationMs >= 110000 && cand.durationMs <= 380000) {
+    score += 25;
   }
 
-  score += Math.min(20, Math.round((track.popularityScore || 50) / 5));
+  // Popularity weight (log scale on YouTube view count)
+  score += Math.min(68, Math.round(Math.log10(Math.max(10, cand.viewsCount || 10)) * 7));
+
+  const countryName = getCountryDisplayName(location?.countryName || location?.countryCode).toLowerCase();
+  if (countryName && `${titleLower} ${ownerLower}`.includes(countryName)) {
+    score += 12;
+  }
+
   return score;
 }
 
-function findFullLengthAudiusMatch(title, artistName, audiusTracks) {
-  const titleWords = normalizeWords(title);
-  const artistWords = normalizeWords(artistName);
-  if (titleWords.length === 0) return null;
+async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit = 8) {
+  const gl = (location?.countryCode || 'IN').toUpperCase();
+  try {
+    const { data } = await safeExternalHttp.post(
+      'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
+      {
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20241120.01.00',
+            hl: 'en',
+            gl,
+          },
+        },
+        query,
+      },
+      { timeout: 5500 }
+    );
 
-  for (const aud of audiusTracks) {
-    const audTitle = (aud.title || '').toLowerCase();
-    const audArtist = (aud.artistName || '').toLowerCase();
-    const titleHit = titleWords.slice(0, 2).every((w) => audTitle.includes(w));
-    const artistHit = artistWords.length === 0 || artistWords.some((w) => audArtist.includes(w) || audTitle.includes(w));
-    if (titleHit && artistHit) {
-      return aud;
+    const sections =
+      data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+    const candidates = [];
+
+    for (const section of sections) {
+      const items = section?.itemSectionRenderer?.contents || [];
+      for (const item of items) {
+        const v = item?.videoRenderer;
+        if (!v || !v.videoId) continue;
+
+        const rawTitle = mediaSafety.sanitizeText(v?.title?.runs?.[0]?.text || '', 180, '');
+        const ownerName = mediaSafety.sanitizeText(v?.ownerText?.runs?.[0]?.text || '', 120, '');
+        const durationMs = parseYouTubeDurationMs(v?.lengthText?.simpleText || '');
+        if (!rawTitle || durationMs < 60000 || durationMs > 900000) continue;
+        if (mediaSafety.isRingtoneOrJunkTrack({ title: rawTitle, durationMs })) continue;
+
+        const badges = Array.isArray(v?.ownerBadges) ? v.ownerBadges : [];
+        const badgeStyles = badges.map((b) => b?.metadataBadgeRenderer?.style || '');
+        const isVerifiedArtist = badgeStyles.includes('BADGE_STYLE_TYPE_VERIFIED_ARTIST');
+        const isVerifiedChannel = badgeStyles.includes('BADGE_STYLE_TYPE_VERIFIED');
+        const viewsCount = parseYouTubeViews(v?.viewCountText?.simpleText || '');
+        const { canonicalTitle, canonicalArtist } = cleanYouTubeMusicTitle(rawTitle, ownerName);
+
+        const cand = {
+          videoId: mediaSafety.sanitizeText(String(v.videoId), 32, ''),
+          rawTitle,
+          canonicalTitle,
+          canonicalArtist,
+          ownerName,
+          durationMs,
+          viewsCount,
+          isVerifiedArtist,
+          isVerifiedChannel,
+          artworkUrl: `https://i.ytimg.com/vi/${encodeURIComponent(String(v.videoId))}/hqdefault.jpg`,
+        };
+        cand.ytScore = scoreYouTubeCandidate(cand, query, location);
+        candidates.push(cand);
+      }
     }
+
+    return candidates.sort((a, b) => b.ytScore - a.ytScore).slice(0, limit);
+  } catch {
+    return [];
   }
-  return null;
 }
 
-async function fetchAudiusTracks(query, limit = 20) {
+async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 15) {
+  try {
+    const { data } = await safeExternalHttp.get('https://www.jiosaavn.com/api.php', {
+      params: {
+        __call: 'search.getResults',
+        _format: 'json',
+        _marker: '0',
+        cc: (countryCode || 'IN').toLowerCase(),
+        includeMetaTags: '1',
+        n: Math.min(Math.max(limit, 1), 25),
+        q: query,
+      },
+      timeout: 6000,
+    });
+
+    const items = Array.isArray(data?.results) ? data.results : [];
+    const results = [];
+    for (const item of items) {
+      if (results.length >= limit) break;
+      const durationSec = Number(item?.duration) || 0;
+      if (durationSec < 60 || !item?.encrypted_media_url) continue;
+
+      const has320 = item['320kbps'] === 'true' || item['320kbps'] === true;
+      const fullStreamUrl = decryptSaavnMediaUrl(item.encrypted_media_url, has320);
+      if (!fullStreamUrl) continue;
+
+      const rawArt = typeof item.image === 'string'
+        ? item.image.replace(/^http:\/\//i, 'https://').replace('150x150', '500x500')
+        : null;
+
+      const track = mediaSafety.sanitizeTrack(
+        {
+          id: hashStringToPositiveInt(`saavn-${item.id || item.song}-${item.primary_artists || ''}`),
+          externalSource: 'SAAVN',
+          externalTrackId: mediaSafety.sanitizeText(String(item.id || ''), 64, 'saavn'),
+          title: item.song || item.title,
+          artistName: item.primary_artists || item.singers || item.more_info?.music || 'Unknown Artist',
+          albumName: item.album || 'Single',
+          albumArtUrl: rawArt,
+          playbackUrl: fullStreamUrl,
+          durationMs: durationSec * 1000,
+          genre: item.language ? item.language[0].toUpperCase() + item.language.slice(1) : 'Official Audio',
+          explicitContent: item.explicit_content === 1 || item.explicit_content === '1',
+          audioQualityKbps: has320 ? 320 : 160,
+          popularityScore: Math.min(100, 72 + Math.round(Math.log10(Math.max(10, Number(item.play_count) || 1000)) * 4)),
+        },
+        { filterRingtones: true }
+      );
+      if (track) {
+        trackCache.set(track.id, track);
+        results.push(track);
+      }
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchAudiusTracks(query, limit = 12) {
   try {
     const { data } = await safeExternalHttp.get('https://api.audius.co/v1/tracks/search', {
       params: { query, app_name: 'AirBeats' },
+      timeout: 5500,
     });
     const items = Array.isArray(data?.data) ? data.data : [];
     const results = [];
     for (const item of items) {
       if (results.length >= limit) break;
       const durationSec = Number(item.duration) || 0;
-      if (durationSec < 90 || item.is_streamable === false || !item.id) {
-        continue;
-      }
+      if (durationSec < 90 || item.is_streamable === false || !item.id) continue;
+
       const safeId = mediaSafety.sanitizeText(String(item.id), 64, '');
       if (!safeId) continue;
 
@@ -221,8 +393,9 @@ async function fetchAudiusTracks(query, limit = 20) {
           albumArtUrl: item.artwork?.['480x480'] || item.artwork?.['150x150'] || null,
           playbackUrl: streamEndpoint,
           durationMs: durationSec * 1000,
-          genre: item.genre,
+          genre: item.genre || 'Independent',
           explicitContent: false,
+          audioQualityKbps: 320,
           popularityScore: Math.min(100, 60 + Math.round(Math.log10(Math.max(10, Number(item.play_count) || 10)) * 7)),
         },
         { filterRingtones: true }
@@ -238,94 +411,81 @@ async function fetchAudiusTracks(query, limit = 20) {
   }
 }
 
-async function fetchItunesSearch(query, countryCode = 'IN', limit = 20) {
+async function fetchCountryChartTitles(countryCode = 'IN', limit = 14) {
   try {
-    const { data } = await safeExternalHttp.get('https://itunes.apple.com/search', {
-      params: {
-        term: query,
-        country: (countryCode || 'IN').toLowerCase(),
-        media: 'music',
-        entity: 'song',
-        limit: Math.min(Math.max(limit, 1), 25),
-      },
-    });
-    const items = Array.isArray(data?.results) ? data.results : [];
-    const results = [];
-    for (const item of items) {
-      const rawArt = typeof item.artworkUrl100 === 'string'
-        ? item.artworkUrl100.replace('100x100bb', '500x500bb')
-        : null;
-      const track = mediaSafety.sanitizeTrack(
-        {
-          id: Number(item.trackId) || Date.now() + results.length,
-          externalSource: 'ITUNES',
-          externalTrackId: String(item.trackId || ''),
-          title: item.trackName,
-          artistName: item.artistName,
-          albumName: item.collectionName,
-          albumArtUrl: rawArt,
-          playbackUrl: item.previewUrl,
-          durationMs: Math.max(1000, Number(item.trackTimeMillis) || 0),
-          genre: item.primaryGenreName,
-          explicitContent: item.trackExplicitness === 'explicit',
-          popularityScore: 85,
-        },
-        { filterRingtones: true }
-      );
-      if (track) {
-        trackCache.set(track.id, track);
-        results.push(track);
-      }
+    const cc = (countryCode || 'IN').toLowerCase();
+    const { data } = await safeExternalHttp.get(
+      `https://itunes.apple.com/${cc}/rss/topsongs/limit=${Math.min(limit + 4, 25)}/json`,
+      { timeout: 5500 }
+    );
+    const entries = Array.isArray(data?.feed?.entry) ? data.feed.entry : [];
+    const list = [];
+    for (const entry of entries) {
+      const title = mediaSafety.sanitizeText(entry?.['im:name']?.label || '', 140, '');
+      const artistName = mediaSafety.sanitizeText(entry?.['im:artist']?.label || '', 120, '');
+      if (!title || mediaSafety.isRingtoneOrJunkTrack({ title, durationMs: 180000 })) continue;
+      list.push({ title, artistName });
     }
-    return results;
+    return list.slice(0, limit);
   } catch {
     return [];
   }
 }
 
-async function fetchItunesCountryTopChart(countryCode = 'IN', limit = 12) {
-  try {
-    const cc = (countryCode || 'IN').toLowerCase();
-    const { data } = await safeExternalHttp.get(
-      `https://itunes.apple.com/${cc}/rss/topsongs/limit=${Math.min(limit + 5, 25)}/json`
-    );
-    const entries = Array.isArray(data?.feed?.entry) ? data.feed.entry : [];
-    const results = [];
-    for (const entry of entries) {
-      if (results.length >= limit) break;
-      const links = Array.isArray(entry.link) ? entry.link : [];
-      const audioLink = links.find((l) => l?.attributes?.type?.includes('audio'))?.attributes?.href;
-      const images = Array.isArray(entry['im:image']) ? entry['im:image'] : [];
-      const art = images[images.length - 1]?.label || null;
-      const idStr = entry.id?.attributes?.['im:id'] || String(results.length + 1);
-      const durationMs = Number(links.find((l) => l?.['im:duration'])?.['im:duration']?.label) || 180000;
+function scoreResolvedTrack(track, query, ytCandidates = [], location = DEFAULT_LOCATION) {
+  const qLower = String(query || '').toLowerCase().trim();
+  const titleLower = (track.title || '').toLowerCase();
+  const artistLower = (track.artistName || '').toLowerCase();
+  const combined = `${titleLower} ${artistLower}`;
+  const queryWords = normalizeWords(qLower);
 
-      const track = mediaSafety.sanitizeTrack(
-        {
-          id: Number(idStr) || hashStringToPositiveInt(`rss-${cc}-${idStr}`),
-          externalSource: 'ITUNES',
-          externalTrackId: String(idStr),
-          title: entry['im:name']?.label,
-          artistName: entry['im:artist']?.label,
-          albumName: entry['im:collection']?.['im:name']?.label || 'Top Chart',
-          albumArtUrl: art,
-          playbackUrl: audioLink,
-          durationMs,
-          genre: entry.category?.attributes?.label || 'Top Hits',
-          explicitContent: false,
-          popularityScore: 98 - results.length,
-        },
-        { filterRingtones: true }
-      );
-      if (track) {
-        trackCache.set(track.id, track);
-        results.push(track);
-      }
-    }
-    return results;
-  } catch {
-    return [];
+  let score = 0;
+  if (titleLower === qLower) score += 130;
+  else if (titleLower.startsWith(qLower)) score += 90;
+  else if (titleLower.includes(qLower)) score += 65;
+
+  if (artistLower.includes(qLower)) score += 45;
+
+  if (queryWords.length > 0) {
+    const hits = queryWords.filter((w) => combined.includes(w)).length;
+    score += Math.round((hits / queryWords.length) * 65);
   }
+
+  // Match against top YouTube verified original results
+  for (let i = 0; i < Math.min(3, ytCandidates.length); i += 1) {
+    const yt = ytCandidates[i];
+    const ytTitleWords = normalizeWords(yt.canonicalTitle);
+    const ytArtistWords = normalizeWords(yt.canonicalArtist);
+    const titleMatched =
+      ytTitleWords.length > 0 &&
+      ytTitleWords.slice(0, 3).every((w) => titleLower.includes(w));
+    const artistMatched =
+      ytArtistWords.length === 0 ||
+      ytArtistWords.some((w) => artistLower.includes(w) || titleLower.includes(w));
+
+    if (titleMatched && artistMatched) {
+      const ytBonus = (3 - i) * 45 + (yt.isVerifiedArtist ? 40 : 15);
+      score += ytBonus;
+      break;
+    }
+  }
+
+  // Prefer official full-length high-bitrate CDN over fan uploads unless fan upload matches better
+  if (track.externalSource === 'SAAVN') score += 45;
+
+  // Strongly penalize covers, remixes, slowed/reverb, karaoke unless user asked for them
+  if (mediaSafety.hasUnoriginalModifier(track.title, query)) {
+    score -= 110;
+  }
+
+  // Regional language / culture flavor alignment
+  const tagWords = normalizeWords(location?.musicTag || '');
+  if (tagWords.some((w) => combined.includes(w) || (track.genre || '').toLowerCase().includes(w))) {
+    score += 18;
+  }
+
+  score += Math.min(30, Math.round((track.popularityScore || 60) / 3));
+  return score;
 }
 
 export const openCatalogService = {
@@ -335,49 +495,59 @@ export const openCatalogService = {
 
   async getLocationTop10(location = DEFAULT_LOCATION) {
     const cc = (location?.countryCode || 'IN').toUpperCase();
-    const stateQuery = location?.musicTag || `${location?.state || ''} hits`;
+    const countryName = getCountryDisplayName(location?.countryName || cc);
+    const stateTag = location?.musicTag || `${location?.state || ''} hits`;
 
-    const [countryChart, stateHits, audiusPool] = await Promise.all([
-      fetchItunesCountryTopChart(cc, 10),
-      fetchItunesSearch(stateQuery, cc, 10),
-      fetchAudiusTracks(stateQuery, 12),
+    // Discover official Country chart titles + regional YouTube verified hits in parallel
+    const [chartEntries, ytRegional, saavnStateHits, audiusPool] = await Promise.all([
+      fetchCountryChartTitles(cc, 10),
+      searchYouTubeVerified(`${location?.state || ''} ${countryName} ${stateTag} official song`, location, 6),
+      fetchSaavnFullTracks(stateTag, cc, 10),
+      fetchAudiusTracks(`${stateTag} ${countryName}`, 10),
     ]);
 
-    // Interleave state regional hits + country Top 10 chart and upgrade with full-length Audius streams when matched.
-    const combined = [];
-    const seenKeys = new Set();
-    const maxLen = Math.max(stateHits.length, countryChart.length);
-
-    for (let i = 0; i < maxLen && combined.length < 10; i += 1) {
-      for (const candidate of [stateHits[i], countryChart[i]]) {
-        if (!candidate || combined.length >= 10) continue;
-        const key = `${candidate.title.toLowerCase()}|${candidate.artistName.toLowerCase()}`;
-        if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
-
-        const fullMatch = findFullLengthAudiusMatch(candidate.title, candidate.artistName, audiusPool);
-        if (fullMatch) {
-          const upgraded = {
-            ...candidate,
-            externalSource: 'AUDIUS',
-            playbackUrl: fullMatch.playbackUrl,
-            durationMs: fullMatch.durationMs,
-          };
-          trackCache.set(upgraded.id, upgraded);
-          combined.push(upgraded);
-        } else {
-          combined.push(candidate);
-        }
+    // Merge target chart titles (regional YouTube verified + official country chart) to resolve as full songs
+    const chartQueries = [];
+    for (let i = 0; i < Math.max(chartEntries.length, ytRegional.length); i += 1) {
+      if (ytRegional[i]) {
+        chartQueries.push(`${ytRegional[i].canonicalTitle} ${ytRegional[i].canonicalArtist}`.trim());
+      }
+      if (chartEntries[i]) {
+        chartQueries.push(`${chartEntries[i].title} ${chartEntries[i].artistName}`.trim());
       }
     }
 
-    if (combined.length > 0) {
-      return combined.slice(0, 10);
+    const resolvedFromCharts = await Promise.all(
+      chartQueries.slice(0, 10).map((q) => fetchSaavnFullTracks(q, cc, 2))
+    );
+
+    const picked = [];
+    const seen = new Set();
+
+    const addUnique = (track) => {
+      if (!track || picked.length >= 10) return;
+      if (mediaSafety.hasUnoriginalModifier(track.title, '')) return;
+      const key = `${track.title.toLowerCase()}|${track.artistName.toLowerCase()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      trackCache.set(track.id, track);
+      picked.push(track);
+    };
+
+    // Interleave regional state full hits and resolved country Top 10 hits
+    const maxLen = Math.max(saavnStateHits.length, resolvedFromCharts.length);
+    for (let i = 0; i < maxLen && picked.length < 10; i += 1) {
+      addUnique(saavnStateHits[i]);
+      addUnique(resolvedFromCharts[i]?.[0]);
     }
-    if (audiusPool.length > 0) {
-      return audiusPool.slice(0, 10);
+
+    // Backfill remaining slots up to 10 from full-length Audius or Country hits
+    for (const candidate of [...saavnStateHits, ...audiusPool]) {
+      if (picked.length >= 10) break;
+      addUnique(candidate);
     }
-    return STARTER_TRACKS.slice(0, 10);
+
+    return picked.length > 0 ? picked.slice(0, 10) : STARTER_TRACKS.slice(0, 10);
   },
 
   async searchOpenProviders(query, limit = 20, location = DEFAULT_LOCATION) {
@@ -386,45 +556,65 @@ export const openCatalogService = {
 
     const cc = (location?.countryCode || 'IN').toUpperCase();
 
-    const [audiusTracks, itunesTracks] = await Promise.all([
-      fetchAudiusTracks(cleanQuery, 20),
-      fetchItunesSearch(cleanQuery, cc, 20),
-    ]);
+    // Step 1: Search YouTube FIRST and rank candidates by popularity + originality
+    const ytVerified = await searchYouTubeVerified(cleanQuery, location, 8);
+    const primaryYt = ytVerified[0];
+    const secondaryYt = ytVerified[1];
 
-    // Merge official iTunes matches (upgraded with full-length Audius streams when matched) + Audius full-length matches.
-    const merged = [];
-    const seen = new Set();
-
-    for (const itTrack of itunesTracks) {
-      const key = `${itTrack.title.toLowerCase()}|${itTrack.artistName.toLowerCase()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-
-      const fullMatch = findFullLengthAudiusMatch(itTrack.title, itTrack.artistName, audiusTracks);
-      if (fullMatch) {
-        const upgraded = {
-          ...itTrack,
-          externalSource: 'AUDIUS',
-          playbackUrl: fullMatch.playbackUrl,
-          durationMs: fullMatch.durationMs,
-        };
-        trackCache.set(upgraded.id, upgraded);
-        merged.push(upgraded);
-      } else {
-        merged.push(itTrack);
+    const searchQueries = [cleanQuery];
+    if (primaryYt) {
+      const canonicalQuery = `${primaryYt.canonicalTitle} ${primaryYt.canonicalArtist}`.trim();
+      if (canonicalQuery && canonicalQuery.toLowerCase() !== cleanQuery.toLowerCase()) {
+        searchQueries.push(canonicalQuery);
+      }
+    }
+    if (secondaryYt) {
+      const altQuery = `${secondaryYt.canonicalTitle} ${secondaryYt.canonicalArtist}`.trim();
+      if (altQuery && !searchQueries.some((q) => q.toLowerCase() === altQuery.toLowerCase())) {
+        searchQueries.push(altQuery);
       }
     }
 
-    for (const audTrack of audiusTracks) {
-      const key = `${audTrack.title.toLowerCase()}|${audTrack.artistName.toLowerCase()}`;
+    // Step 2: Resolve verified FULL-LENGTH audio streams (ZERO 30-second previews)
+    const saavnBatches = await Promise.all(
+      searchQueries.map((q) => fetchSaavnFullTracks(q, cc, 12))
+    );
+    const audiusTracks = await fetchAudiusTracks(searchQueries[searchQueries.length > 1 ? 1 : 0], 12);
+
+    const merged = [];
+    const seen = new Set();
+
+    for (const track of [...saavnBatches.flat(), ...audiusTracks]) {
+      const key = `${track.title.toLowerCase()}|${track.artistName.toLowerCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      merged.push(audTrack);
+
+      // Attach verified YouTube metadata signals if matched with primary YouTube original
+      let enriched = track;
+      if (primaryYt) {
+        const ytTitleWords = normalizeWords(primaryYt.canonicalTitle);
+        const tLower = track.title.toLowerCase();
+        if (ytTitleWords.length > 0 && ytTitleWords.slice(0, 2).every((w) => tLower.includes(w))) {
+          enriched = {
+            ...track,
+            popularityScore: Math.max(
+              track.popularityScore || 75,
+              Math.min(100, 70 + Math.round(Math.log10(Math.max(10, primaryYt.viewsCount || 1000)) * 3))
+            ),
+          };
+          trackCache.set(enriched.id, enriched);
+        }
+      }
+      merged.push(enriched);
     }
 
     if (merged.length > 0) {
       return merged
-        .sort((a, b) => scoreTrackRelevance(b, cleanQuery, location) - scoreTrackRelevance(a, cleanQuery, location))
+        .sort(
+          (a, b) =>
+            scoreResolvedTrack(b, cleanQuery, ytVerified, location) -
+            scoreResolvedTrack(a, cleanQuery, ytVerified, location)
+        )
         .slice(0, limit);
     }
 
@@ -441,12 +631,13 @@ export const openCatalogService = {
   async verifyStreamUrl(rawUrl) {
     const safeInitial = mediaSafety.validateTrustedAudioUrl(rawUrl);
     if (!safeInitial) return null;
+
     if (!safeInitial.includes('api.audius.co/v1/tracks/')) {
       return safeInitial;
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 7000);
     try {
       const res = await fetch(safeInitial, {
         method: 'HEAD',

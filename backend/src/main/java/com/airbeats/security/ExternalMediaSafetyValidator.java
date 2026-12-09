@@ -26,7 +26,9 @@ public class ExternalMediaSafetyValidator {
             Pattern.compile("[\\u0000-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]");
     private static final Pattern IPV4_PATTERN = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
     private static final Pattern RINGTONE_OR_SFX_PATTERN = Pattern.compile(
-            "(?i)\\b(ringtone|ring\\s*tone|caller\\s*tune|hellotune|jio\\s*tune|notification|alert\\s*tone|alarm\\s*tone|sfx|sound\\s*effect|sample\\s*pack|snippet|teaser|promo|type\\s*beat|karaoke|sms\\s*tone|message\\s*tone)\\b");
+            "(?i)\\b(ringtone|ring\\s*tone|caller\\s*tune|hellotune|jio\\s*tune|notification|alert\\s*tone|alarm\\s*tone|sfx|sound\\s*effect|sample\\s*pack|snippet|teaser|promo|whatsapp\\s*status|sms\\s*tone|message\\s*tone)\\b");
+    private static final Pattern UNORIGINAL_MODIFIER_PATTERN = Pattern.compile(
+            "(?i)\\b(cover|tribute|karaoke|instrumental|8d\\s*audio|8d|slowed|reverb|sped\\s*up|nightcore|lofi|lo-fi|remix|mashup|reaction|tutorial|loop|1\\s*hour|extended\\s*loop)\\b");
 
     public boolean isRingtoneOrJunk(String title, String album, String genre, int durationMs, String source) {
         String combined = (title == null ? "" : title) + " "
@@ -35,8 +37,15 @@ public class ExternalMediaSafetyValidator {
         if (RINGTONE_OR_SFX_PATTERN.matcher(combined).find()) {
             return true;
         }
-        int minDurationMs = "ITUNES".equalsIgnoreCase(source) ? 75000 : 90000;
-        return durationMs < minDurationMs;
+        return durationMs < 60000;
+    }
+
+    public boolean hasUnoriginalModifier(String text, String query) {
+        if (!StringUtils.hasText(text)) return false;
+        var m = UNORIGINAL_MODIFIER_PATTERN.matcher(text);
+        if (!m.find()) return false;
+        String qLower = query == null ? "" : query.toLowerCase(Locale.ROOT);
+        return !qLower.contains(m.group(1).toLowerCase(Locale.ROOT));
     }
 
     private static final Set<String> BLOCKED_EXTENSIONS = Set.of(
@@ -47,7 +56,7 @@ public class ExternalMediaSafetyValidator {
     );
 
     private static final Set<String> ALLOWED_AUDIO_EXTENSIONS = Set.of(
-            ".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac"
+            ".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac", ".mp4"
     );
 
     private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of(
@@ -55,29 +64,36 @@ public class ExternalMediaSafetyValidator {
     );
 
     private static final List<String> TRUSTED_AUDIO_HOST_SUFFIXES = List.of(
+            "aac.saavncdn.com",
+            ".saavncdn.com",
             "api.audius.co",
             "creatornode.audius.co",
             ".audius.co",
-            "audio-ssl.itunes.apple.com",
-            ".dzcdn.net",
-            "p.scdn.co",
             "www.soundhelix.com"
     );
 
     private static final List<String> TRUSTED_ARTWORK_HOST_SUFFIXES = List.of(
+            ".saavncdn.com",
+            "i.ytimg.com",
+            "yt3.ggpht.com",
             ".mzstatic.com",
-            ".dzcdn.net",
-            "i.scdn.co",
+            ".audius.co",
             ".open-audio-validator.com",
-            ".monophonic.digital",
-            ".audius.co"
+            ".monophonic.digital"
     );
 
     public String sanitizeText(String raw, int maxLen, String fallback) {
         if (!StringUtils.hasText(raw)) {
             return fallback;
         }
-        String cleaned = CONTROL_CHARS_PATTERN.matcher(raw).replaceAll(" ");
+        String decoded = raw
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#039;", "'")
+                .replace("&#39;", "'")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">");
+        String cleaned = CONTROL_CHARS_PATTERN.matcher(decoded).replaceAll(" ");
         cleaned = HTML_TAG_PATTERN.matcher(cleaned).replaceAll("");
         cleaned = SCRIPT_PROTOCOL_PATTERN.matcher(cleaned).replaceAll("");
         cleaned = cleaned.replaceAll("\\s+", " ").trim();
@@ -93,17 +109,23 @@ public class ExternalMediaSafetyValidator {
             return null;
         }
         String host = uri.getHost().toLowerCase(Locale.ROOT);
+        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        // Strictly reject 30-second preview subdomains and paths
+        if (host.startsWith("preview.")
+                || "p.scdn.co".equals(host)
+                || host.contains("itunes.apple.com")
+                || path.contains("preview")) {
+            return null;
+        }
         if (!matchesTrustedHost(host, TRUSTED_AUDIO_HOST_SUFFIXES)) {
             return null;
         }
-        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
         if (hasBlockedExtension(path)) {
             return null;
         }
-        boolean isSpotifyPreview = "p.scdn.co".equals(host) && path.startsWith("/mp3-preview/");
         boolean isAudiusStream = ("api.audius.co".equals(host) && path.contains("/tracks/") && path.endsWith("/stream"))
                 || (host.endsWith("audius.co") && path.startsWith("/tracks/cidstream/"));
-        if (!isSpotifyPreview && !isAudiusStream && !hasAllowedExtension(path, ALLOWED_AUDIO_EXTENSIONS)) {
+        if (!isAudiusStream && !hasAllowedExtension(path, ALLOWED_AUDIO_EXTENSIONS)) {
             return null;
         }
         return uri.toString();
@@ -122,8 +144,8 @@ public class ExternalMediaSafetyValidator {
         if (hasBlockedExtension(path)) {
             return null;
         }
-        boolean isSpotifyImage = "i.scdn.co".equals(host) && path.startsWith("/image/");
-        if (!isSpotifyImage && !hasAllowedExtension(path, ALLOWED_IMAGE_EXTENSIONS)) {
+        boolean isYtAvatar = "yt3.ggpht.com".equals(host);
+        if (!isYtAvatar && !hasAllowedExtension(path, ALLOWED_IMAGE_EXTENSIONS)) {
             return null;
         }
         return uri.toString();
@@ -131,10 +153,13 @@ public class ExternalMediaSafetyValidator {
 
     public boolean isValidAudioContentType(String contentType) {
         if (!StringUtils.hasText(contentType)) {
-            return false;
+            return true;
         }
         String lower = contentType.toLowerCase(Locale.ROOT);
-        return lower.startsWith("audio/") || lower.startsWith("application/ogg");
+        return lower.startsWith("audio/")
+                || lower.startsWith("application/ogg")
+                || lower.startsWith("video/mp4")
+                || lower.startsWith("application/octet-stream");
     }
 
     private URI parseSafeHttpsUri(String rawUrl) {
