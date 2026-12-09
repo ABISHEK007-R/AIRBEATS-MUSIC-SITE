@@ -1,18 +1,15 @@
 package com.airbeats.service;
 
-import com.airbeats.dto.request.LoginRequest;
-import com.airbeats.dto.request.RefreshTokenRequest;
-import com.airbeats.dto.request.RegisterRequest;
+import com.airbeats.dto.request.*;
 import com.airbeats.dto.response.AuthResponse;
+import com.airbeats.dto.response.MessageResponse;
 import com.airbeats.dto.response.UserProfileResponse;
-import com.airbeats.entity.RefreshToken;
-import com.airbeats.entity.Role;
-import com.airbeats.entity.RoleName;
-import com.airbeats.entity.User;
+import com.airbeats.entity.*;
 import com.airbeats.exception.AccountLockedException;
 import com.airbeats.exception.DuplicateResourceException;
 import com.airbeats.exception.ResourceNotFoundException;
 import com.airbeats.exception.UnauthorizedException;
+import com.airbeats.repository.PasswordResetTokenRepository;
 import com.airbeats.repository.RefreshTokenRepository;
 import com.airbeats.repository.RoleRepository;
 import com.airbeats.repository.UserRepository;
@@ -26,6 +23,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 
@@ -35,29 +34,41 @@ public class AuthService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
+    private final EmailService emailService;
     private final int maxFailedAttempts;
     private final int lockDurationMinutes;
+    private final int passwordResetExpirationMinutes;
+    private final String frontendBaseUrl;
 
     public AuthService(
             UserRepository userRepository,
             RoleRepository roleRepository,
             RefreshTokenRepository refreshTokenRepository,
+            PasswordResetTokenRepository passwordResetTokenRepository,
             PasswordEncoder passwordEncoder,
             AuthenticationManager authenticationManager,
             JwtTokenProvider jwtTokenProvider,
+            EmailService emailService,
             @Value("${app.security.max-failed-attempts:5}") int maxFailedAttempts,
-            @Value("${app.security.lock-duration-minutes:15}") int lockDurationMinutes) {
+            @Value("${app.security.lock-duration-minutes:15}") int lockDurationMinutes,
+            @Value("${app.security.password-reset-expiration-minutes:15}") int passwordResetExpirationMinutes,
+            @Value("${app.frontend.base-url:http://localhost:5173}") String frontendBaseUrl) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.jwtTokenProvider = jwtTokenProvider;
+        this.emailService = emailService;
         this.maxFailedAttempts = maxFailedAttempts;
         this.lockDurationMinutes = lockDurationMinutes;
+        this.passwordResetExpirationMinutes = passwordResetExpirationMinutes;
+        this.frontendBaseUrl = frontendBaseUrl.replaceAll("/+$", "");
     }
 
     @Transactional
@@ -123,7 +134,6 @@ public class AuthService {
                 .orElseThrow(() -> new UnauthorizedException("Invalid refresh token."));
 
         if (stored.isRevoked()) {
-            // Replay/reuse detection: revoke all active sessions for this user immediately.
             refreshTokenRepository.revokeAllActiveByUserId(stored.getUser().getId(), OffsetDateTime.now());
             throw new UnauthorizedException("Refresh token reuse detected. All sessions revoked.");
         }
@@ -139,7 +149,6 @@ public class AuthService {
             throw new UnauthorizedException("Account is inactive or locked.");
         }
 
-        // Rotate refresh token: revoke the consumed token before issuing a fresh pair.
         stored.setRevokedAt(OffsetDateTime.now());
         refreshTokenRepository.save(stored);
 
@@ -157,11 +166,78 @@ public class AuthService {
         });
     }
 
+    @Transactional
+    public MessageResponse forgotPassword(ForgotPasswordRequest request, String ipAddress) {
+        String normalizedEmail = request.email().trim().toLowerCase();
+
+        userRepository.findByEmailIgnoreCase(normalizedEmail)
+                .filter(User::isActive)
+                .ifPresent(user -> {
+                    OffsetDateTime now = OffsetDateTime.now();
+                    passwordResetTokenRepository.invalidateUnusedByUserId(user.getId(), now);
+
+                    String rawToken = jwtTokenProvider.generateOpaqueRefreshToken();
+                    PasswordResetToken resetToken = new PasswordResetToken();
+                    resetToken.setUser(user);
+                    resetToken.setTokenHash(jwtTokenProvider.hashToken(rawToken));
+                    resetToken.setExpiresAt(now.plusMinutes(passwordResetExpirationMinutes));
+                    resetToken.setRequestedIp(truncate(ipAddress, 45));
+                    passwordResetTokenRepository.save(resetToken);
+
+                    String resetLink = frontendBaseUrl + "/reset-password?token="
+                            + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
+                    emailService.sendPasswordResetEmail(user.getEmail(), user.getDisplayName(), resetLink);
+                });
+
+        // Always return identical generic message to prevent email enumeration.
+        return new MessageResponse(
+                "If an active account exists for that email, a password reset link has been sent.");
+    }
+
+    @Transactional
+    public MessageResponse resetPassword(ResetPasswordRequest request) {
+        String tokenHash = jwtTokenProvider.hashToken(request.token().trim());
+        PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid or expired password reset token."));
+
+        if (resetToken.isUsed() || resetToken.isExpired()) {
+            throw new IllegalArgumentException("Invalid or expired password reset token.");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        User user = resetToken.getUser();
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
+        userRepository.save(user);
+
+        resetToken.setUsedAt(now);
+        passwordResetTokenRepository.save(resetToken);
+
+        // Revoke all active refresh tokens so stolen sessions cannot persist after password reset.
+        refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+
+        return new MessageResponse("Your password has been reset successfully. Please sign in.");
+    }
+
     @Transactional(readOnly = true)
     public UserProfileResponse getCurrentUserProfile(String publicId) {
         User user = userRepository.findByPublicId(publicId)
                 .orElseThrow(() -> new ResourceNotFoundException("User profile not found."));
         return UserProfileResponse.from(user);
+    }
+
+    @Transactional
+    public UserProfileResponse updateCurrentUserProfile(String publicId, UpdateProfileRequest request) {
+        User user = userRepository.findByPublicId(publicId)
+                .orElseThrow(() -> new ResourceNotFoundException("User profile not found."));
+        if (request.displayName() != null && !request.displayName().isBlank()) {
+            user.setDisplayName(request.displayName().trim());
+        }
+        if (request.avatarUrl() != null) {
+            user.setAvatarUrl(request.avatarUrl().isBlank() ? null : request.avatarUrl().trim());
+        }
+        return UserProfileResponse.from(userRepository.save(user));
     }
 
     private void recordFailedLoginAttempt(User user) {

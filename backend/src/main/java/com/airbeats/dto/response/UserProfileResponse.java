@@ -13,7 +13,9 @@ public record UserProfileResponse(
         String displayName,
         String avatarUrl,
         List<String> roles,
+        String primaryRole,
         boolean premium,
+        boolean admin,
         OffsetDateTime createdAt
 ) {
     public static UserProfileResponse from(User user) {
@@ -21,7 +23,12 @@ public record UserProfileResponse(
                 .map(role -> role.getName().name())
                 .sorted()
                 .toList();
-        boolean isPremium = user.hasRole(RoleName.ROLE_PREMIUM_USER) || user.hasRole(RoleName.ROLE_ADMIN);
+        boolean isAdmin = user.hasRole(RoleName.ROLE_ADMIN);
+        boolean isPremium = user.hasRole(RoleName.ROLE_PREMIUM_USER) || isAdmin;
+        String primaryRole = isAdmin
+                ? RoleName.ROLE_ADMIN.name()
+                : (isPremium ? RoleName.ROLE_PREMIUM_USER.name() : RoleName.ROLE_USER.name());
+
         return new UserProfileResponse(
                 user.getPublicId(),
                 user.getUsername(),
@@ -29,7 +36,9 @@ public record UserProfileResponse(
                 user.getDisplayName(),
                 user.getAvatarUrl(),
                 roleNames,
+                primaryRole,
                 isPremium,
+                isAdmin,
                 user.getCreatedAt()
         );
     }

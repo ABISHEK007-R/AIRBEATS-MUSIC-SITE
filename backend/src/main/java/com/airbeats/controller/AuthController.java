@@ -1,9 +1,8 @@
 package com.airbeats.controller;
 
-import com.airbeats.dto.request.LoginRequest;
-import com.airbeats.dto.request.RefreshTokenRequest;
-import com.airbeats.dto.request.RegisterRequest;
+import com.airbeats.dto.request.*;
 import com.airbeats.dto.response.AuthResponse;
+import com.airbeats.dto.response.MessageResponse;
 import com.airbeats.dto.response.UserProfileResponse;
 import com.airbeats.security.UserPrincipal;
 import com.airbeats.service.AuthService;
@@ -65,6 +64,18 @@ public class AuthController {
     public ResponseEntity<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
         authService.logout(request);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<MessageResponse> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.forgotPassword(request, extractClientIp(servletRequest)));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<MessageResponse> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        return ResponseEntity.ok(authService.resetPassword(request));
     }
 
     @GetMapping("/me")

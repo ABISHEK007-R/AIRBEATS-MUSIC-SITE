@@ -81,6 +81,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.FORBIDDEN, "Forbidden", "You do not have permission to access this resource.", request);
     }
 
+    @ExceptionHandler(PaymentProcessingException.class)
+    public ResponseEntity<ApiErrorResponse> handlePaymentError(
+            PaymentProcessingException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_GATEWAY, "Payment Gateway Error", ex.getMessage(), request);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiErrorResponse> handleIllegalArgument(
             IllegalArgumentException ex, HttpServletRequest request) {
