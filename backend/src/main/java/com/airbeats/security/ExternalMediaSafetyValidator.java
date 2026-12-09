@@ -25,6 +25,19 @@ public class ExternalMediaSafetyValidator {
     private static final Pattern CONTROL_CHARS_PATTERN =
             Pattern.compile("[\\u0000-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]");
     private static final Pattern IPV4_PATTERN = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
+    private static final Pattern RINGTONE_OR_SFX_PATTERN = Pattern.compile(
+            "(?i)\\b(ringtone|ring\\s*tone|caller\\s*tune|hellotune|jio\\s*tune|notification|alert\\s*tone|alarm\\s*tone|sfx|sound\\s*effect|sample\\s*pack|snippet|teaser|promo|type\\s*beat|karaoke|sms\\s*tone|message\\s*tone)\\b");
+
+    public boolean isRingtoneOrJunk(String title, String album, String genre, int durationMs, String source) {
+        String combined = (title == null ? "" : title) + " "
+                + (album == null ? "" : album) + " "
+                + (genre == null ? "" : genre);
+        if (RINGTONE_OR_SFX_PATTERN.matcher(combined).find()) {
+            return true;
+        }
+        int minDurationMs = "ITUNES".equalsIgnoreCase(source) ? 75000 : 90000;
+        return durationMs < minDurationMs;
+    }
 
     private static final Set<String> BLOCKED_EXTENSIONS = Set.of(
             ".exe", ".msi", ".bat", ".cmd", ".sh", ".ps1", ".vbs", ".apk", ".aab",

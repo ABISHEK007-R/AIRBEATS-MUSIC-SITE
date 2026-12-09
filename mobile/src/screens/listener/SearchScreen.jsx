@@ -16,18 +16,27 @@ import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
 import { playlistApi } from '../../api/playlistApi';
 import { TrackRow } from '../../components/TrackRow';
+import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { COLORS, RADII } from '../../theme/colors';
 
-const QUICK_TAGS = ['Lofi', 'Electronic', 'Ambient', 'Indie', 'Chill', 'Acoustic'];
-
 export function SearchScreen() {
+  const { location, setPickerVisible } = useLocation();
   const { currentTrack, playTrack } = usePlayer();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [playlists, setPlaylists] = useState([]);
   const [searching, setSearching] = useState(false);
   const [selectedTrack, setSelectedTrack] = useState(null);
+
+  const quickTags = [
+    location.musicTag,
+    'Electronic',
+    'Ambient',
+    'Indie',
+    'Chill',
+    'Acoustic',
+  ];
 
   useEffect(() => {
     playlistApi.getMyPlaylists().then(setPlaylists).catch(() => {});
@@ -43,7 +52,7 @@ export function SearchScreen() {
     const handle = setTimeout(async () => {
       setSearching(true);
       try {
-        const data = await musicApi.search(trimmed, 20);
+        const data = await musicApi.search(trimmed, 20, location);
         setResults(data);
       } catch {
         setResults([]);
@@ -53,7 +62,7 @@ export function SearchScreen() {
     }, 350);
 
     return () => clearTimeout(handle);
-  }, [query]);
+  }, [query, location]);
 
   const handleOpenPlaylistModal = async (track) => {
     const latest = await playlistApi.getMyPlaylists().catch(() => []);
@@ -74,15 +83,31 @@ export function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <View style={styles.auroraTop} />
+
       <View style={styles.header}>
-        <Text style={styles.title}>Search</Text>
-        <Text style={styles.sub}>Full-length tracks from verified HTTPS open providers</Text>
+        <View style={styles.topRow}>
+          <Text style={styles.title}>Search</Text>
+          <TouchableOpacity
+            style={styles.locationBtn}
+            onPress={() => setPickerVisible(true)}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="location" size={14} color={COLORS.primary} />
+            <Text style={styles.locationBtnText} numberOfLines={1}>
+              {location.state}, {location.countryCode}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.sub}>
+          Official song search • Ringtones & SFX filtered out
+        </Text>
 
         <View style={styles.searchBar}>
           <Ionicons name="search" size={18} color={COLORS.primary} />
           <TextInput
             style={styles.input}
-            placeholder="Search any song, artist, or vibe..."
+            placeholder="Search official songs or artists..."
             placeholderTextColor={COLORS.textSubtle}
             value={query}
             onChangeText={setQuery}
@@ -100,7 +125,7 @@ export function SearchScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tagsRow}
         >
-          {QUICK_TAGS.map((tag) => {
+          {quickTags.map((tag) => {
             const active = query.trim().toLowerCase() === tag.toLowerCase();
             return (
               <TouchableOpacity
@@ -122,15 +147,15 @@ export function SearchScreen() {
       ) : (
         <FlatList
           data={results}
-          keyExtractor={(item) => String(item.id)}
+          keyExtractor={(item, idx) => `${item.id}-${idx}`}
           contentContainerStyle={styles.list}
           ListEmptyComponent={
             <View style={styles.emptyCard}>
               <Ionicons name="sparkles" size={24} color={COLORS.cyanAccent} />
               <Text style={styles.empty}>
                 {query.trim()
-                  ? 'No verified matching tracks found. Try another keyword or quick tag.'
-                  : 'Tap a quick tag above or type any song title to play full tracks.'}
+                  ? 'No full matching songs found. Try an artist or song title.'
+                  : `Search songs tailored for ${location.state}, ${location.countryName}.`}
               </Text>
             </View>
           }
@@ -174,14 +199,47 @@ export function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
+  safe: { flex: 1, backgroundColor: COLORS.bg, overflow: 'hidden' },
+  auroraTop: {
+    position: 'absolute',
+    top: -110,
+    right: -70,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: COLORS.auroraCyan,
+  },
   header: { padding: 16, gap: 10 },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   title: { color: COLORS.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.3 },
+  locationBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.surfaceGlass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: RADII.pill,
+    maxWidth: 168,
+  },
+  locationBtnText: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
   sub: { color: COLORS.textMuted, fontSize: 12 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceGlass,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.pill,
@@ -192,7 +250,7 @@ const styles = StyleSheet.create({
   input: { flex: 1, color: COLORS.text, paddingVertical: 13, fontSize: 15 },
   tagsRow: { gap: 8, paddingTop: 4 },
   tagPill: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceGlass,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.pill,
@@ -208,7 +266,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   list: { paddingHorizontal: 16, paddingBottom: 28 },
   emptyCard: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceGlass,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.card,

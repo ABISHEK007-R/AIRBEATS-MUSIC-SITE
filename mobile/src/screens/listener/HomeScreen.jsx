@@ -19,14 +19,16 @@ import { playlistApi } from '../../api/playlistApi';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import { TrackRow } from '../../components/TrackRow';
 import { useAuth } from '../../context/AuthContext';
+import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { COLORS, RADII } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
 
 export function HomeScreen() {
   const { isAdmin, setAdminPreviewListenerMode } = useAuth();
+  const { location, setPickerVisible } = useLocation();
   const { currentTrack, recentTracks, playTrack } = usePlayer();
-  const [tracks, setTracks] = useState([]);
+  const [topTracks, setTopTracks] = useState([]);
   const [playlists, setPlaylists] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -34,11 +36,11 @@ export function HomeScreen() {
 
   const loadData = useCallback(async () => {
     try {
-      const [featured, myPlaylists] = await Promise.all([
-        musicApi.getFeatured(20),
+      const [locationTop10, myPlaylists] = await Promise.all([
+        musicApi.getFeatured(10, location),
         playlistApi.getMyPlaylists(),
       ]);
-      setTracks(featured);
+      setTopTracks(locationTop10);
       setPlaylists(myPlaylists);
     } catch {
       Alert.alert('Load Error', 'Unable to load tracks right now.');
@@ -46,9 +48,10 @@ export function HomeScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [location]);
 
   useEffect(() => {
+    setLoading(true);
     loadData();
   }, [loadData]);
 
@@ -64,9 +67,9 @@ export function HomeScreen() {
     }
   };
 
-  const renderRecentHistoryHeader = () => (
+  const renderHomeHeader = () => (
     <View style={styles.sectionsWrap}>
-      <View style={styles.recentCard}>
+      <View style={styles.glassCard}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
             <Ionicons name="time" size={18} color={COLORS.cyanAccent} />
@@ -77,7 +80,7 @@ export function HomeScreen() {
 
         {recentTracks.length === 0 ? (
           <Text style={styles.recentEmpty}>
-            Tap any track below or search a song — your latest 10 played tracks will appear here.
+            Tap any song below or search — your latest 10 played tracks flow here automatically.
           </Text>
         ) : (
           <ScrollView
@@ -120,42 +123,74 @@ export function HomeScreen() {
       </View>
 
       <View style={styles.featuredHeader}>
-        <Text style={styles.sectionTitle}>Full-Length Featured Tracks</Text>
-        <Text style={styles.featuredHint}>No 30s Cutoff</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.sectionTitle}>
+            Top 10 in {location.state}
+          </Text>
+          <Text style={styles.locationSub}>
+            {location.countryName} • Popular regional & national hits
+          </Text>
+        </View>
+        <TouchableOpacity
+          style={styles.refreshMiniBtn}
+          onPress={() => setPickerVisible(true)}
+        >
+          <Text style={styles.refreshMiniText}>Change</Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
 
   return (
     <SafeAreaView style={styles.safe}>
+      <View style={styles.auroraTop} />
+      <View style={styles.auroraBottom} />
+
       <View style={styles.header}>
         <View style={styles.brandLeft}>
           <AirBeatsLogo size={42} />
           <View>
             <Text style={styles.greeting}>AirBeats</Text>
-            <Text style={styles.sub}>Aquamorphic Hi-Fi • 320 kbps</Text>
+            <Text style={styles.sub}>Life Flow Audio</Text>
           </View>
         </View>
-        {isAdmin && (
+
+        <View style={styles.headerRight}>
+          {isAdmin && (
+            <TouchableOpacity
+              style={styles.adminReturnBtn}
+              onPress={() => setAdminPreviewListenerMode(false)}
+            >
+              <Text style={styles.adminReturnText}>Admin</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
-            style={styles.adminReturnBtn}
-            onPress={() => setAdminPreviewListenerMode(false)}
+            style={styles.locationBtn}
+            onPress={() => setPickerVisible(true)}
+            activeOpacity={0.85}
           >
-            <Text style={styles.adminReturnText}>Admin View</Text>
+            <Ionicons name="location" size={14} color={COLORS.primary} />
+            <Text style={styles.locationBtnText} numberOfLines={1}>
+              {location.state}, {location.countryCode}
+            </Text>
+            <Ionicons name="chevron-down" size={13} color={COLORS.textMuted} />
           </TouchableOpacity>
-        )}
+        </View>
       </View>
 
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={COLORS.primary} />
+          <Text style={styles.loadingHint}>
+            Loading Top 10 for {location.state}, {location.countryName}...
+          </Text>
         </View>
       ) : (
         <FlatList
-          data={tracks}
-          keyExtractor={(item) => String(item.id)}
+          data={topTracks}
+          keyExtractor={(item, idx) => `${item.id}-${idx}`}
           contentContainerStyle={styles.list}
-          ListHeaderComponent={renderRecentHistoryHeader}
+          ListHeaderComponent={renderHomeHeader}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -166,11 +201,12 @@ export function HomeScreen() {
               tintColor={COLORS.primary}
             />
           }
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
             <TrackRow
               track={item}
+              rank={index + 1}
               isActive={currentTrack?.id === item.id}
-              onPlay={(t) => playTrack(t, tracks)}
+              onPlay={(t) => playTrack(t, topTracks)}
               onAddToPlaylist={(t) => setSelectedTrackForPlaylist(t)}
             />
           )}
@@ -209,7 +245,25 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
+  safe: { flex: 1, backgroundColor: COLORS.bg, overflow: 'hidden' },
+  auroraTop: {
+    position: 'absolute',
+    top: -120,
+    left: -70,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: COLORS.auroraEmerald,
+  },
+  auroraBottom: {
+    position: 'absolute',
+    bottom: 60,
+    right: -90,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: COLORS.auroraIndigo,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -217,28 +271,54 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 10,
+    gap: 8,
   },
   brandLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
-  greeting: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
-  sub: { color: COLORS.primary, fontSize: 11.5, fontWeight: '700', marginTop: 1 },
+  greeting: { color: COLORS.text, fontSize: 21, fontWeight: '900', letterSpacing: -0.3 },
+  sub: { color: COLORS.primary, fontSize: 11, fontWeight: '700' },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
+  locationBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.surfaceGlass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: RADII.pill,
+    maxWidth: 168,
+  },
+  locationBtnText: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
   adminReturnBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.15)',
     borderColor: COLORS.adminAccent,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: RADII.pill,
   },
-  adminReturnText: { color: COLORS.adminAccent, fontSize: 12, fontWeight: '700' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  adminReturnText: { color: COLORS.adminAccent, fontSize: 11.5, fontWeight: '700' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, paddingHorizontal: 24 },
+  loadingHint: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center' },
   list: { paddingHorizontal: 16, paddingBottom: 28 },
   sectionsWrap: { gap: 16, marginBottom: 12 },
-  recentCard: {
-    backgroundColor: COLORS.surface,
+  glassCard: {
+    backgroundColor: COLORS.surfaceGlass,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.card,
@@ -255,7 +335,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  sectionTitle: { color: COLORS.text, fontSize: 16, fontWeight: '800' },
+  sectionTitle: { color: COLORS.text, fontSize: 16.5, fontWeight: '800' },
   countBadge: {
     color: COLORS.cyanAccent,
     backgroundColor: 'rgba(34, 211, 238, 0.14)',
@@ -277,7 +357,7 @@ const styles = StyleSheet.create({
   recentTile: {
     width: 136,
     backgroundColor: COLORS.surfaceElevated,
-    borderRadius: 18,
+    borderRadius: RADII.tile,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: 10,
@@ -332,10 +412,23 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 2,
   },
-  featuredHint: {
+  locationSub: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  refreshMiniBtn: {
+    backgroundColor: COLORS.primaryGlow,
+    borderColor: COLORS.borderActive,
+    borderWidth: 1,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  refreshMiniText: {
     color: COLORS.primary,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   modalOverlay: {
     flex: 1,

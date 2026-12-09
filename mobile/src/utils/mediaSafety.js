@@ -3,6 +3,10 @@ const SCRIPT_RE = /(javascript:|vbscript:|data:|onerror\s*=|onload\s*=|onclick\s
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g;
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 
+// Hard ringtone, notification, alarm, and SFX exclusion patterns
+const RINGTONE_OR_SFX_RE =
+  /\b(ringtone|ring\s*tone|caller\s*tune|hellotune|jio\s*tune|notification|alert\s*tone|alarm\s*tone|sfx|sound\s*effect|sample\s*pack|snippet|teaser|promo|type\s*beat|karaoke|instrumental\s*ringtone|sms\s*tone|message\s*tone)\b/i;
+
 const BLOCKED_EXTENSIONS = [
   '.exe', '.msi', '.bat', '.cmd', '.sh', '.ps1', '.vbs', '.apk', '.aab',
   '.ipa', '.dll', '.so', '.dylib', '.jar', '.class', '.js', '.mjs', '.cjs',
@@ -82,6 +86,18 @@ export const mediaSafety = {
     return cleaned.length <= maxLen ? cleaned : cleaned.slice(0, maxLen).trim();
   },
 
+  isRingtoneOrJunkTrack({ title, albumName, genre, durationMs, externalSource }) {
+    const combined = `${title || ''} ${albumName || ''} ${genre || ''}`;
+    if (RINGTONE_OR_SFX_RE.test(combined)) {
+      return true;
+    }
+    const minDurationMs = externalSource === 'ITUNES' ? 75000 : 90000;
+    if (Number(durationMs || 0) < minDurationMs) {
+      return true;
+    }
+    return false;
+  },
+
   validateTrustedAudioUrl(rawUrl) {
     const parsed = parseSafeHttpsUrl(rawUrl);
     if (!parsed) return null;
@@ -124,17 +140,35 @@ export const mediaSafety = {
     return lower.startsWith('audio/') || lower.startsWith('application/ogg');
   },
 
-  sanitizeTrack(track) {
+  sanitizeTrack(track, { filterRingtones = false } = {}) {
     if (!track || typeof track !== 'object') return null;
     const playbackUrl = this.validateTrustedAudioUrl(track.playbackUrl || track.streamUrl || track.previewUrl);
     if (!playbackUrl) return null;
 
+    const title = this.sanitizeText(track.title, 160, 'Unknown Track');
+    const artistName = this.sanitizeText(track.artistName, 160, 'Unknown Artist');
+    const albumName = this.sanitizeText(track.albumName, 160, null);
+    const genre = this.sanitizeText(track.genre, 80, null);
+
+    if (
+      filterRingtones &&
+      this.isRingtoneOrJunkTrack({
+        title,
+        albumName,
+        genre,
+        durationMs: track.durationMs,
+        externalSource: track.externalSource,
+      })
+    ) {
+      return null;
+    }
+
     return {
       ...track,
-      title: this.sanitizeText(track.title, 160, 'Unknown Track'),
-      artistName: this.sanitizeText(track.artistName, 160, 'Unknown Artist'),
-      albumName: this.sanitizeText(track.albumName, 160, null),
-      genre: this.sanitizeText(track.genre, 80, null),
+      title,
+      artistName,
+      albumName,
+      genre,
       albumArtUrl: this.validateTrustedArtworkUrl(track.albumArtUrl),
       playbackUrl,
       premiumOnly: false,

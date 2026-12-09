@@ -5,7 +5,7 @@ import { COLORS, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
 export function TrackRow({ track, isActive, rank, onPlay, onAddToPlaylist }) {
-  const isFullTrack = (track.durationMs || 0) > 40000;
+  const isFullTrack = track.externalSource === 'AUDIUS' || track.externalSource === 'INTERNAL';
 
   return (
     <TouchableOpacity
@@ -40,11 +40,11 @@ export function TrackRow({ track, isActive, rank, onPlay, onAddToPlaylist }) {
           <Text style={styles.subtitle} numberOfLines={1}>
             {track.artistName} • {formatDurationMs(track.durationMs)}
           </Text>
-          {isFullTrack && (
-            <View style={styles.fullBadge}>
-              <Text style={styles.fullBadgeText}>FULL</Text>
-            </View>
-          )}
+          <View style={[styles.badge, isFullTrack ? styles.fullBadge : styles.clipBadge]}>
+            <Text style={[styles.badgeText, isFullTrack ? styles.fullText : styles.clipText]}>
+              {isFullTrack ? 'FULL' : 'CLIP'}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -131,17 +131,27 @@ const styles = StyleSheet.create({
     fontSize: 12,
     flexShrink: 1,
   },
-  fullBadge: {
-    backgroundColor: COLORS.primaryGlow,
+  badge: {
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 6,
   },
-  fullBadgeText: {
-    color: COLORS.primary,
+  fullBadge: {
+    backgroundColor: COLORS.primaryGlow,
+  },
+  clipBadge: {
+    backgroundColor: 'rgba(34, 211, 238, 0.14)',
+  },
+  badgeText: {
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5,
+  },
+  fullText: {
+    color: COLORS.primary,
+  },
+  clipText: {
+    color: COLORS.cyanAccent,
   },
   actionBtn: {
     marginRight: 8,

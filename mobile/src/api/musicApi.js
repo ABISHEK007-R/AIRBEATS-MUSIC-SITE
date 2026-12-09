@@ -1,48 +1,58 @@
 import { apiClient } from './apiClient';
 import { openCatalogService } from '../services/openCatalogService';
+import { DEFAULT_LOCATION } from '../services/locationStore';
 import { mediaSafety } from '../utils/mediaSafety';
 
 export const musicApi = {
-  async getFeatured(limit = 20) {
+  async getFeatured(limit = 10, location = DEFAULT_LOCATION) {
     try {
       const { data } = await apiClient.get('/tracks/featured', {
-        params: { limit },
+        params: {
+          limit,
+          country: location?.countryCode,
+          state: location?.state,
+        },
         timeout: 4500,
       });
       const safe = (Array.isArray(data) ? data : [])
-        .map((t) => mediaSafety.sanitizeTrack(t))
+        .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
         .filter(Boolean);
       if (safe.length > 0) {
         openCatalogService.cacheTracks(safe);
         return safe;
       }
     } catch {
-      // Fallback to open starter tracks if backend is offline.
+      // Fallback to direct location-aware Top 10 open sources when backend is offline.
     }
-    return openCatalogService.getFeaturedTracks(limit);
+    return openCatalogService.getLocationTop10(location);
   },
 
-  async search(query, limit = 20) {
+  async search(query, limit = 20, location = DEFAULT_LOCATION) {
     const cleanQuery = mediaSafety.sanitizeText(query, 100, '');
-    if (!cleanQuery) return this.getFeatured(limit);
+    if (!cleanQuery) return this.getFeatured(10, location);
 
     try {
       const { data } = await apiClient.get('/tracks/search', {
-        params: { q: cleanQuery, limit },
+        params: {
+          q: cleanQuery,
+          limit,
+          country: location?.countryCode,
+          state: location?.state,
+        },
         timeout: 6500,
       });
       const safe = (Array.isArray(data) ? data : [])
-        .map((t) => mediaSafety.sanitizeTrack(t))
+        .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
         .filter(Boolean);
       if (safe.length > 0) {
         openCatalogService.cacheTracks(safe);
         return safe;
       }
     } catch {
-      // Fall back to direct validated Audius/iTunes search when backend is offline.
+      // Fall back to direct validated ringtone-free search when backend is offline.
     }
 
-    return openCatalogService.searchOpenProviders(cleanQuery, limit);
+    return openCatalogService.searchOpenProviders(cleanQuery, limit, location);
   },
 
   async getStreamAccess(track) {

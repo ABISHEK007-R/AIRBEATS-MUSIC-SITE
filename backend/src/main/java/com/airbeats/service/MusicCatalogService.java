@@ -63,14 +63,15 @@ public class MusicCatalogService {
     }
 
     @Transactional
-    public List<TrackResponse> searchTracks(String query, int limit, UserPrincipal principal) {
+    public List<TrackResponse> searchTracks(
+            String query, int limit, String country, String state, UserPrincipal principal) {
         String safeQuery = safetyValidator.sanitizeText(query, 100, "");
         if (safeQuery.isEmpty()) {
-            return getFeaturedTracks(limit, principal);
+            return getFeaturedTracks(limit, country, state, principal);
         }
         int boundedLimit = Math.min(Math.max(limit, 1), 30);
 
-        List<Track> tracks = openMusicSearchService.searchOpenCatalog(safeQuery, boundedLimit);
+        List<Track> tracks = openMusicSearchService.searchOpenCatalog(safeQuery, boundedLimit, country, state);
         if (tracks.isEmpty()) {
             tracks = spotifyClientService.searchAndCacheTracks(safeQuery, boundedLimit);
         }
@@ -83,9 +84,20 @@ public class MusicCatalogService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
-    public List<TrackResponse> getFeaturedTracks(int limit, UserPrincipal principal) {
+    @Transactional
+    public List<TrackResponse> getFeaturedTracks(
+            int limit, String country, String state, UserPrincipal principal) {
         int boundedLimit = Math.min(Math.max(limit, 1), 30);
+        if (state != null && !state.isBlank()) {
+            String safeStateQuery = safetyValidator.sanitizeText(state + " hits", 100, "");
+            if (!safeStateQuery.isEmpty()) {
+                List<Track> regional = openMusicSearchService.searchOpenCatalog(
+                        safeStateQuery, boundedLimit, country, state);
+                if (!regional.isEmpty()) {
+                    return regional.stream().map(t -> TrackResponse.from(t, true)).toList();
+                }
+            }
+        }
 
         return trackRepository.findAllByOrderByPopularityScoreDesc(PageRequest.of(0, boundedLimit))
                 .stream()

@@ -15,12 +15,13 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Retrieves full-length tracks primarily from the open Audius API (with iTunes/Deezer fallback)
- * and enforces strict HTTPS, single-hop redirect validation, audio Content-Type inspection,
- * and XSS/injection metadata sanitization.
+ * Retrieves full-length songs from trusted open HTTPS providers, filters out ringtones,
+ * sound effects, and short clips, and ranks results by official match and Country/State context.
  */
 @Service
 public class OpenMusicSearchService {
@@ -50,21 +51,30 @@ public class OpenMusicSearchService {
     }
 
     @Transactional
-    public List<Track> searchOpenCatalog(String query, int limit) {
+    public List<Track> searchOpenCatalog(String query, int limit, String countryCode, String state) {
         int boundedLimit = Math.min(Math.max(limit, 1), 25);
-        List<Track> results = searchAudiusFullTracks(query, boundedLimit);
-        if (results.isEmpty()) {
-            results = searchItunes(query, boundedLimit);
+        String cc = normalizeCountryCode(countryCode);
+
+        List<Track> audiusResults = searchAudiusFullTracks(query, boundedLimit);
+        List<Track> itunesResults = searchItunes(query, cc, boundedLimit);
+
+        List<Track> combined = new ArrayList<>();
+        combined.addAll(itunesResults);
+        combined.addAll(audiusResults);
+
+        if (combined.isEmpty()) {
+            combined.addAll(searchDeezer(query, boundedLimit));
         }
-        if (results.isEmpty()) {
-            results = searchDeezer(query, boundedLimit);
-        }
-        return results;
+
+        String qLower = query.toLowerCase(Locale.ROOT).trim();
+        String stateLower = state == null ? "" : state.toLowerCase(Locale.ROOT).trim();
+
+        return combined.stream()
+                .sorted(Comparator.comparingInt((Track t) -> scoreTrack(t, qLower, stateLower)).reversed())
+                .limit(boundedLimit)
+                .toList();
     }
 
-    /**
-     * Safely resolves a single-hop Audius stream redirect and verifies audio Content-Type.
-     */
     public String resolveAndVerifyStreamUrl(String streamUrl) {
         String safeInitial = safetyValidator.validateTrustedAudioUrl(streamUrl);
         if (safeInitial == null) {
@@ -107,6 +117,26 @@ public class OpenMusicSearchService {
         }
     }
 
+    private int scoreTrack(Track t, String qLower, String stateLower) {
+        String title = t.getTitle() == null ? "" : t.getTitle().toLowerCase(Locale.ROOT);
+        String artist = t.getArtistName() == null ? "" : t.getArtistName().toLowerCase(Locale.ROOT);
+        int score = 0;
+
+        if (title.equals(qLower)) score += 140;
+        else if (title.startsWith(qLower)) score += 90;
+        else if (title.contains(qLower)) score += 60;
+
+        if (artist.contains(qLower)) score += 45;
+        if (t.getExternalSource() == ExternalSource.AUDIUS || t.getExternalSource() == ExternalSource.INTERNAL) {
+            score += 35;
+        }
+        if (!stateLower.isEmpty() && (title.contains(stateLower) || artist.contains(stateLower))) {
+            score += 20;
+        }
+        score += Math.min(20, t.getPopularityScore() / 5);
+        return score;
+    }
+
     private List<Track> searchAudiusFullTracks(String query, int limit) {
         try {
             JsonNode root = audiusWebClient.get()
@@ -128,13 +158,19 @@ public class OpenMusicSearchService {
                 if (synced.size() >= limit) break;
 
                 int durationSec = item.path("duration").asInt(0);
-                // Prefer full-length songs (skip short snippets <= 35s).
-                if (durationSec <= 35 || !item.path("is_streamable").asBoolean(true)) {
+                if (durationSec < 90 || !item.path("is_streamable").asBoolean(true)) {
                     continue;
                 }
 
                 String trackId = safetyValidator.sanitizeText(item.path("id").asText(null), 64, null);
                 if (trackId == null) continue;
+
+                String title = safetyValidator.sanitizeText(item.path("title").asText(null), 200, "Unknown Track");
+                String album = safetyValidator.sanitizeText(item.path("mood").asText(null), 200, "Full Track");
+                String genre = safetyValidator.sanitizeText(item.path("genre").asText(null), 80, null);
+                if (safetyValidator.isRingtoneOrJunk(title, album, genre, durationSec * 1000, "AUDIUS")) {
+                    continue;
+                }
 
                 String streamEndpoint = "https://api.audius.co/v1/tracks/" + trackId + "/stream?app_name=AirBeats";
                 if (safetyValidator.validateTrustedAudioUrl(streamEndpoint) == null) {
@@ -150,14 +186,14 @@ public class OpenMusicSearchService {
 
                 track.setExternalSource(ExternalSource.AUDIUS);
                 track.setExternalTrackId(trackId);
-                track.setTitle(safetyValidator.sanitizeText(item.path("title").asText(null), 200, "Unknown Track"));
+                track.setTitle(title);
                 track.setArtistName(safetyValidator.sanitizeText(item.path("user").path("name").asText(null), 200, "Unknown Artist"));
-                track.setAlbumName(safetyValidator.sanitizeText(item.path("mood").asText(null), 200, "Full Track"));
+                track.setAlbumName(album);
                 track.setAlbumArtUrl(safeArtwork);
                 track.setPreviewUrl(streamEndpoint);
                 track.setStreamUrl(streamEndpoint);
                 track.setDurationMs(durationSec * 1000);
-                track.setGenre(safetyValidator.sanitizeText(item.path("genre").asText(null), 80, null));
+                track.setGenre(genre);
                 track.setExplicitContent(false);
                 track.setPremiumOnly(false);
                 track.setPopularityScore(90);
@@ -171,12 +207,13 @@ public class OpenMusicSearchService {
         }
     }
 
-    private List<Track> searchItunes(String query, int limit) {
+    private List<Track> searchItunes(String query, String countryCode, int limit) {
         try {
             JsonNode root = itunesWebClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/search")
                             .queryParam("term", query)
+                            .queryParam("country", countryCode.toLowerCase(Locale.ROOT))
                             .queryParam("media", "music")
                             .queryParam("entity", "song")
                             .queryParam("limit", limit)
@@ -197,6 +234,14 @@ public class OpenMusicSearchService {
                     continue;
                 }
 
+                int durationMs = Math.max(1000, item.path("trackTimeMillis").asInt(0));
+                String title = safetyValidator.sanitizeText(item.path("trackName").asText(null), 200, "Unknown Track");
+                String album = safetyValidator.sanitizeText(item.path("collectionName").asText(null), 200, null);
+                String genre = safetyValidator.sanitizeText(item.path("primaryGenreName").asText(null), 80, null);
+                if (safetyValidator.isRingtoneOrJunk(title, album, genre, durationMs, "ITUNES")) {
+                    continue;
+                }
+
                 String rawArt = item.path("artworkUrl100").asText(null);
                 String hiResArt = rawArt != null ? rawArt.replace("100x100bb", "500x500bb") : null;
                 String safeArtwork = safetyValidator.validateTrustedArtworkUrl(hiResArt);
@@ -207,14 +252,14 @@ public class OpenMusicSearchService {
 
                 track.setExternalSource(ExternalSource.ITUNES);
                 track.setExternalTrackId(trackId);
-                track.setTitle(safetyValidator.sanitizeText(item.path("trackName").asText(null), 200, "Unknown Track"));
+                track.setTitle(title);
                 track.setArtistName(safetyValidator.sanitizeText(item.path("artistName").asText(null), 200, "Unknown Artist"));
-                track.setAlbumName(safetyValidator.sanitizeText(item.path("collectionName").asText(null), 200, null));
+                track.setAlbumName(album);
                 track.setAlbumArtUrl(safeArtwork);
                 track.setPreviewUrl(safeAudioUrl);
                 track.setStreamUrl(safeAudioUrl);
-                track.setDurationMs(Math.max(1000, item.path("trackTimeMillis").asInt(30000)));
-                track.setGenre(safetyValidator.sanitizeText(item.path("primaryGenreName").asText(null), 80, null));
+                track.setDurationMs(durationMs);
+                track.setGenre(genre);
                 track.setExplicitContent("explicit".equalsIgnoreCase(item.path("trackExplicitness").asText("")));
                 track.setPremiumOnly(false);
                 track.setPopularityScore(85);
@@ -252,6 +297,13 @@ public class OpenMusicSearchService {
                     continue;
                 }
 
+                int durationMs = Math.max(1000, item.path("duration").asInt(0) * 1000);
+                String title = safetyValidator.sanitizeText(item.path("title").asText(null), 200, "Unknown Track");
+                String album = safetyValidator.sanitizeText(item.path("album").path("title").asText(null), 200, null);
+                if (safetyValidator.isRingtoneOrJunk(title, album, null, durationMs, "DEEZER")) {
+                    continue;
+                }
+
                 String safeArtwork = safetyValidator.validateTrustedArtworkUrl(
                         item.path("album").path("cover_medium").asText(null));
 
@@ -261,13 +313,13 @@ public class OpenMusicSearchService {
 
                 track.setExternalSource(ExternalSource.DEEZER);
                 track.setExternalTrackId(trackId);
-                track.setTitle(safetyValidator.sanitizeText(item.path("title").asText(null), 200, "Unknown Track"));
+                track.setTitle(title);
                 track.setArtistName(safetyValidator.sanitizeText(item.path("artist").path("name").asText(null), 200, "Unknown Artist"));
-                track.setAlbumName(safetyValidator.sanitizeText(item.path("album").path("title").asText(null), 200, null));
+                track.setAlbumName(album);
                 track.setAlbumArtUrl(safeArtwork);
                 track.setPreviewUrl(safeAudioUrl);
                 track.setStreamUrl(safeAudioUrl);
-                track.setDurationMs(Math.max(1000, item.path("duration").asInt(30) * 1000));
+                track.setDurationMs(durationMs);
                 track.setExplicitContent(item.path("explicit_lyrics").asBoolean(false));
                 track.setPremiumOnly(false);
                 track.setPopularityScore(80);
@@ -279,5 +331,12 @@ public class OpenMusicSearchService {
             log.warn("Open Deezer catalog lookup unavailable: {}", ex.getMessage());
             return List.of();
         }
+    }
+
+    private String normalizeCountryCode(String raw) {
+        if (raw == null || !raw.matches("^[a-zA-Z]{2}$")) {
+            return "IN";
+        }
+        return raw.toUpperCase(Locale.ROOT);
     }
 }
