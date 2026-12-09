@@ -218,9 +218,10 @@ class BackgroundAudioManager {
 
     this.usingRntp = false;
     const { url, durationMs } = trackMeta;
+    const isLocalFile = String(url || '').startsWith('file://');
 
     const { sound } = await Audio.Sound.createAsync(
-      { uri: url, headers: STREAM_HEADERS },
+      isLocalFile ? { uri: url } : { uri: url, headers: STREAM_HEADERS },
       {
         shouldPlay: autoPlay,
         positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
@@ -269,6 +270,7 @@ class BackgroundAudioManager {
     this.intendedPlaying = Boolean(autoPlay);
 
     const { id, title, artist, album, artwork, url, durationMs } = trackMeta;
+    const isLocalFile = String(url || '').startsWith('file://');
     const rntpAvailable = await this.ensureRntpReady();
 
     if (token !== this.playToken) return token;
@@ -286,7 +288,7 @@ class BackgroundAudioManager {
             album: album || 'AirBeats',
             artwork: artwork || undefined,
             duration: durationMs ? Math.round(durationMs / 1000) : undefined,
-            headers: STREAM_HEADERS,
+            headers: isLocalFile ? undefined : STREAM_HEADERS,
           },
         ]);
         if (token !== this.playToken) return token;

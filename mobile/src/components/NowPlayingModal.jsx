@@ -32,7 +32,7 @@ export function NowPlayingModal() {
   } = usePlayer();
   const { positionSec, durationSec, isBuffering } = usePlayerProgress();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
-  const { isHosting, isClientConnected } = useBluetoothSync();
+  const { isHosting, isClientConnected, localSyncStatus, readySummary } = useBluetoothSync();
 
   const [barWidth, setBarWidth] = useState(0);
   const [btModalOpen, setBtModalOpen] = useState(false);
@@ -42,6 +42,17 @@ export function NowPlayingModal() {
   const progressRatio = durationSec > 0 ? Math.min(1, Math.max(0, positionSec / durationSec)) : 0;
   const liked = isFavorite(currentTrack.id);
   const syncActive = isHosting || isClientConnected;
+
+  let syncBannerLabel = `NOW PLAYING • ${grantedQualityKbps || 320} KBPS`;
+  if (syncActive) {
+    if (localSyncStatus?.readyState === 'DOWNLOADING') {
+      syncBannerLabel = `CACHING TRACK ${localSyncStatus.downloadPct || 0}%`;
+    } else if (readySummary?.totalCount > 1) {
+      syncBannerLabel = `BT SYNC • ${readySummary.readyCount}/${readySummary.totalCount} READY`;
+    } else {
+      syncBannerLabel = 'BT SYNC ACTIVE';
+    }
+  }
 
   const handleScrub = (evt) => {
     if (!barWidth || durationSec <= 0) return;
@@ -57,8 +68,8 @@ export function NowPlayingModal() {
           <TouchableOpacity style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
             <Ionicons name="chevron-down" size={24} color={COLORS.text} />
           </TouchableOpacity>
-          <Text style={styles.headerLabel}>
-            NOW PLAYING • {grantedQualityKbps || 320} KBPS
+          <Text style={[styles.headerLabel, syncActive && { color: COLORS.primary }]}>
+            {syncBannerLabel}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TouchableOpacity

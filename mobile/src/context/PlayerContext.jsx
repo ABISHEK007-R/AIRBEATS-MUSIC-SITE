@@ -104,11 +104,13 @@ export function PlayerProvider({ children }) {
       .catch(() => {});
   }, []);
 
+  const preparedLocalRef = useRef({ trackId: null, localUri: null, loadToken: null });
+
   const startTrackAtIndex = useCallback(
     async (
       list,
       index,
-      { fromRemoteSync = false, initialSeekSec = 0, shouldPlay = true, preparedDelayMs = 0 } = {}
+      { fromRemoteSync = false, initialSeekSec = 0, shouldPlay = true, preparedDelayMs = 0, overrideUrl = null } = {}
     ) => {
       const target = list[index];
       if (!target) return;
@@ -129,25 +131,56 @@ export function PlayerProvider({ children }) {
       });
 
       try {
-        // Resolve stream URL FIRST so Host dispatch carries a ready CDN URL without client lookup delay
-        const stream = await musicApi.getStreamAccess(target);
+        const resolvedUrl = overrideUrl || (await musicApi.getStreamAccess(target)).streamUrl;
         if (reqSeq !== playRequestSeqRef.current) return;
 
-        setGrantedQualityKbps(stream.grantedQualityKbps || 320);
+        setGrantedQualityKbps(target.audioQualityKbps || 320);
 
         const hasConnectedPeers =
           !fromRemoteSync &&
           bluetoothSyncService.status === 'HOSTING' &&
           bluetoothSyncService.connectedPeers.size > 0;
 
-        let localWaitMs = preparedDelayMs;
         if (hasConnectedPeers) {
-          const targetStartEpochMs = bluetoothSyncService.getScheduledStartEpochMs();
-          bluetoothSyncService.broadcastHostTrackChange(
-            { ...target, playbackUrl: stream.streamUrl },
-            targetStartEpochMs
+          // Hold playback until all non-error session devices reach 100% locally cached & Ready to Sync
+          setIsPlaying(false);
+          await bluetoothSyncService.stageHostTrack(
+            { ...target, playbackUrl: resolvedUrl },
+            async (localUri, targetStartEpochMs) => {
+              if (reqSeq !== playRequestSeqRef.current) return;
+              const audioPayload = {
+                id: target.id,
+                title: target.title,
+                artist: target.artistName,
+                album: target.albumName,
+                artwork: target.albumArtUrl,
+                url: localUri || resolvedUrl,
+                durationMs: target.durationMs,
+              };
+
+              const loadToken = await audioManager.prepareTrack(audioPayload, { initialSeekSec: 0 });
+              if (reqSeq !== playRequestSeqRef.current) return;
+
+              const waitMs = Math.max(0, targetStartEpochMs - Date.now());
+              const beginPlay = async () => {
+                if (reqSeq !== playRequestSeqRef.current) return;
+                setIsPlaying(true);
+                await audioManager.resumePrepared(loadToken).catch(() => {});
+                prefetchNextTrack(list, index, reqSeq);
+                const updatedHistory = await listeningHistoryStore.record(target);
+                setRecentTracks([...updatedHistory]);
+              };
+
+              if (waitMs <= 12) {
+                await beginPlay();
+              } else {
+                syncScheduleTimerRef.current = setTimeout(() => {
+                  beginPlay().catch(() => {});
+                }, waitMs);
+              }
+            }
           );
-          localWaitMs = Math.max(0, targetStartEpochMs - Date.now());
+          return;
         }
 
         const audioPayload = {
@@ -156,13 +189,12 @@ export function PlayerProvider({ children }) {
           artist: target.artistName,
           album: target.albumName,
           artwork: target.albumArtUrl,
-          url: stream.streamUrl,
+          url: resolvedUrl,
           durationMs: target.durationMs,
         };
 
-        if (shouldPlay && localWaitMs > 45) {
-          // Pre-buffer paused while peers prepare, then resume simultaneously on the target timestamp
-          const wakeAtMs = Date.now() + localWaitMs;
+        if (shouldPlay && preparedDelayMs > 45) {
+          const wakeAtMs = Date.now() + preparedDelayMs;
           const loadToken = await audioManager.prepareTrack(audioPayload, { initialSeekSec });
           if (reqSeq !== playRequestSeqRef.current) return;
 
@@ -325,6 +357,74 @@ export function PlayerProvider({ children }) {
         positionSec: progressRef.current.positionSec,
         isBuffering: progressRef.current.isBuffering,
       }),
+      onSyncPrepareLocalTrack: async (track, localUri) => {
+        if (!track || !localUri) return;
+        clearSyncScheduleTimer();
+        playRequestSeqRef.current += 1;
+        const reqSeq = playRequestSeqRef.current;
+
+        queueRef.current = [track];
+        currentIndexRef.current = 0;
+        setQueue([track]);
+        setCurrentIndex(0);
+        setIsPlaying(false);
+        setProgressState({
+          positionSec: 0,
+          durationSec: (track.durationMs || 0) / 1000,
+          isBuffering: false,
+        });
+
+        const loadToken = await audioManager.prepareTrack(
+          {
+            id: track.id,
+            title: track.title,
+            artist: track.artistName,
+            album: track.albumName,
+            artwork: track.albumArtUrl,
+            url: localUri,
+            durationMs: track.durationMs,
+          },
+          { initialSeekSec: 0 }
+        );
+        if (reqSeq !== playRequestSeqRef.current) return;
+        preparedLocalRef.current = {
+          trackId: String(track.id),
+          localUri,
+          loadToken,
+        };
+      },
+      onSyncStartCachedTrack: async (track, localUri, startSec, delayMs) => {
+        const pre = preparedLocalRef.current;
+        const waitMs = Math.max(0, Number(delayMs) || 0);
+
+        if (pre?.trackId === String(track.id) && (startSec || 0) <= 0.5) {
+          const reqSeq = playRequestSeqRef.current;
+          const runResume = async () => {
+            if (reqSeq !== playRequestSeqRef.current) return;
+            setIsPlaying(true);
+            await audioManager.resumePrepared(pre.loadToken).catch(() => {});
+            const updatedHistory = await listeningHistoryStore.record(track);
+            setRecentTracks([...updatedHistory]);
+          };
+          if (waitMs <= 12) {
+            await runResume();
+          } else {
+            clearSyncScheduleTimer();
+            syncScheduleTimerRef.current = setTimeout(() => {
+              runResume().catch(() => {});
+            }, waitMs);
+          }
+          return;
+        }
+
+        await startTrackAtIndexRef.current?.([track], 0, {
+          fromRemoteSync: true,
+          initialSeekSec: startSec || 0,
+          shouldPlay: true,
+          preparedDelayMs: waitMs,
+          overrideUrl: localUri,
+        });
+      },
       onSyncPlayTrack: async (track, seekSec, playNow) => {
         await startTrackAtIndexRef.current?.([track], 0, {
           fromRemoteSync: true,

@@ -7,6 +7,10 @@ export const SYNC_PACKET_TYPES = {
   JOIN_ACCEPT: 'JOIN_ACCEPT',
   JOIN_REJECT: 'JOIN_REJECT',
   SYNC_PREFETCH: 'SYNC_PREFETCH',
+  SYNC_STAGE: 'SYNC_STAGE',
+  SYNC_PROGRESS: 'SYNC_PROGRESS',
+  SYNC_ROSTER: 'SYNC_ROSTER',
+  SYNC_START: 'SYNC_START',
   SYNC_PREPARE: 'SYNC_PREPARE',
   SYNC_PLAY: 'SYNC_PLAY',
   SYNC_PAUSE: 'SYNC_PAUSE',
@@ -18,10 +22,23 @@ export const SYNC_PACKET_TYPES = {
   HOST_KICK: 'HOST_KICK',
 };
 
+export const DEVICE_READY_STATES = {
+  IDLE: 'IDLE',
+  DOWNLOADING: 'DOWNLOADING',
+  READY: 'READY',
+  PLAYING: 'PLAYING',
+  ERROR: 'ERROR',
+};
+
+const VALID_READY_STATES = new Set(Object.values(DEVICE_READY_STATES));
+
 const HOST_ONLY_COMMANDS = new Set([
   SYNC_PACKET_TYPES.JOIN_ACCEPT,
   SYNC_PACKET_TYPES.JOIN_REJECT,
   SYNC_PACKET_TYPES.SYNC_PREFETCH,
+  SYNC_PACKET_TYPES.SYNC_STAGE,
+  SYNC_PACKET_TYPES.SYNC_ROSTER,
+  SYNC_PACKET_TYPES.SYNC_START,
   SYNC_PACKET_TYPES.SYNC_PREPARE,
   SYNC_PACKET_TYPES.SYNC_PLAY,
   SYNC_PACKET_TYPES.SYNC_PAUSE,
@@ -220,6 +237,42 @@ export class SessionSecurityManager {
       pkt.payload.track = safeTrack;
     }
 
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_PROGRESS) {
+      const pct = Number(pkt.payload?.downloadPct);
+      const readyState = String(pkt.payload?.readyState || '');
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100 || !VALID_READY_STATES.has(readyState)) {
+        return { ok: false, reason: 'Invalid device readiness/progress payload rejected.' };
+      }
+      pkt.payload.downloadPct = Math.round(pct);
+      pkt.payload.readyState = readyState;
+      pkt.payload.trackId = mediaSafety.sanitizeText(String(pkt.payload?.trackId || ''), 64, '');
+      pkt.payload.errorMessage = mediaSafety.sanitizeText(String(pkt.payload?.errorMessage || ''), 100, '');
+    }
+
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_ROSTER) {
+      const rawDevices = Array.isArray(pkt.payload?.devices) ? pkt.payload.devices : [];
+      if (rawDevices.length > 12) {
+        return { ok: false, reason: 'Oversized session roster rejected.' };
+      }
+      pkt.payload.devices = rawDevices.map((d) => ({
+        deviceId: mediaSafety.sanitizeText(String(d?.deviceId || ''), 64, ''),
+        name: mediaSafety.sanitizeText(String(d?.name || 'Device'), 48, 'Device'),
+        role: d?.role === 'HOST' ? 'HOST' : 'CLIENT',
+        downloadPct: Math.min(100, Math.max(0, Math.round(Number(d?.downloadPct) || 0))),
+        readyState: VALID_READY_STATES.has(String(d?.readyState || '')) ? d.readyState : DEVICE_READY_STATES.IDLE,
+        rttMs: Math.max(0, Math.round(Number(d?.rttMs) || 0)),
+      }));
+      if (pkt.payload?.nowPlaying) {
+        pkt.payload.nowPlaying = {
+          id: pkt.payload.nowPlaying.id,
+          title: mediaSafety.sanitizeText(String(pkt.payload.nowPlaying.title || ''), 120, 'Track'),
+          artistName: mediaSafety.sanitizeText(String(pkt.payload.nowPlaying.artistName || ''), 120, 'Artist'),
+          albumArtUrl: mediaSafety.validateTrustedArtworkUrl(pkt.payload.nowPlaying.albumArtUrl),
+          stateLabel: mediaSafety.sanitizeText(String(pkt.payload.nowPlaying.stateLabel || ''), 32, 'SYNCING'),
+        };
+      }
+    }
+
     this.lastInboundSeqBySender.set(pkt.senderId, pkt.seq);
     this.seenNonces.add(nonceKey);
     if (this.seenNonces.size > 400) {
@@ -343,5 +396,45 @@ export class DriftCompensator {
     this.bestRttMs = Number.MAX_SAFE_INTEGER;
     this.sampleCount = 0;
     this.lastCorrectionTs = 0;
+  }
+}
+
+/**
+ * Evaluates whether all active session devices (Host + connected Peers) have finished
+ * temporarily caching the staged track and are Ready to Sync.
+ */
+export class SyncBarrierEvaluator {
+  evaluate({ hostStatus, peers = [] }) {
+    const participants = [hostStatus, ...peers].filter(Boolean);
+    const totalCount = participants.length;
+    let readyCount = 0;
+    let downloadingCount = 0;
+    let errorCount = 0;
+
+    for (const dev of participants) {
+      if (dev.readyState === DEVICE_READY_STATES.READY || dev.readyState === DEVICE_READY_STATES.PLAYING) {
+        readyCount += 1;
+      } else if (dev.readyState === DEVICE_READY_STATES.ERROR) {
+        errorCount += 1;
+      } else if (dev.readyState === DEVICE_READY_STATES.DOWNLOADING) {
+        downloadingCount += 1;
+      }
+    }
+
+    const hostReady =
+      hostStatus?.readyState === DEVICE_READY_STATES.READY ||
+      hostStatus?.readyState === DEVICE_READY_STATES.PLAYING;
+    const allNonErrorReady =
+      totalCount > 0 && hostReady && readyCount + errorCount === totalCount;
+
+    return {
+      totalCount,
+      readyCount,
+      downloadingCount,
+      errorCount,
+      hostReady: Boolean(hostReady),
+      allReady: allNonErrorReady,
+      shouldStartNow: allNonErrorReady,
+    };
   }
 }
