@@ -11,8 +11,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BluetoothSyncModal } from './BluetoothSyncModal';
-import { useBluetoothSync } from '../context/BluetoothSyncContext';
+import { HotspotSyncModal } from './HotspotSyncModal';
+import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
@@ -32,7 +32,7 @@ export function NowPlayingModal() {
   } = usePlayer();
   const { positionSec, durationSec, isBuffering } = usePlayerProgress();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
-  const { isHosting, isClientConnected, localSyncStatus, readySummary } = useBluetoothSync();
+  const { isHosting, isClientConnected, localSyncStatus, readySummary } = useGroupSync();
 
   const [barWidth, setBarWidth] = useState(0);
   const [btModalOpen, setBtModalOpen] = useState(false);
@@ -48,9 +48,9 @@ export function NowPlayingModal() {
     if (localSyncStatus?.readyState === 'DOWNLOADING') {
       syncBannerLabel = `CACHING TRACK ${localSyncStatus.downloadPct || 0}%`;
     } else if (readySummary?.totalCount > 1) {
-      syncBannerLabel = `BT SYNC • ${readySummary.readyCount}/${readySummary.totalCount} READY`;
+      syncBannerLabel = `WIFI SYNC • ${readySummary.readyCount}/${readySummary.totalCount} READY`;
     } else {
-      syncBannerLabel = 'BT SYNC ACTIVE';
+      syncBannerLabel = 'WIFI SYNC ACTIVE';
     }
   }
 
@@ -77,7 +77,7 @@ export function NowPlayingModal() {
               onPress={() => setBtModalOpen(true)}
             >
               <Ionicons
-                name="bluetooth"
+                name="wifi"
                 size={20}
                 color={syncActive ? COLORS.primary : COLORS.text}
               />
@@ -93,7 +93,7 @@ export function NowPlayingModal() {
             </TouchableOpacity>
           </View>
         </View>
-        <BluetoothSyncModal visible={btModalOpen} onClose={() => setBtModalOpen(false)} />
+        <HotspotSyncModal visible={btModalOpen} onClose={() => setBtModalOpen(false)} />
 
         <View style={styles.artworkBox}>
           {currentTrack.albumArtUrl ? (

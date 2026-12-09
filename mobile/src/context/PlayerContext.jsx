@@ -3,7 +3,7 @@ import { Alert } from 'react-native';
 import { musicApi } from '../api/musicApi';
 import { useLocation } from './LocationContext';
 import { audioManager } from '../services/audioManager';
-import { bluetoothSyncService } from '../services/bluetoothSyncService';
+import { groupSyncService } from '../services/groupSyncService';
 import { listeningHistoryStore } from '../services/listeningHistoryStore';
 import { extractPrimaryArtist, getBaseSongKey } from '../services/openCatalogService';
 import { mediaSafety } from '../utils/mediaSafety';
@@ -70,8 +70,8 @@ export function PlayerProvider({ children }) {
       musicApi
         .getStreamAccess(candidate)
         .then((res) => {
-          if (bluetoothSyncService.status === 'HOSTING' && res?.streamUrl) {
-            bluetoothSyncService.broadcastHostPrefetch({ ...candidate, playbackUrl: res.streamUrl });
+          if (groupSyncService.status === 'HOSTING' && res?.streamUrl) {
+            groupSyncService.broadcastHostPrefetch({ ...candidate, playbackUrl: res.streamUrl });
           }
         })
         .catch(() => {});
@@ -79,7 +79,7 @@ export function PlayerProvider({ children }) {
     }
 
     const current = list?.[index];
-    if (!current || bluetoothSyncService.status === 'CONNECTED') return;
+    if (!current || groupSyncService.status === 'CONNECTED') return;
 
     const recentTitles = recentTracksRef.current.map((t) => t.title).filter(Boolean);
     const excluded = new Set([current.title, getBaseSongKey(current.title), ...recentTitles].filter(Boolean));
@@ -94,8 +94,8 @@ export function PlayerProvider({ children }) {
           musicApi
             .getStreamAccess(related)
             .then((res) => {
-              if (bluetoothSyncService.status === 'HOSTING' && res?.streamUrl) {
-                bluetoothSyncService.broadcastHostPrefetch({ ...related, playbackUrl: res.streamUrl });
+              if (groupSyncService.status === 'HOSTING' && res?.streamUrl) {
+                groupSyncService.broadcastHostPrefetch({ ...related, playbackUrl: res.streamUrl });
               }
             })
             .catch(() => {});
@@ -138,13 +138,13 @@ export function PlayerProvider({ children }) {
 
         const hasConnectedPeers =
           !fromRemoteSync &&
-          bluetoothSyncService.status === 'HOSTING' &&
-          bluetoothSyncService.connectedPeers.size > 0;
+          groupSyncService.status === 'HOSTING' &&
+          groupSyncService.connectedPeers.size > 0;
 
         if (hasConnectedPeers) {
           // Hold playback until all non-error session devices reach 100% locally cached & Ready to Sync
           setIsPlaying(false);
-          await bluetoothSyncService.stageHostTrack(
+          await groupSyncService.stageHostTrack(
             { ...target, playbackUrl: resolvedUrl },
             async (localUri, targetStartEpochMs) => {
               if (reqSeq !== playRequestSeqRef.current) return;
@@ -242,8 +242,8 @@ export function PlayerProvider({ children }) {
   startTrackAtIndexRef.current = startTrackAtIndex;
 
   const handleSmartAutoNext = useCallback(async () => {
-    // When connected as Bluetooth sync client, let the Host lead track progression
-    if (bluetoothSyncService.status === 'CONNECTED') {
+    // When connected as Hotspot Wi-Fi sync client, let the Host lead track progression
+    if (groupSyncService.status === 'CONNECTED') {
       setIsPlaying(false);
       return;
     }
@@ -348,9 +348,9 @@ export function PlayerProvider({ children }) {
     await startTrackAtIndexRef.current?.(q, prevIdx);
   }, []);
 
-  // Connect PlayerContext to Bluetooth Multi-Device Sync Engine
+  // Connect PlayerContext to Hotspot + Wi-Fi Multi-Device Sync Engine
   useEffect(() => {
-    bluetoothSyncService.setPlayerAdapter({
+    groupSyncService.setPlayerAdapter({
       getCurrentPlaybackState: () => ({
         track: currentTrackRef.current,
         isPlaying: isPlayingRef.current,
@@ -527,8 +527,8 @@ export function PlayerProvider({ children }) {
     if (!currentTrack) return;
     const nextState = await audioManager.togglePlayPause(isPlaying);
     setIsPlaying(nextState);
-    if (bluetoothSyncService.status === 'HOSTING') {
-      bluetoothSyncService.broadcastHostPlayState({
+    if (groupSyncService.status === 'HOSTING') {
+      groupSyncService.broadcastHostPlayState({
         track: currentTrack,
         isPlaying: nextState,
         positionSec: progressRef.current.positionSec,
@@ -541,8 +541,8 @@ export function PlayerProvider({ children }) {
     lastSeekTsRef.current = Date.now();
     setProgressState((prev) => ({ ...prev, positionSec: clamped }));
     await audioManager.seekToSeconds(clamped);
-    if (bluetoothSyncService.status === 'HOSTING') {
-      bluetoothSyncService.broadcastHostSeek(clamped);
+    if (groupSyncService.status === 'HOSTING') {
+      groupSyncService.broadcastHostSeek(clamped);
     }
   }, []);
 

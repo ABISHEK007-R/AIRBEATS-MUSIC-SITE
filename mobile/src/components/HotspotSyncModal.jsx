@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useBluetoothSync } from '../context/BluetoothSyncContext';
+import { useGroupSync } from '../context/GroupSyncContext';
 import { usePlayer } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
 
@@ -37,12 +37,16 @@ function getDeviceBadgeInfo(dev) {
 }
 
 function SessionNowPlayingCard({ nowPlaying, fallbackTrack }) {
-  const display = nowPlaying || (fallbackTrack ? {
-    title: fallbackTrack.title,
-    artistName: fallbackTrack.artistName,
-    albumArtUrl: fallbackTrack.albumArtUrl,
-    stateLabel: 'SYNCED',
-  } : null);
+  const display =
+    nowPlaying ||
+    (fallbackTrack
+      ? {
+          title: fallbackTrack.title,
+          artistName: fallbackTrack.artistName,
+          albumArtUrl: fallbackTrack.albumArtUrl,
+          stateLabel: 'SYNCED',
+        }
+      : null);
 
   return (
     <View style={styles.nowPlayingCard}>
@@ -70,7 +74,7 @@ function SessionNowPlayingCard({ nowPlaying, fallbackTrack }) {
         </View>
       ) : (
         <Text style={styles.muted}>
-          No track playing yet. Host can pick any song to cache & sync cleanly across all phones.
+          No track playing yet. Host can pick any song to cache & sync cleanly over Hotspot Wi-Fi.
         </Text>
       )}
     </View>
@@ -85,7 +89,7 @@ function DeviceReadinessList({ sessionDevices, localDeviceId, readySummary, onKi
           Session Devices ({readySummary?.readyCount || 0}/{readySummary?.totalCount || sessionDevices.length} Ready)
         </Text>
         {readySummary?.allReady && sessionDevices.length > 0 && (
-          <Text style={styles.allReadyTag}>All Synced</Text>
+          <Text style={styles.allReadyTag}>All Ready to Sync</Text>
         )}
       </View>
 
@@ -101,7 +105,7 @@ function DeviceReadinessList({ sessionDevices, localDeviceId, readySummary, onKi
             <View key={`${dev.deviceId || dev.name}-${idx}`} style={styles.rosterCard}>
               <View style={styles.rosterTop}>
                 <Ionicons
-                  name={dev.role === 'HOST' ? 'radio' : 'phone-portrait-outline'}
+                  name={dev.role === 'HOST' ? 'wifi' : 'phone-portrait-outline'}
                   size={17}
                   color={dev.role === 'HOST' || badge.tone === 'ready' ? COLORS.primary : COLORS.textMuted}
                 />
@@ -110,7 +114,7 @@ function DeviceReadinessList({ sessionDevices, localDeviceId, readySummary, onKi
                     {dev.name} {isSelf ? '(You)' : ''}
                   </Text>
                   <Text style={styles.peerSub}>
-                    {dev.role === 'HOST' ? 'Host Controller' : 'Listener'}
+                    {dev.role === 'HOST' ? 'Hotspot Host' : 'Wi-Fi Listener'}
                   </Text>
                 </View>
 
@@ -134,10 +138,7 @@ function DeviceReadinessList({ sessionDevices, localDeviceId, readySummary, onKi
                 </View>
 
                 {onKickPeer && dev.role !== 'HOST' && (
-                  <TouchableOpacity
-                    style={styles.rejectBtn}
-                    onPress={() => onKickPeer(dev)}
-                  >
+                  <TouchableOpacity style={styles.rejectBtn} onPress={() => onKickPeer(dev)}>
                     <Text style={styles.rejectText}>Remove</Text>
                   </TouchableOpacity>
                 )}
@@ -160,16 +161,17 @@ function DeviceReadinessList({ sessionDevices, localDeviceId, readySummary, onKi
   );
 }
 
-export function BluetoothSyncModal({ visible, onClose }) {
+export function HotspotSyncModal({ visible, onClose }) {
   const { currentTrack } = usePlayer();
   const {
     status,
     isHosting,
     isClientConnected,
+    hostEndpoint,
     credentials,
     connectedPeers,
     pendingPeers,
-    discoveredDevices,
+    discoveredHosts,
     isScanning,
     sessionDevices,
     nowPlaying,
@@ -182,40 +184,36 @@ export function BluetoothSyncModal({ visible, onClose }) {
     approvePeer,
     rejectPeer,
     kickPeer,
-    listPairedDevices,
     startDiscovery,
     stopDiscovery,
-    promptEnableBluetooth,
+    openHotspotSettings,
+    openWifiSettings,
     openLocationSettings,
-    requestHostDiscoverable,
     forceStartReadySession,
-    getDeviceStatus,
-  } = useBluetoothSync();
+    getNetworkState,
+  } = useGroupSync();
 
   const [selectedAddress, setSelectedAddress] = useState('');
+  const [manualHostIp, setManualHostIp] = useState('');
   const [pinInput, setPinInput] = useState('');
-  const [loadingDevices, setLoadingDevices] = useState(false);
+  const [loadingNet, setLoadingNet] = useState(false);
   const [scanError, setScanError] = useState('');
-  const [btStatus, setBtStatus] = useState(null);
+  const [netState, setNetState] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const runNearbyScan = useCallback(async () => {
-    setLoadingDevices(true);
+  const runDiscoveryScan = useCallback(async () => {
+    setLoadingNet(true);
     setScanError('');
     try {
-      const info = await getDeviceStatus();
-      setBtStatus(info);
-      if (!info?.enabled) {
-        return;
-      }
-      await listPairedDevices().catch(() => {});
+      const info = await getNetworkState();
+      setNetState(info);
       await startDiscovery();
     } catch (err) {
-      setScanError(err.message || 'Unable to scan nearby Bluetooth devices.');
+      setScanError(err.message || 'Unable to scan local Hotspot Wi-Fi.');
     } finally {
-      setLoadingDevices(false);
+      setLoadingNet(false);
     }
-  }, [getDeviceStatus, listPairedDevices, startDiscovery]);
+  }, [getNetworkState, startDiscovery]);
 
   useEffect(() => {
     if (!visible) {
@@ -223,73 +221,64 @@ export function BluetoothSyncModal({ visible, onClose }) {
       return undefined;
     }
     if (!isHosting && !isClientConnected) {
-      runNearbyScan();
+      runDiscoveryScan();
     } else {
-      getDeviceStatus().then(setBtStatus).catch(() => {});
+      getNetworkState().then(setNetState).catch(() => {});
     }
     const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active' && visible && !isHosting && !isClientConnected) {
-        runNearbyScan();
+      if (nextState === 'active' && visible) {
+        if (!isHosting && !isClientConnected) {
+          runDiscoveryScan();
+        } else {
+          getNetworkState().then(setNetState).catch(() => {});
+        }
       }
     });
     return () => {
       sub.remove();
       stopDiscovery().catch(() => {});
     };
-  }, [visible, isHosting, isClientConnected, runNearbyScan, stopDiscovery, getDeviceStatus]);
-
-  useEffect(() => {
-    if (visible && extraEvent?.btStateChanged && !isHosting && !isClientConnected) {
-      runNearbyScan();
-    }
-  }, [visible, extraEvent?.btStateChanged, isHosting, isClientConnected, runNearbyScan]);
+  }, [visible, isHosting, isClientConnected, runDiscoveryScan, stopDiscovery, getNetworkState]);
 
   const handleHostStart = async () => {
     setBusy(true);
     try {
+      const info = await getNetworkState();
+      setNetState(info);
       await startHosting();
     } catch (err) {
-      Alert.alert('Host Error', err.message || 'Unable to start Bluetooth session.');
+      Alert.alert('Host Error', err.message || 'Unable to start Hotspot Host server.');
     } finally {
       setBusy(false);
     }
   };
 
+  const handleSelectHost = (host) => {
+    setSelectedAddress(host.address);
+    setManualHostIp(host.address);
+  };
+
   const handleJoinHost = async () => {
-    if (!selectedAddress) {
-      Alert.alert('Select Host', 'Tap a nearby or paired Bluetooth host device first.');
+    const targetAddr = (manualHostIp.trim() || selectedAddress).trim();
+    if (!targetAddr) {
+      Alert.alert(
+        'Select or Enter Host',
+        'Connect to the Host Hotspot Wi-Fi first, then tap a discovered Host or enter the Host IP shown on the Host phone.'
+      );
       return;
     }
-    const chosen = discoveredDevices.find((d) => d.address === selectedAddress);
-    let targetAddress = selectedAddress;
-
-    if (chosen && chosen.connectable === false) {
-      const classicMatch = discoveredDevices.find(
-        (d) =>
-          d.connectable &&
-          d.address !== chosen.address &&
-          d.name.toLowerCase() === chosen.name.toLowerCase()
-      );
-      if (classicMatch) {
-        targetAddress = classicMatch.address;
-      } else {
-        Alert.alert(
-          'Make Host Visible',
-          `"${chosen.name}" was spotted over BLE. Tap "Make Host Visible" on the Host phone (or pair it once in Bluetooth Settings) and re-scan so Classic RFCOMM can connect.`
-        );
-        return;
-      }
-    }
-
     if (pinInput.trim().length < 4) {
       Alert.alert('Pairing PIN', 'Enter the 6-digit PIN shown on the Host device.');
       return;
     }
     setBusy(true);
     try {
-      await joinHost({ hostAddress: targetAddress, pairingPin: pinInput.trim() });
+      await joinHost({ hostAddress: targetAddr, pairingPin: pinInput.trim() });
     } catch (err) {
-      Alert.alert('Connection Failed', err.message || 'Make sure the Host started the session first.');
+      Alert.alert(
+        'Connection Failed',
+        err.message || 'Verify this phone is connected to the Host Hotspot Wi-Fi and Host Session is active.'
+      );
     } finally {
       setBusy(false);
     }
@@ -309,8 +298,8 @@ export function BluetoothSyncModal({ visible, onClose }) {
       <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
         <View style={styles.header}>
           <View style={styles.titleRow}>
-            <Ionicons name="bluetooth" size={22} color={COLORS.primary} />
-            <Text style={styles.title}>Bluetooth Group Sync</Text>
+            <Ionicons name="wifi" size={22} color={COLORS.primary} />
+            <Text style={styles.title}>Hotspot & Wi-Fi Sync</Text>
           </View>
           <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
             <Ionicons name="close" size={20} color={COLORS.textMuted} />
@@ -321,7 +310,7 @@ export function BluetoothSyncModal({ visible, onClose }) {
           <View style={styles.securityBanner}>
             <Ionicons name="shield-checkmark" size={18} color={COLORS.primary} />
             <Text style={styles.securityText}>
-              Local cache barrier sync: every device caches the song locally first (`0%–100%`), then plays together over HMAC-SHA256 authenticated Bluetooth links.
+              Local cache barrier sync over private Hotspot Wi-Fi: every phone caches audio to 100% first, locked with HMAC-SHA256 + Host approval.
             </Text>
           </View>
 
@@ -332,35 +321,18 @@ export function BluetoothSyncModal({ visible, onClose }) {
             </View>
           ) : null}
 
-          {btStatus && !btStatus.enabled && (
-            <View style={styles.alertBox}>
-              <Ionicons name="bluetooth-outline" size={16} color={COLORS.danger} />
-              <View style={{ flex: 1, gap: 6 }}>
-                <Text style={styles.alertText}>
-                  Bluetooth is turned off. Turn on Bluetooth to host or discover nearby devices.
-                </Text>
-                <TouchableOpacity
-                  style={styles.inlineActionBtn}
-                  onPress={() => promptEnableBluetooth().catch(() => {})}
-                >
-                  <Text style={styles.inlineActionText}>Turn On Bluetooth</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
-          {btStatus && btStatus.enabled && btStatus.locationEnabled === false && !isHosting && !isClientConnected && (
+          {netState && netState.locationEnabled === false && !isHosting && !isClientConnected && (
             <View style={styles.alertBox}>
               <Ionicons name="location-outline" size={16} color={COLORS.danger} />
               <View style={{ flex: 1, gap: 6 }}>
                 <Text style={styles.alertText}>
-                  Location is turned off. Android requires Location Services ON to discover nearby active Bluetooth devices.
+                  Location Services may be needed by Android for Wi-Fi local discovery. Turn Location ON if auto-discovery misses the Host.
                 </Text>
                 <TouchableOpacity
                   style={styles.inlineActionBtn}
                   onPress={() => openLocationSettings().catch(() => {})}
                 >
-                  <Text style={styles.inlineActionText}>Enable Location</Text>
+                  <Text style={styles.inlineActionText}>Location Settings</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -375,7 +347,7 @@ export function BluetoothSyncModal({ visible, onClose }) {
 
           {isHosting ? (
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Hosting Synced Session</Text>
+              <Text style={styles.cardTitle}>Hosting Hotspot Wi-Fi Session</Text>
               <View style={styles.credsBox}>
                 <View style={styles.credCol}>
                   <Text style={styles.credLabel}>SESSION ID</Text>
@@ -388,6 +360,26 @@ export function BluetoothSyncModal({ visible, onClose }) {
                   </Text>
                 </View>
               </View>
+
+              <View style={styles.hostEndpointBox}>
+                <Text style={styles.credLabel}>HOST ADDRESS</Text>
+                <Text style={styles.hostEndpointText}>
+                  {hostEndpoint || 'Enable Personal Hotspot to expose local LAN IP'}
+                </Text>
+              </View>
+
+              <Text style={styles.hint}>
+                {netState?.hotspotActive
+                  ? 'Hotspot looks active! Friends connected to your Hotspot Wi-Fi will see this Host automatically.'
+                  : '1. Turn ON Personal Hotspot so listeners join your Wi-Fi.\n2. Share the Pairing PIN & approve requests below.'}
+              </Text>
+
+              <TouchableOpacity
+                style={styles.joinBtn}
+                onPress={() => openHotspotSettings().catch(() => {})}
+              >
+                <Text style={styles.joinBtnText}>Open Personal Hotspot Settings</Text>
+              </TouchableOpacity>
 
               <SessionNowPlayingCard nowPlaying={nowPlaying} fallbackTrack={currentTrack} />
 
@@ -404,13 +396,6 @@ export function BluetoothSyncModal({ visible, onClose }) {
                   <Text style={styles.primaryBtnText}>Start Playback Now with Ready Devices</Text>
                 </TouchableOpacity>
               )}
-
-              <TouchableOpacity
-                style={styles.joinBtn}
-                onPress={() => requestHostDiscoverable(300).catch(() => {})}
-              >
-                <Text style={styles.joinBtnText}>Make Host Visible to Nearby Phones (5 min)</Text>
-              </TouchableOpacity>
 
               {pendingPeers.length > 0 && (
                 <View style={styles.subBlock}>
@@ -445,11 +430,11 @@ export function BluetoothSyncModal({ visible, onClose }) {
           ) : isClientConnected ? (
             <View style={styles.card}>
               <View style={styles.rowBetween}>
-                <Text style={styles.cardTitle}>Connected to Host Session</Text>
+                <Text style={styles.cardTitle}>Connected over Wi-Fi</Text>
                 <Text style={styles.peerSub}>RTT {rttMs} ms</Text>
               </View>
               <Text style={styles.hint}>
-                Session: {credentials.sessionId} • Playing from verified temporary local cache so internet drops cannot desync playback.
+                Session: {credentials.sessionId} ({hostEndpoint}) • Audio plays from local cache using scheduled timestamps with zero Wi-Fi lag.
               </Text>
 
               <SessionNowPlayingCard nowPlaying={nowPlaying} fallbackTrack={currentTrack} />
@@ -467,37 +452,45 @@ export function BluetoothSyncModal({ visible, onClose }) {
           ) : (
             <>
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Host a Group Session</Text>
+                <Text style={styles.cardTitle}>Host a Hotspot Session</Text>
                 <Text style={styles.hint}>
-                  Create a secured Bluetooth session so every connected phone caches tracks locally to 100% before aligned playback starts.
+                  Turn on your phone’s Personal Hotspot so listeners join over fast Wi-Fi with shared internet to pre-cache songs together.
                 </Text>
-                <TouchableOpacity
-                  style={styles.primaryBtn}
-                  onPress={handleHostStart}
-                  disabled={busy}
-                >
-                  {busy ? (
-                    <ActivityIndicator color={COLORS.bg} />
-                  ) : (
-                    <>
-                      <Ionicons name="radio" size={18} color={COLORS.bg} />
-                      <Text style={styles.primaryBtnText}>Start as Host</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
+                <View style={styles.twoBtnRow}>
+                  <TouchableOpacity
+                    style={[styles.joinBtn, { flex: 1 }]}
+                    onPress={() => openHotspotSettings().catch(() => {})}
+                  >
+                    <Text style={styles.joinBtnText}>Hotspot Settings</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { flex: 1 }]}
+                    onPress={handleHostStart}
+                    disabled={busy}
+                  >
+                    {busy ? (
+                      <ActivityIndicator color={COLORS.bg} />
+                    ) : (
+                      <>
+                        <Ionicons name="radio" size={17} color={COLORS.bg} />
+                        <Text style={styles.primaryBtnText}>Start as Host</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <View style={styles.card}>
                 <View style={styles.rowBetween}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={styles.cardTitle}>Nearby & Paired Devices</Text>
-                    {(loadingDevices || isScanning) && (
+                    <Text style={styles.cardTitle}>Join Host over Wi-Fi</Text>
+                    {(loadingNet || isScanning) && (
                       <ActivityIndicator size="small" color={COLORS.primary} />
                     )}
                   </View>
                   <TouchableOpacity
                     style={styles.scanChip}
-                    onPress={isScanning ? () => stopDiscovery().catch(() => {}) : runNearbyScan}
+                    onPress={isScanning ? () => stopDiscovery().catch(() => {}) : runDiscoveryScan}
                   >
                     <Ionicons
                       name={isScanning ? 'stop-circle-outline' : 'scan-outline'}
@@ -505,51 +498,57 @@ export function BluetoothSyncModal({ visible, onClose }) {
                       color={COLORS.primary}
                     />
                     <Text style={styles.scanChipText}>
-                      {isScanning ? 'Stop Scan' : 'Scan Nearby'}
+                      {isScanning ? 'Stop Scan' : 'Scan Wi-Fi'}
                     </Text>
                   </TouchableOpacity>
                 </View>
 
-                {discoveredDevices.length === 0 ? (
+                <Text style={styles.hint}>
+                  1. Connect this phone’s Wi-Fi to the Host’s Hotspot.{' '}
+                  {netState?.wifiConnected
+                    ? `Connected (${netState.localIp || 'LAN'})`
+                    : 'Not connected to Wi-Fi yet.'}
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.secondaryActionBtn}
+                  onPress={() => openWifiSettings().catch(() => {})}
+                >
+                  <Ionicons name="wifi-outline" size={16} color={COLORS.primary} />
+                  <Text style={styles.secondaryActionText}>Open Wi-Fi Settings</Text>
+                </TouchableOpacity>
+
+                {discoveredHosts.length === 0 ? (
                   <Text style={styles.muted}>
                     {isScanning
-                      ? 'Scanning nearby active Bluetooth & BLE devices...'
-                      : 'No active nearby or paired Bluetooth devices found yet. Ensure Bluetooth is ON and tap Scan Nearby.'}
+                      ? 'Scanning local Hotspot subnet for active AirBeats Hosts...'
+                      : 'No Hosts detected on Wi-Fi yet. Ensure you are on the Host Hotspot Wi-Fi or enter Host IP below.'}
                   </Text>
                 ) : (
                   <View style={styles.deviceList}>
-                    {discoveredDevices.map((dev) => {
-                      const active = selectedAddress === dev.address;
-                      const badgeText = dev.isAirBeatsHost
-                        ? 'AirBeats Host'
-                        : dev.paired
-                        ? 'Paired'
-                        : dev.transport === 'BLE'
-                        ? 'BLE Nearby'
-                        : 'Nearby Active';
+                    {discoveredHosts.map((host) => {
+                      const active = selectedAddress === host.address || manualHostIp === host.address;
+                      const badgeText = host.beaconVerified
+                        ? `Host${host.sessionId ? ` • ${host.sessionId}` : ''}`
+                        : 'Gateway IP';
 
                       return (
                         <TouchableOpacity
-                          key={dev.address}
+                          key={host.address}
                           style={[styles.deviceItem, active && styles.deviceItemActive]}
-                          onPress={() => setSelectedAddress(dev.address)}
+                          onPress={() => handleSelectHost(host)}
                         >
                           <Ionicons
-                            name={dev.isAirBeatsHost ? 'radio' : 'phone-portrait-outline'}
+                            name={host.beaconVerified ? 'radio' : 'wifi'}
                             size={18}
-                            color={active || dev.isAirBeatsHost ? COLORS.primary : COLORS.textMuted}
+                            color={active || host.beaconVerified ? COLORS.primary : COLORS.textMuted}
                           />
                           <View style={{ flex: 1 }}>
-                            <Text style={styles.peerName}>{dev.name}</Text>
-                            <Text style={styles.peerSub}>
-                              {dev.address} • {dev.rssi} dBm
-                            </Text>
+                            <Text style={styles.peerName}>{host.hostName}</Text>
+                            <Text style={styles.peerSub}>{host.address}</Text>
                           </View>
                           <View
-                            style={[
-                              styles.badgePill,
-                              dev.isAirBeatsHost && styles.badgeHost,
-                            ]}
+                            style={[styles.badgePill, host.beaconVerified && styles.badgeHost]}
                           >
                             <Text style={styles.badgeText}>{badgeText}</Text>
                           </View>
@@ -561,6 +560,19 @@ export function BluetoothSyncModal({ visible, onClose }) {
                     })}
                   </View>
                 )}
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="Host IP (auto-filled, or e.g. 192.168.43.1)"
+                  placeholderTextColor={COLORS.textSubtle}
+                  keyboardType="numbers-and-punctuation"
+                  autoCapitalize="none"
+                  value={manualHostIp}
+                  onChangeText={(txt) => {
+                    setManualHostIp(txt);
+                    setSelectedAddress(txt);
+                  }}
+                />
 
                 <TextInput
                   style={styles.input}
@@ -648,6 +660,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: COLORS.text, fontSize: 16.5, fontWeight: '700' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  twoBtnRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   scanChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -670,6 +683,14 @@ const styles = StyleSheet.create({
   credCol: { flex: 1 },
   credLabel: { color: COLORS.textSubtle, fontSize: 10.5, fontWeight: '700', letterSpacing: 1 },
   credValue: { color: COLORS.text, fontSize: 20, fontWeight: '800', marginTop: 2 },
+  hostEndpointBox: {
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 2,
+  },
+  hostEndpointText: { color: COLORS.text, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   nowPlayingCard: {
     backgroundColor: COLORS.bgDeep,
     borderColor: COLORS.borderSubtle,
@@ -723,20 +744,10 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: RADII.xs,
   },
-  readyPillReady: {
-    backgroundColor: COLORS.primaryMuted,
-  },
-  readyPillDownloading: {
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
-  },
-  readyPillError: {
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
-  },
-  readyPillText: {
-    color: COLORS.text,
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  readyPillReady: { backgroundColor: COLORS.primaryMuted },
+  readyPillDownloading: { backgroundColor: 'rgba(56, 189, 248, 0.16)' },
+  readyPillError: { backgroundColor: 'rgba(239, 68, 68, 0.16)' },
+  readyPillText: { color: COLORS.text, fontSize: 11, fontWeight: '700' },
   progressTrack: {
     height: 4,
     backgroundColor: COLORS.bgDeep,
@@ -764,9 +775,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: RADII.xs,
   },
-  badgeHost: {
-    backgroundColor: COLORS.primaryMuted,
-  },
+  badgeHost: { backgroundColor: COLORS.primaryMuted },
   badgeText: { color: COLORS.text, fontSize: 10.5, fontWeight: '700' },
   approveBtn: {
     backgroundColor: COLORS.primary,
@@ -805,7 +814,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
     color: COLORS.text,
-    fontSize: 15,
+    fontSize: 14.5,
   },
   primaryBtn: {
     flexDirection: 'row',
@@ -816,7 +825,17 @@ const styles = StyleSheet.create({
     borderRadius: RADII.tile,
     paddingVertical: 12,
   },
-  primaryBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 14.5 },
+  primaryBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 14 },
+  secondaryActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.tile,
+    paddingVertical: 10,
+  },
+  secondaryActionText: { color: COLORS.primary, fontWeight: '700', fontSize: 13.5 },
   joinBtn: {
     backgroundColor: COLORS.surfaceElevated,
     borderColor: COLORS.borderActive,
@@ -835,4 +854,3 @@ const styles = StyleSheet.create({
   },
   stopText: { color: COLORS.danger, fontWeight: '700', fontSize: 14 },
 });
-

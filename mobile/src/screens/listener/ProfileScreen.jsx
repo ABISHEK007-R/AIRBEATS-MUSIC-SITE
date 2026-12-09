@@ -13,9 +13,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
-import { BluetoothSyncModal } from '../../components/BluetoothSyncModal';
+import { HotspotSyncModal } from '../../components/HotspotSyncModal';
 import { useAuth } from '../../context/AuthContext';
-import { useBluetoothSync } from '../../context/BluetoothSyncContext';
+import { useGroupSync } from '../../context/GroupSyncContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { libraryBackupManager } from '../../services/libraryBackupManager';
 import { COLORS, RADII } from '../../theme/colors';
@@ -27,7 +27,7 @@ function formatBytes(bytes) {
 
 export function ProfileScreen() {
   const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
-  const { isHosting, isClientConnected, connectedPeers } = useBluetoothSync();
+  const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
 
   const [btModalOpen, setBtModalOpen] = useState(false);
@@ -147,26 +147,26 @@ export function ProfileScreen() {
             <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-length open audio • v1.0.8</Text>
+              <Text style={styles.meta}>Full-length open audio • v1.0.9</Text>
             </View>
           </View>
         </View>
 
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="bluetooth" size={20} color={COLORS.primary} />
-            <Text style={styles.cardHeading}>Bluetooth Group Sync</Text>
+            <Ionicons name="wifi" size={20} color={COLORS.primary} />
+            <Text style={styles.cardHeading}>Hotspot & Wi-Fi Group Sync</Text>
           </View>
           <Text style={styles.shieldItem}>
             {isHosting
-              ? `Hosting session (${connectedPeers.length} connected)`
+              ? `Hosting hotspot session (${connectedPeers.length} connected)`
               : isClientConnected
-              ? 'Connected to a Host session'
-              : 'Pair phones via Bluetooth and stream in sync with HMAC packet security.'}
+              ? 'Connected to Host Wi-Fi session'
+              : 'Host turns on Personal Hotspot; listeners join over Wi-Fi with local track caching and HMAC security.'}
           </Text>
           <TouchableOpacity style={styles.actionBtn} onPress={() => setBtModalOpen(true)}>
-            <Ionicons name="bluetooth" size={16} color={COLORS.bg} />
-            <Text style={styles.actionBtnText}>Open Bluetooth Sync</Text>
+            <Ionicons name="wifi" size={16} color={COLORS.bg} />
+            <Text style={styles.actionBtnText}>Open Hotspot & Wi-Fi Sync</Text>
           </TouchableOpacity>
         </View>
 
@@ -255,7 +255,7 @@ export function ProfileScreen() {
           </View>
           <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
           <Text style={styles.shieldItem}>• Executable & script extensions blocked</Text>
-          <Text style={styles.shieldItem}>• HMAC-SHA256 signed Bluetooth sync frames</Text>
+          <Text style={styles.shieldItem}>• HMAC-SHA256 signed Wi-Fi sync frames</Text>
         </View>
 
         <View style={styles.card}>
@@ -290,7 +290,7 @@ export function ProfileScreen() {
         )}
       </ScrollView>
 
-      <BluetoothSyncModal visible={btModalOpen} onClose={() => setBtModalOpen(false)} />
+      <HotspotSyncModal visible={btModalOpen} onClose={() => setBtModalOpen(false)} />
 
       <Modal visible={adminModalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>

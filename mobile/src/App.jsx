@@ -2,7 +2,7 @@ import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './context/AuthContext';
-import { BluetoothSyncProvider } from './context/BluetoothSyncContext';
+import { GroupSyncProvider } from './context/GroupSyncContext';
 import { LibraryProvider } from './context/LibraryContext';
 import { LocationProvider } from './context/LocationContext';
 import { PlayerProvider } from './context/PlayerContext';
@@ -17,14 +17,14 @@ export default function App() {
       <AuthProvider>
         <LocationProvider>
           <LibraryProvider>
-            <BluetoothSyncProvider>
+            <GroupSyncProvider>
               <PlayerProvider>
                 <StatusBar style="light" backgroundColor={COLORS.bg} translucent={false} />
                 <RootNavigator />
                 <LocationPickerModal />
                 <AddToPlaylistModal />
               </PlayerProvider>
-            </BluetoothSyncProvider>
+            </GroupSyncProvider>
           </LibraryProvider>
         </LocationProvider>
       </AuthProvider>

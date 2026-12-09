@@ -1,0 +1,103 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { groupSyncService } from '../services/groupSyncService';
+
+const GroupSyncContext = createContext(null);
+
+export function GroupSyncProvider({ children }) {
+  const [syncState, setSyncState] = useState({
+    status: 'IDLE',
+    transportId: 'hotspot-wifi',
+    hostEndpoint: '',
+    credentials: {},
+    connectedPeers: [],
+    pendingPeers: [],
+    discoveredHosts: [],
+    isScanning: false,
+    localSyncStatus: {
+      deviceId: '',
+      name: 'This Device',
+      role: 'NONE',
+      downloadPct: 0,
+      readyState: 'IDLE',
+      errorMessage: '',
+    },
+    sessionDevices: [],
+    nowPlaying: null,
+    readySummary: { totalCount: 0, readyCount: 0, downloadingCount: 0, errorCount: 0, allReady: false },
+    rttMs: 0,
+    clockOffsetMs: 0,
+    extraEvent: null,
+  });
+
+  useEffect(() => {
+    const unsub = groupSyncService.subscribeUi((next) => {
+      setSyncState(next);
+    });
+    return unsub;
+  }, []);
+
+  const startHosting = useCallback(() => groupSyncService.startHosting(), []);
+  const stopSession = useCallback(() => groupSyncService.stopSession(), []);
+  const joinHost = useCallback((args) => groupSyncService.joinHost(args), []);
+  const approvePeer = useCallback((addr) => groupSyncService.approvePendingPeer(addr), []);
+  const rejectPeer = useCallback((addr) => groupSyncService.rejectPendingPeer(addr), []);
+  const kickPeer = useCallback((addr) => groupSyncService.kickPeer(addr), []);
+  const startDiscovery = useCallback(() => groupSyncService.startDiscovery(), []);
+  const stopDiscovery = useCallback(() => groupSyncService.stopDiscovery(), []);
+  const openHotspotSettings = useCallback(() => groupSyncService.openHotspotSettings(), []);
+  const openWifiSettings = useCallback(() => groupSyncService.openWifiSettings(), []);
+  const openLocationSettings = useCallback(() => groupSyncService.openLocationSettings(), []);
+  const forceStartReadySession = useCallback(() => groupSyncService.forceStartReadySession(), []);
+  const getNetworkState = useCallback(() => groupSyncService.getNetworkState(), []);
+
+  const value = useMemo(
+    () => ({
+      ...syncState,
+      isHosting: syncState.status === 'HOSTING',
+      isClientConnected: syncState.status === 'CONNECTED',
+      startHosting,
+      stopSession,
+      joinHost,
+      approvePeer,
+      rejectPeer,
+      kickPeer,
+      startDiscovery,
+      stopDiscovery,
+      openHotspotSettings,
+      openWifiSettings,
+      openLocationSettings,
+      forceStartReadySession,
+      getNetworkState,
+    }),
+    [
+      syncState,
+      startHosting,
+      stopSession,
+      joinHost,
+      approvePeer,
+      rejectPeer,
+      kickPeer,
+      startDiscovery,
+      stopDiscovery,
+      openHotspotSettings,
+      openWifiSettings,
+      openLocationSettings,
+      forceStartReadySession,
+      getNetworkState,
+    ]
+  );
+
+  return (
+    <GroupSyncContext.Provider value={value}>
+      {children}
+    </GroupSyncContext.Provider>
+  );
+}
+
+export function useGroupSync() {
+  const ctx = useContext(GroupSyncContext);
+  if (!ctx) {
+    throw new Error('useGroupSync must be used inside GroupSyncProvider');
+  }
+  return ctx;
+}
