@@ -164,6 +164,10 @@ export function PlayerProvider({ children }) {
               const waitMs = Math.max(0, targetStartEpochMs - Date.now());
               const beginPlay = async () => {
                 if (reqSeq !== playRequestSeqRef.current) return;
+                const overrunMs = Date.now() - targetStartEpochMs;
+                if (overrunMs > 25) {
+                  await audioManager.seekToSeconds(overrunMs / 1000).catch(() => {});
+                }
                 setIsPlaying(true);
                 await audioManager.resumePrepared(loadToken).catch(() => {});
                 prefetchNextTrack(list, index, reqSeq);
@@ -393,14 +397,22 @@ export function PlayerProvider({ children }) {
           loadToken,
         };
       },
-      onSyncStartCachedTrack: async (track, localUri, startSec, delayMs) => {
+      onSyncStartCachedTrack: async (track, localUri, startSec, delayMs, startPlan = null) => {
         const pre = preparedLocalRef.current;
         const waitMs = Math.max(0, Number(delayMs) || 0);
 
-        if (pre?.trackId === String(track.id) && (startSec || 0) <= 0.5) {
+        if (pre?.trackId === String(track.id)) {
           const reqSeq = playRequestSeqRef.current;
           const runResume = async () => {
             if (reqSeq !== playRequestSeqRef.current) return;
+            let liveSeekSec = Number(startSec) || 0;
+            if (startPlan?.mode === 'LATE_CATCHUP_SEEK' && Number.isFinite(startPlan.startAtLocalMs)) {
+              liveSeekSec = Math.max(liveSeekSec, (Date.now() - startPlan.startAtLocalMs) / 1000);
+            }
+            if (liveSeekSec > 0.12) {
+              lastSeekTsRef.current = Date.now();
+              await audioManager.seekToSeconds(liveSeekSec).catch(() => {});
+            }
             setIsPlaying(true);
             await audioManager.resumePrepared(pre.loadToken).catch(() => {});
             const updatedHistory = await listeningHistoryStore.record(track);

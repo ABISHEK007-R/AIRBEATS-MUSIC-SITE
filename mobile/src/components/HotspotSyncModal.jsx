@@ -114,7 +114,9 @@ function DeviceReadinessList({ sessionDevices, localDeviceId, readySummary, onKi
                     {dev.name} {isSelf ? '(You)' : ''}
                   </Text>
                   <Text style={styles.peerSub}>
-                    {dev.role === 'HOST' ? 'Hotspot Host' : 'Wi-Fi Listener'}
+                    {dev.role === 'HOST'
+                      ? 'Hotspot Host'
+                      : `Wi-Fi Listener${dev.rttMs ? ` • RTT ${dev.rttMs} ms` : ''}${Number.isFinite(dev.driftMs) && dev.readyState === 'PLAYING' ? ` • Drift ${dev.driftMs >= 0 ? '+' : ''}${dev.driftMs} ms` : ''}`}
                   </Text>
                 </View>
 
@@ -161,6 +163,80 @@ function DeviceReadinessList({ sessionDevices, localDeviceId, readySummary, onKi
   );
 }
 
+function SyncDiagnosticsCard({ diag, isHosting }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!diag) return null;
+
+  const driftSign = diag.lastDriftMs >= 0 ? '+' : '';
+  const offsetSign = diag.clockOffsetMs >= 0 ? '+' : '';
+  const actionLabel = diag.lastDriftAction || 'IDLE';
+
+  return (
+    <View style={styles.diagBox}>
+      <TouchableOpacity
+        style={styles.rowBetween}
+        onPress={() => setExpanded((prev) => !prev)}
+        activeOpacity={0.75}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Ionicons name="pulse" size={15} color={COLORS.primary} />
+          <Text style={styles.diagTitle}>Sync Diagnostics</Text>
+        </View>
+        <Text style={styles.diagToggle}>
+          {actionLabel} {expanded ? '▲' : '▼'}
+        </Text>
+      </TouchableOpacity>
+
+      <View style={styles.diagGrid}>
+        {!isHosting ? (
+          <>
+            <View style={styles.diagMetric}>
+              <Text style={styles.credLabel}>CLOCK OFFSET (θ)</Text>
+              <Text style={styles.diagVal}>{offsetSign}{diag.clockOffsetMs || 0} ms</Text>
+            </View>
+            <View style={styles.diagMetric}>
+              <Text style={styles.credLabel}>RTT (δ) / BEST</Text>
+              <Text style={styles.diagVal}>{diag.rttMs || 0} / {diag.bestRttMs || 0} ms</Text>
+            </View>
+            <View style={styles.diagMetric}>
+              <Text style={styles.credLabel}>DRIFT ({Number(diag.activeRate || 1).toFixed(3)}x)</Text>
+              <Text style={styles.diagVal}>{driftSign}{diag.lastDriftMs || 0} ms</Text>
+            </View>
+          </>
+        ) : (
+          <View style={styles.diagMetric}>
+            <Text style={styles.credLabel}>CLOCK MASTER</Text>
+            <Text style={styles.diagVal}>Host Epoch Authority</Text>
+          </View>
+        )}
+        <View style={styles.diagMetric}>
+          <Text style={styles.credLabel}>SCHEDULE LEAD</Text>
+          <Text style={styles.diagVal}>{diag.leadTimeMs || 0} ms</Text>
+        </View>
+      </View>
+
+      {expanded && (
+        <View style={styles.diagLogs}>
+          {!isHosting && (
+            <Text style={styles.diagLogLine}>
+              Samples: {diag.acceptedSampleCount || 0}/{diag.sampleCount || 0} clean (dropped {diag.rejectedOutlierCount || 0} outliers • p75 RTT {diag.p75RttMs || 0} ms)
+            </Text>
+          )}
+          {(diag.logs || []).length === 0 ? (
+            <Text style={styles.diagLogLine}>No sync transitions logged yet.</Text>
+          ) : (
+            diag.logs.map((entry, i) => (
+              <Text key={`${entry.ts}-${i}`} style={styles.diagLogLine}>
+                [{entry.tag}] {entry.message}
+              </Text>
+            ))
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function HotspotSyncModal({ visible, onClose }) {
   const { currentTrack } = usePlayer();
   const {
@@ -177,6 +253,7 @@ export function HotspotSyncModal({ visible, onClose }) {
     nowPlaying,
     readySummary,
     rttMs,
+    syncDiagnostics,
     extraEvent,
     startHosting,
     stopSession,
@@ -390,6 +467,8 @@ export function HotspotSyncModal({ visible, onClose }) {
                 onKickPeer={handleKickRosterDevice}
               />
 
+              <SyncDiagnosticsCard diag={syncDiagnostics} isHosting />
+
               {readySummary?.hostReady && !readySummary?.allReady && connectedPeers.length > 0 && (
                 <TouchableOpacity style={styles.primaryBtn} onPress={forceStartReadySession}>
                   <Ionicons name="play" size={16} color={COLORS.bg} />
@@ -444,6 +523,8 @@ export function HotspotSyncModal({ visible, onClose }) {
                 localDeviceId={credentials.localDeviceId}
                 readySummary={readySummary}
               />
+
+              <SyncDiagnosticsCard diag={syncDiagnostics} isHosting={false} />
 
               <TouchableOpacity style={styles.stopBtn} onPress={stopSession}>
                 <Text style={styles.stopText}>Leave Session</Text>
@@ -853,4 +934,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   stopText: { color: COLORS.danger, fontWeight: '700', fontSize: 14 },
+  diagBox: {
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 12,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  diagTitle: { color: COLORS.text, fontSize: 12.5, fontWeight: '700' },
+  diagToggle: { color: COLORS.primary, fontSize: 11, fontWeight: '700' },
+  diagGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  diagMetric: {
+    minWidth: '45%',
+    flexGrow: 1,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 2,
+  },
+  diagVal: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
+  diagLogs: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderSubtle,
+    paddingTop: 8,
+    gap: 4,
+  },
+  diagLogLine: { color: COLORS.textMuted, fontSize: 11 },
 });

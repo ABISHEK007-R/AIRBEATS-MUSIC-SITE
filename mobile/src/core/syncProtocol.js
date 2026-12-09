@@ -247,6 +247,15 @@ export class SessionSecurityManager {
       pkt.payload.readyState = readyState;
       pkt.payload.trackId = mediaSafety.sanitizeText(String(pkt.payload?.trackId || ''), 64, '');
       pkt.payload.errorMessage = mediaSafety.sanitizeText(String(pkt.payload?.errorMessage || ''), 100, '');
+      if (Number.isFinite(Number(pkt.payload?.rttMs))) {
+        pkt.payload.rttMs = Math.min(10000, Math.max(0, Math.round(Number(pkt.payload.rttMs))));
+      }
+      if (Number.isFinite(Number(pkt.payload?.clockOffsetMs))) {
+        pkt.payload.clockOffsetMs = Math.min(86400000, Math.max(-86400000, Math.round(Number(pkt.payload.clockOffsetMs))));
+      }
+      if (Number.isFinite(Number(pkt.payload?.driftMs))) {
+        pkt.payload.driftMs = Math.min(60000, Math.max(-60000, Math.round(Number(pkt.payload.driftMs))));
+      }
     }
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_ROSTER) {
@@ -261,6 +270,7 @@ export class SessionSecurityManager {
         downloadPct: Math.min(100, Math.max(0, Math.round(Number(d?.downloadPct) || 0))),
         readyState: VALID_READY_STATES.has(String(d?.readyState || '')) ? d.readyState : DEVICE_READY_STATES.IDLE,
         rttMs: Math.max(0, Math.round(Number(d?.rttMs) || 0)),
+        driftMs: Number.isFinite(Number(d?.driftMs)) ? Math.round(Number(d.driftMs)) : 0,
       }));
       if (pkt.payload?.nowPlaying) {
         pkt.payload.nowPlaying = {
@@ -297,105 +307,335 @@ export class SessionSecurityManager {
   }
 }
 
+export const DEFAULT_SYNC_POLICY = {
+  maxClockWindowSamples: 12,
+  deadbandMs: 30,
+  softTrimMaxMs: 180,
+  minTrimRate: 0.985,
+  maxTrimRate: 1.015,
+  seekCooldownMs: 1100,
+  minLeadMs: 250,
+  maxLeadMs: 600,
+  decoderWarmMs: 18,
+  minArmLeadMs: 20,
+  maxLateRecoveryMs: 180000,
+};
+
+function computePercentile(sortedAsc, p) {
+  if (!sortedAsc.length) return 0;
+  const idx = Math.min(sortedAsc.length - 1, Math.max(0, Math.floor((sortedAsc.length - 1) * p)));
+  return sortedAsc[idx];
+}
+
 /**
- * Estimates clock skew & RTT to compensate for low-network buffering delays
- * without stalling the host group or causing frequent seek stutters.
+ * NTP-style (t0, t1, t2, t3) clock estimator with RTT percentile outlier filtering,
+ * trimmed-mean smoothing, scheduled start guard, and tiered deadband/rate/seek drift control.
+ * Open for extension via injected policy thresholds without modifying core engine callers.
  */
 export class DriftCompensator {
-  constructor() {
+  constructor(policy = {}) {
+    this.policy = { ...DEFAULT_SYNC_POLICY, ...policy };
     this.clockOffsetMs = 0;
     this.rttMs = 0;
+    this.medianRttMs = 0;
+    this.p75RttMs = 0;
     this.bestRttMs = Number.MAX_SAFE_INTEGER;
     this.sampleCount = 0;
+    this.acceptedSampleCount = 0;
+    this.rejectedOutlierCount = 0;
+    this.clockSamples = [];
     this.lastCorrectionTs = 0;
+    this.lastDriftMs = 0;
+    this.lastDriftAction = 'IDLE';
+    this.lastLeadTimeMs = 0;
   }
 
-  updateClockSample(t1ClientSent, t2HostRecv, t3HostSent, t4ClientRecv) {
-    const rtt = Math.max(0, t4ClientRecv - t1ClientSent - Math.max(0, t3HostSent - t2HostRecv));
-    const offset = ((t2HostRecv - t1ClientSent) + (t3HostSent - t4ClientRecv)) / 2;
+  /**
+   * Records one round-trip time exchange using:
+   *   t0 = client send, t1 = host receive, t2 = host send, t3 = client receive
+   *   offset (theta) = ((t1 - t0) + (t2 - t3)) / 2
+   *   delay (delta)  = (t3 - t0) - (t2 - t1)
+   */
+  updateClockSample(t0ClientSent, t1HostRecv, t2HostSent, t3ClientRecv) {
+    const t0 = Number(t0ClientSent) || 0;
+    const t1 = Number(t1HostRecv) || 0;
+    const t2 = Number(t2HostSent) || t1;
+    const t3 = Number(t3ClientRecv) || Date.now();
+
+    const rtt = Math.max(0, (t3 - t0) - Math.max(0, t2 - t1));
+    const rawOffset = ((t1 - t0) + (t2 - t3)) / 2;
     this.sampleCount += 1;
 
-    if (this.sampleCount === 1) {
-      this.rttMs = rtt;
+    if (rtt < this.bestRttMs) {
       this.bestRttMs = rtt;
-      this.clockOffsetMs = Math.round(offset);
-    } else {
-      // Favor low-RTT samples (minimal radio queuing jitter) for sub-15ms skew lock
-      const isCleanSample = rtt <= this.bestRttMs + 25;
-      const weight = isCleanSample ? 0.55 : 0.12;
-      if (rtt < this.bestRttMs) {
-        this.bestRttMs = rtt;
+    }
+
+    this.clockSamples.push({ rtt, offset: rawOffset, ts: t3 });
+    if (this.clockSamples.length > this.policy.maxClockWindowSamples) {
+      this.clockSamples.shift();
+    }
+
+    const rttsAsc = this.clockSamples.map((s) => s.rtt).sort((a, b) => a - b);
+    this.medianRttMs = computePercentile(rttsAsc, 0.5);
+    this.p75RttMs = computePercentile(rttsAsc, 0.75);
+
+    // Filter out high-RTT outliers once we have >= 3 samples; always keep at least 2 lowest-RTT samples
+    let cleanSamples = this.clockSamples;
+    let isOutlier = false;
+    if (this.clockSamples.length >= 3) {
+      const rttCeiling = Math.max(this.p75RttMs, this.medianRttMs * 1.35, this.bestRttMs + 18);
+      cleanSamples = this.clockSamples
+        .filter((s) => s.rtt <= rttCeiling)
+        .sort((a, b) => a.rtt - b.rtt);
+      if (cleanSamples.length < 2) {
+        cleanSamples = [...this.clockSamples].sort((a, b) => a.rtt - b.rtt).slice(0, 2);
       }
-      this.rttMs = Math.round(this.rttMs * 0.6 + rtt * 0.4);
-      this.clockOffsetMs = Math.round(this.clockOffsetMs * (1 - weight) + offset * weight);
+      isOutlier = rtt > rttCeiling;
     }
 
-    return { rttMs: this.rttMs, clockOffsetMs: this.clockOffsetMs };
-  }
-
-  getEstimatedHostNowMs() {
-    return Date.now() + this.clockOffsetMs;
-  }
-
-  /**
-   * Computes a tight future start timestamp on Host so all peers pre-buffer & unpause together.
-   */
-  computeScheduledStartEpochMs(avgRttMs = this.rttMs) {
-    const leadMs = Math.min(680, Math.max(320, Math.round((avgRttMs || 40) * 0.6 + 340)));
-    return Date.now() + leadMs;
-  }
-
-  /**
-   * Computes whether a connected client drifted far enough to need a smooth catch-up seek
-   * or a seamless micro-rate nudge (avoiding audible seek glitches).
-   */
-  evaluateDrift({ anchorPositionMs, hostEpochMs, localPositionMs, isBuffering }) {
-    if (isBuffering) {
-      return { shouldSeek: false, rateNudge: 1.0, targetPositionSec: localPositionMs / 1000, driftMs: 0 };
-    }
-    const elapsedSinceAnchor = Math.max(0, this.getEstimatedHostNowMs() - hostEpochMs);
-    const expectedPosMs = anchorPositionMs + elapsedSinceAnchor;
-    const driftMs = expectedPosMs - localPositionMs;
-    const absDrift = Math.abs(driftMs);
-
-    // >= 260ms drift -> smooth jump seek (with 1200ms cooldown)
-    const cooldownOk = Date.now() - this.lastCorrectionTs > 1200;
-    if (absDrift >= 260 && cooldownOk) {
-      this.lastCorrectionTs = Date.now();
-      const leadMs = Math.min(200, Math.round((this.rttMs || 30) / 2));
-      return {
-        shouldSeek: true,
-        rateNudge: 1.0,
-        targetPositionSec: Math.max(0, (expectedPosMs + leadMs) / 1000),
-        driftMs: Math.round(driftMs),
-      };
+    if (isOutlier) {
+      this.rejectedOutlierCount += 1;
+    } else {
+      this.acceptedSampleCount += 1;
     }
 
-    // 55ms..260ms micro-drift -> subtle pitch-preserving speed nudge instead of seek stutter
-    if (absDrift >= 55) {
-      const rateNudge = driftMs > 0 ? 1.04 : 0.96;
-      return {
-        shouldSeek: false,
-        rateNudge,
-        targetPositionSec: expectedPosMs / 1000,
-        driftMs: Math.round(driftMs),
-      };
+    // Trimmed mean over clean offsets (trim lowest + highest offset when >= 5 clean samples exist)
+    const offsetsAsc = cleanSamples.map((s) => s.offset).sort((a, b) => a - b);
+    const trimmedOffsets =
+      offsetsAsc.length >= 5 ? offsetsAsc.slice(1, offsetsAsc.length - 1) : offsetsAsc;
+    const trimmedMeanOffset =
+      trimmedOffsets.reduce((sum, val) => sum + val, 0) / trimmedOffsets.length;
+
+    const cleanRttMean =
+      cleanSamples.reduce((sum, s) => sum + s.rtt, 0) / cleanSamples.length;
+
+    if (this.sampleCount === 1) {
+      this.clockOffsetMs = Math.round(trimmedMeanOffset);
+      this.rttMs = Math.round(cleanRttMean);
+    } else if (!isOutlier) {
+      const alphaOffset = this.sampleCount <= 6 ? 0.6 : 0.35;
+      const alphaRtt = this.sampleCount <= 6 ? 0.55 : 0.3;
+      this.clockOffsetMs = Math.round(
+        this.clockOffsetMs * (1 - alphaOffset) + trimmedMeanOffset * alphaOffset
+      );
+      this.rttMs = Math.round(this.rttMs * (1 - alphaRtt) + cleanRttMean * alphaRtt);
+    } else if (this.rttMs === 0) {
+      this.rttMs = Math.round(cleanRttMean);
     }
 
     return {
+      sampleRttMs: Math.round(rtt),
+      rttMs: this.rttMs,
+      medianRttMs: Math.round(this.medianRttMs),
+      p75RttMs: Math.round(this.p75RttMs),
+      bestRttMs: this.bestRttMs === Number.MAX_SAFE_INTEGER ? 0 : Math.round(this.bestRttMs),
+      clockOffsetMs: this.clockOffsetMs,
+      rawOffsetMs: Math.round(rawOffset),
+      isOutlier,
+      sampleCount: this.sampleCount,
+      acceptedSampleCount: this.acceptedSampleCount,
+      rejectedOutlierCount: this.rejectedOutlierCount,
+    };
+  }
+
+  getEstimatedHostNowMs(nowLocalMs = Date.now()) {
+    return nowLocalMs + this.clockOffsetMs;
+  }
+
+  /**
+   * Computes scheduled start time on Host (`startAtHostMs = t_hostNow + leadTimeMs`)
+   * accounting for RTT, decoder arming margin, and bounded to 250-600ms.
+   */
+  computeScheduledStartPlan({
+    maxPeerRttMs = this.rttMs,
+    armOverheadMs = 110,
+    safetyMarginMs = 175,
+  } = {}) {
+    const observedRtt = Math.max(10, Number(maxPeerRttMs) || Number(this.rttMs) || 25);
+    const rawLead = Math.round(observedRtt * 1.2 + armOverheadMs + safetyMarginMs);
+    const leadTimeMs = Math.min(this.policy.maxLeadMs, Math.max(this.policy.minLeadMs, rawLead));
+    this.lastLeadTimeMs = leadTimeMs;
+    return {
+      startAtHostMs: Date.now() + leadTimeMs,
+      leadTimeMs,
+    };
+  }
+
+  computeScheduledStartEpochMs(avgRttMs = this.rttMs) {
+    return this.computeScheduledStartPlan({ maxPeerRttMs: avgRttMs }).startAtHostMs;
+  }
+
+  /**
+   * Converts `startAtHostMs` to `startAtLocalMs = startAtHostMs - theta` and
+   * cleanly handles on-time arming vs late command arrival.
+   */
+  resolveScheduledStart({
+    startAtHostMs,
+    anchorPositionMs = 0,
+    nowLocalMs = Date.now(),
+    isBufferingAllowanceMs = 0,
+  }) {
+    if (!Number.isFinite(Number(startAtHostMs))) {
+      return {
+        mode: 'IMMEDIATE',
+        startAtLocalMs: nowLocalMs,
+        waitMs: 0,
+        startPositionSec: Math.max(0, anchorPositionMs / 1000),
+        lateByMs: 0,
+      };
+    }
+
+    const startAtLocalMs = Math.round(Number(startAtHostMs) - this.clockOffsetMs);
+    const remainingMs = startAtLocalMs - nowLocalMs;
+
+    if (remainingMs >= this.policy.minArmLeadMs) {
+      const waitMs = Math.max(0, Math.round(remainingMs - this.policy.decoderWarmMs));
+      return {
+        mode: 'SCHEDULED',
+        startAtLocalMs,
+        waitMs,
+        startPositionSec: Math.max(0, anchorPositionMs / 1000),
+        lateByMs: 0,
+      };
+    }
+
+    const lateByMs = Math.max(0, Math.round(nowLocalMs - startAtLocalMs));
+    if (lateByMs > this.policy.maxLateRecoveryMs) {
+      return {
+        mode: 'STALE_WAIT_NEXT',
+        startAtLocalMs,
+        waitMs: 0,
+        startPositionSec: Math.max(0, anchorPositionMs / 1000),
+        lateByMs,
+      };
+    }
+
+    const oneWayRttMs = Math.min(75, Math.round((this.rttMs || 20) / 2));
+    const elapsedPosMs = Math.max(0, anchorPositionMs + lateByMs + oneWayRttMs + isBufferingAllowanceMs);
+    return {
+      mode: 'LATE_CATCHUP_SEEK',
+      startAtLocalMs,
+      waitMs: 0,
+      startPositionSec: elapsedPosMs / 1000,
+      lateByMs,
+    };
+  }
+
+  /**
+   * Evaluates tiered drift using:
+   *   driftMs = actualPosMs - expectedPosMs
+   *   - Deadband (|driftMs| <= 30ms): keep/restore 1.0x
+   *   - Soft rate trim (30ms < |driftMs| <= 180ms): 0.985x..1.015x (slow if ahead, speed up if behind)
+   *   - Hard seek resync (|driftMs| > 180ms or afterResyncEvent): direct seek + 1.0x
+   */
+  evaluateDrift({
+    anchorPositionMs,
+    hostEpochMs,
+    localPositionMs,
+    isBuffering = false,
+    forceHardResync = false,
+    nowLocalMs = Date.now(),
+  }) {
+    if (isBuffering) {
+      this.lastDriftAction = 'BUFFERING_HOLD';
+      return {
+        action: 'BUFFERING_HOLD',
+        shouldSeek: false,
+        rateNudge: 1.0,
+        targetPositionSec: Math.max(0, localPositionMs / 1000),
+        driftMs: this.lastDriftMs,
+        expectedPosMs: Math.max(0, localPositionMs),
+      };
+    }
+
+    const elapsedSinceAnchor = Math.max(0, this.getEstimatedHostNowMs(nowLocalMs) - hostEpochMs);
+    const expectedPosMs = Math.max(0, anchorPositionMs + elapsedSinceAnchor);
+    const driftMs = Math.round(localPositionMs - expectedPosMs);
+    const absDrift = Math.abs(driftMs);
+    this.lastDriftMs = driftMs;
+
+    if (absDrift <= this.policy.deadbandMs && !forceHardResync) {
+      this.lastDriftAction = 'DEADBAND';
+      return {
+        action: 'DEADBAND',
+        shouldSeek: false,
+        rateNudge: 1.0,
+        targetPositionSec: expectedPosMs / 1000,
+        driftMs,
+        expectedPosMs,
+      };
+    }
+
+    const cooldownOk = nowLocalMs - this.lastCorrectionTs >= this.policy.seekCooldownMs;
+    if ((absDrift > this.policy.softTrimMaxMs || forceHardResync) && cooldownOk) {
+      this.lastCorrectionTs = nowLocalMs;
+      this.lastDriftAction = 'SEEK_RESYNC';
+      const seekSettleMs = Math.min(35, Math.round((this.rttMs || 16) / 2));
+      return {
+        action: 'SEEK_RESYNC',
+        shouldSeek: true,
+        rateNudge: 1.0,
+        targetPositionSec: Math.max(0, (expectedPosMs + seekSettleMs) / 1000),
+        driftMs,
+        expectedPosMs,
+      };
+    }
+
+    // Proportional gentle trim in [0.985x..1.015x]: ahead (drift > 0) -> slow down (<1.0); behind (drift < 0) -> speed up (>1.0)
+    const span = Math.max(1, this.policy.softTrimMaxMs - this.policy.deadbandMs);
+    const norm = Math.min(1, Math.max(0, (absDrift - this.policy.deadbandMs) / span));
+    const maxOffset = Math.max(
+      this.policy.maxTrimRate - 1.0,
+      1.0 - this.policy.minTrimRate
+    );
+    const minOffset = maxOffset * 0.55;
+    const offsetMag = minOffset + norm * (maxOffset - minOffset);
+    const rawRate = driftMs > 0 ? 1.0 - offsetMag : 1.0 + offsetMag;
+    const clampedRate = Number(
+      Math.min(this.policy.maxTrimRate, Math.max(this.policy.minTrimRate, rawRate)).toFixed(4)
+    );
+
+    this.lastDriftAction = 'RATE_TRIM';
+    return {
+      action: 'RATE_TRIM',
       shouldSeek: false,
-      rateNudge: 1.0,
+      rateNudge: clampedRate,
       targetPositionSec: expectedPosMs / 1000,
-      driftMs: Math.round(driftMs),
+      driftMs,
+      expectedPosMs,
+    };
+  }
+
+  getDiagnostics() {
+    return {
+      clockOffsetMs: this.clockOffsetMs,
+      rttMs: this.rttMs,
+      medianRttMs: Math.round(this.medianRttMs),
+      p75RttMs: Math.round(this.p75RttMs),
+      bestRttMs: this.bestRttMs === Number.MAX_SAFE_INTEGER ? 0 : Math.round(this.bestRttMs),
+      sampleCount: this.sampleCount,
+      acceptedSampleCount: this.acceptedSampleCount,
+      rejectedOutlierCount: this.rejectedOutlierCount,
+      lastDriftMs: this.lastDriftMs,
+      lastDriftAction: this.lastDriftAction,
+      lastLeadTimeMs: this.lastLeadTimeMs,
     };
   }
 
   reset() {
     this.clockOffsetMs = 0;
     this.rttMs = 0;
+    this.medianRttMs = 0;
+    this.p75RttMs = 0;
     this.bestRttMs = Number.MAX_SAFE_INTEGER;
     this.sampleCount = 0;
+    this.acceptedSampleCount = 0;
+    this.rejectedOutlierCount = 0;
+    this.clockSamples = [];
     this.lastCorrectionTs = 0;
+    this.lastDriftMs = 0;
+    this.lastDriftAction = 'IDLE';
+    this.lastLeadTimeMs = 0;
   }
 }
 

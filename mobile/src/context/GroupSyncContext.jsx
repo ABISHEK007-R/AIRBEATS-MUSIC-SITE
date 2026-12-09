@@ -26,6 +26,21 @@ export function GroupSyncProvider({ children }) {
     readySummary: { totalCount: 0, readyCount: 0, downloadingCount: 0, errorCount: 0, allReady: false },
     rttMs: 0,
     clockOffsetMs: 0,
+    syncDiagnostics: {
+      clockOffsetMs: 0,
+      rttMs: 0,
+      medianRttMs: 0,
+      p75RttMs: 0,
+      bestRttMs: 0,
+      sampleCount: 0,
+      acceptedSampleCount: 0,
+      rejectedOutlierCount: 0,
+      lastDriftMs: 0,
+      lastDriftAction: 'IDLE',
+      leadTimeMs: 0,
+      activeRate: 1.0,
+      logs: [],
+    },
     extraEvent: null,
   });
 

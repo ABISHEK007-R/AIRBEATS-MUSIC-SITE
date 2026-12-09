@@ -51,6 +51,24 @@ export class GroupSyncEngine {
     this.hostAddress = '';
     this.status = 'IDLE'; // IDLE | HOSTING | CONNECTING | CONNECTED
     this.failedPinAttempts = new Map();
+    this.lastScheduledLeadMs = 0;
+    this.activeSyncRate = 1.0;
+    this.wasClientBuffering = false;
+    this.lastTelemetryLogTs = 0;
+    this.lastTelemetryReportTs = 0;
+    this.syncDiagnosticsLogs = [];
+  }
+
+  recordDiagnosticLog(tag, message) {
+    const entry = {
+      ts: Date.now(),
+      tag: String(tag || 'SYNC'),
+      message: String(message || ''),
+    };
+    this.syncDiagnosticsLogs = [...this.syncDiagnosticsLogs.slice(-11), entry];
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.info(`[AirBeatsSync][${entry.tag}] ${entry.message}`);
+    }
   }
 
   getTransport() {
@@ -117,6 +135,7 @@ export class GroupSyncEngine {
       peers: sessionDevices.filter((d) => d.role !== 'HOST'),
     });
 
+    const diag = this.drift.getDiagnostics();
     this.uiListener({
       status: this.status,
       transportId: this.transportId,
@@ -132,6 +151,12 @@ export class GroupSyncEngine {
       readySummary,
       rttMs: this.drift.rttMs,
       clockOffsetMs: this.drift.clockOffsetMs,
+      syncDiagnostics: {
+        ...diag,
+        leadTimeMs: this.lastScheduledLeadMs || diag.lastLeadTimeMs || 0,
+        activeRate: this.activeSyncRate,
+        logs: this.syncDiagnosticsLogs.slice(-6),
+      },
       extraEvent,
     });
   }
@@ -248,8 +273,9 @@ export class GroupSyncEngine {
 
     this.heartbeatTimer = setInterval(() => {
       this.broadcastHostHeartbeat();
-    }, 1000);
+    }, 650);
 
+    this.recordDiagnosticLog('HOST', `Hotspot TCP session ready on ${this.hostEndpoint}`);
     this.emitUiSnapshot({ message: 'Hotspot Host session active' });
     return { ...creds, ...hostInfo };
   }
@@ -391,11 +417,20 @@ export class GroupSyncEngine {
     };
   }
 
-  getScheduledStartEpochMs() {
+  getScheduledStartPlan() {
     const peers = Array.from(this.connectedPeers.values());
-    const maxRtt = peers.reduce((m, p) => Math.max(m, p.rttMs || 0), 15);
-    // Over local Wi-Fi + pre-cached audio files, 180-360ms lead aligns devices tightly
-    return Date.now() + Math.min(400, Math.max(180, Math.round(maxRtt * 0.6 + 180)));
+    const maxRtt = peers.reduce((m, p) => Math.max(m, p.rttMs || 0), 20);
+    const plan = this.drift.computeScheduledStartPlan({
+      maxPeerRttMs: maxRtt,
+      armOverheadMs: 110,
+      safetyMarginMs: 175,
+    });
+    this.lastScheduledLeadMs = plan.leadTimeMs;
+    return plan;
+  }
+
+  getScheduledStartEpochMs() {
+    return this.getScheduledStartPlan().startAtHostMs;
   }
 
   async broadcastHostRoster(force = false) {
@@ -536,7 +571,8 @@ export class GroupSyncEngine {
       this.barrierTimeoutTimer = null;
     }
 
-    const startAt = this.getScheduledStartEpochMs();
+    const { startAtHostMs: startAt, leadTimeMs } = this.getScheduledStartPlan();
+    this.recordDiagnosticLog('START', `Scheduled start in ${leadTimeMs}ms for "${this.lastActiveTrack?.title || 'track'}"`);
     if (this.nowPlaying) {
       this.nowPlaying = { ...this.nowPlaying, stateLabel: 'PLAYING' };
     }
@@ -559,17 +595,18 @@ export class GroupSyncEngine {
       track: this.lastActiveTrack,
       stageSeq: seq,
       anchorPositionMs: 0,
-      hostEpochMs: Date.now(),
+      hostEpochMs: startAt,
       targetStartEpochMs: startAt,
+      leadTimeMs,
     });
     await this.getTransport().broadcastPacket(startPkt).catch(() => {});
     await this.broadcastHostRoster(true);
-    this.emitUiSnapshot({ message: 'All devices Ready — Starting synchronized playback' });
+    this.emitUiSnapshot({ message: `All devices Ready — Starting in ${leadTimeMs}ms` });
 
     if (typeof this.hostReadyCallback === 'function') {
       const cb = this.hostReadyCallback;
       this.hostReadyCallback = null;
-      await cb(this.hostCachedLocalUri, startAt);
+      await cb(this.hostCachedLocalUri, startAt, leadTimeMs);
     }
   }
 
@@ -672,6 +709,7 @@ export class GroupSyncEngine {
     }
 
     if (evt.type !== 'packet_received' || !evt.payload) return;
+    const recvEpochMs = Date.now();
 
     if (this.status === 'CONNECTING') {
       try {
@@ -722,15 +760,16 @@ export class GroupSyncEngine {
           const sendPing = () => {
             if (this.status !== 'CONNECTED') return;
             const ping = this.security.signPacket(SYNC_PACKET_TYPES.CLOCK_PING, {
-              t1: Date.now(),
+              t0: Date.now(),
             });
             transport.sendPacketToPeer(evt.address, ping).catch(() => {});
           };
 
-          for (let i = 0; i < 4; i += 1) {
-            setTimeout(sendPing, i * 100);
+          // Run 7 fast initial samples for median/75th-percentile RTT lock, then resync every 4s
+          for (let i = 0; i < 7; i += 1) {
+            setTimeout(sendPing, i * 75);
           }
-          this.clockPingTimer = setInterval(sendPing, 2500);
+          this.clockPingTimer = setInterval(sendPing, 4000);
 
           const initial = raw.payload.initialState;
           if (initial?.track) {
@@ -770,13 +809,13 @@ export class GroupSyncEngine {
 
     const pkt = verified.packet;
     if (this.status === 'HOSTING') {
-      await this.handleHostPacket(pkt, evt.address, evt.name);
+      await this.handleHostPacket(pkt, evt.address, evt.name, recvEpochMs);
     } else if (this.status === 'CONNECTED') {
-      await this.handleClientPacket(pkt, evt.address);
+      await this.handleClientPacket(pkt, evt.address, recvEpochMs);
     }
   }
 
-  async handleHostPacket(pkt, address, peerName) {
+  async handleHostPacket(pkt, address, peerName, recvEpochMs = Date.now()) {
     const transport = this.getTransport();
     if (pkt.type === SYNC_PACKET_TYPES.JOIN_REQUEST) {
       const attempts = this.failedPinAttempts.get(address) || 0;
@@ -819,9 +858,9 @@ export class GroupSyncEngine {
 
     if (pkt.type === SYNC_PACKET_TYPES.CLOCK_PING) {
       const pong = this.security.signPacket(SYNC_PACKET_TYPES.CLOCK_PONG, {
-        t1: pkt.payload?.t1 || Date.now(),
+        t0: pkt.payload?.t0 ?? pkt.payload?.t1 ?? recvEpochMs,
+        t1: recvEpochMs,
         t2: Date.now(),
-        t3: Date.now(),
       });
       await transport.sendPacketToPeer(address, pong).catch(() => {});
     } else if (pkt.type === SYNC_PACKET_TYPES.BUFFER_STATUS) {
@@ -841,6 +880,8 @@ export class GroupSyncEngine {
         ...peer,
         downloadPct: pct,
         readyState: state,
+        rttMs: Number.isFinite(pkt.payload.rttMs) ? pkt.payload.rttMs : peer.rttMs,
+        driftMs: Number.isFinite(pkt.payload.driftMs) ? pkt.payload.driftMs : peer.driftMs,
         bufferState: state === DEVICE_READY_STATES.DOWNLOADING ? `CACHING ${pct}%` : state,
         errorMessage: pkt.payload.errorMessage || '',
       });
@@ -872,6 +913,9 @@ export class GroupSyncEngine {
       downloadPct,
       readyState,
       errorMessage,
+      rttMs: this.drift.rttMs,
+      clockOffsetMs: this.drift.clockOffsetMs,
+      driftMs: this.drift.lastDriftMs,
     });
     await this.getTransport().sendPacketToPeer(hostAddress, pkt).catch(() => {});
   }
@@ -924,22 +968,31 @@ export class GroupSyncEngine {
   }
 
   async executeClientCachedStart(track, localUri, payload, hostAddress) {
-    const anchorSec = Math.max(0, (payload.anchorPositionMs || 0) / 1000);
-    const targetStartHostMs = payload.targetStartEpochMs;
-    let delayMs = 0;
-    let startSec = anchorSec;
+    const anchorPositionMs = Number(payload.anchorPositionMs) || 0;
+    const startAtHostMs = payload.targetStartEpochMs ?? payload.hostEpochMs;
+    const plan = this.drift.resolveScheduledStart({
+      startAtHostMs,
+      anchorPositionMs,
+    });
 
-    if (targetStartHostMs) {
-      const localStartMs = targetStartHostMs - this.drift.clockOffsetMs;
-      delayMs = localStartMs - Date.now();
-      if (delayMs < 0) {
-        startSec = anchorSec + Math.abs(delayMs) / 1000 + Math.min(0.1, (this.drift.rttMs || 15) / 2000);
-        delayMs = 0;
-      }
-    } else if (payload.hostEpochMs) {
-      const elapsedSec = Math.max(0, (this.drift.getEstimatedHostNowMs() - payload.hostEpochMs) / 1000);
-      startSec = anchorSec + elapsedSec + Math.min(0.1, (this.drift.rttMs || 15) / 2000);
+    if (payload.leadTimeMs) {
+      this.lastScheduledLeadMs = Number(payload.leadTimeMs) || 0;
+      this.drift.lastLeadTimeMs = this.lastScheduledLeadMs;
     }
+
+    if (plan.mode === 'STALE_WAIT_NEXT') {
+      this.recordDiagnosticLog('GUARD', `Ignored stale start (${plan.lateByMs}ms old); awaiting next beat`);
+      return;
+    }
+
+    this.activeSyncRate = 1.0;
+    this.wasClientBuffering = false;
+    this.recordDiagnosticLog(
+      'START',
+      plan.mode === 'SCHEDULED'
+        ? `Armed "${track.title}" (wait ${plan.waitMs}ms, offset ${this.drift.clockOffsetMs}ms)`
+        : `Late-start recovery (${plan.lateByMs}ms late) -> seek ${plan.startPositionSec.toFixed(2)}s`
+    );
 
     this.nowPlaying = {
       id: track.id,
@@ -951,20 +1004,74 @@ export class GroupSyncEngine {
     await this.sendClientProgress(hostAddress, track.id, 100, DEVICE_READY_STATES.PLAYING, '', true);
 
     if (this.playerCallbacks?.onSyncStartCachedTrack) {
-      await this.playerCallbacks.onSyncStartCachedTrack(track, localUri, startSec, delayMs);
+      await this.playerCallbacks.onSyncStartCachedTrack(
+        track,
+        localUri,
+        plan.startPositionSec,
+        plan.waitMs,
+        plan
+      );
     } else {
-      await this.playerCallbacks?.onSyncPlayTrack?.({ ...track, playbackUrl: localUri }, startSec, true);
+      await this.playerCallbacks?.onSyncPlayTrack?.(
+        { ...track, playbackUrl: localUri },
+        plan.startPositionSec,
+        true
+      );
     }
   }
 
-  async handleClientPacket(pkt, hostAddress) {
-    if (pkt.type === SYNC_PACKET_TYPES.CLOCK_PONG) {
-      this.drift.updateClockSample(
-        pkt.payload?.t1 || Date.now(),
-        pkt.payload?.t2 || Date.now(),
-        pkt.payload?.t3 || Date.now(),
-        Date.now()
+  async applyClientDriftResult(evalRes, trackId, hostAddress) {
+    if (!evalRes) return;
+
+    if (evalRes.shouldSeek) {
+      this.activeSyncRate = 1.0;
+      await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
+      await this.playerCallbacks?.onSyncSeek?.(evalRes.targetPositionSec);
+      this.recordDiagnosticLog(
+        'RESYNC',
+        `Hard seek -> ${evalRes.targetPositionSec.toFixed(2)}s (drift ${evalRes.driftMs}ms)`
       );
+    } else {
+      const nextRate = Number(evalRes.rateNudge || 1.0);
+      if (Math.abs(nextRate - this.activeSyncRate) > 0.0005) {
+        this.activeSyncRate = nextRate;
+        await this.playerCallbacks?.onSyncRateAdjust?.(nextRate);
+        this.recordDiagnosticLog(
+          nextRate === 1.0 ? 'LOCK' : 'TRIM',
+          nextRate === 1.0
+            ? `Inside +/-30ms deadband (drift ${evalRes.driftMs}ms) -> 1.0x`
+            : `Rate trim ${nextRate.toFixed(3)}x (drift ${evalRes.driftMs}ms)`
+        );
+      }
+    }
+
+    const now = Date.now();
+    if (now - this.lastTelemetryReportTs >= 3000 && trackId && hostAddress) {
+      this.lastTelemetryReportTs = now;
+      this.sendClientProgress(hostAddress, trackId, 100, DEVICE_READY_STATES.PLAYING, '', true).catch(
+        () => {}
+      );
+    }
+    if (now - this.lastTelemetryLogTs >= 800) {
+      this.lastTelemetryLogTs = now;
+      this.emitUiSnapshot();
+    }
+  }
+
+  async handleClientPacket(pkt, hostAddress, recvEpochMs = Date.now()) {
+    if (pkt.type === SYNC_PACKET_TYPES.CLOCK_PONG) {
+      const sample = this.drift.updateClockSample(
+        pkt.payload?.t0 ?? pkt.payload?.t1 ?? recvEpochMs,
+        pkt.payload?.t1 ?? pkt.payload?.t2 ?? recvEpochMs,
+        pkt.payload?.t2 ?? pkt.payload?.t3 ?? recvEpochMs,
+        recvEpochMs
+      );
+      if (sample.sampleCount === 1 || sample.sampleCount === 7 || sample.sampleCount % 5 === 0) {
+        this.recordDiagnosticLog(
+          'CLOCK',
+          `theta=${sample.clockOffsetMs}ms rtt=${sample.rttMs}ms (clean ${sample.acceptedSampleCount}/${sample.sampleCount}, drop=${sample.rejectedOutlierCount})`
+        );
+      }
       this.emitUiSnapshot();
       return;
     }
@@ -1046,13 +1153,11 @@ export class GroupSyncEngine {
         await this.playerCallbacks?.onSyncSetPlaying?.(true);
         const evalRes = this.drift.evaluateDrift({
           anchorPositionMs: pkt.payload.anchorPositionMs || 0,
-          hostEpochMs: pkt.payload.hostEpochMs || Date.now(),
+          hostEpochMs: pkt.payload.hostEpochMs || recvEpochMs,
           localPositionMs: (localState.positionSec || 0) * 1000,
           isBuffering: Boolean(localState.isBuffering),
         });
-        if (evalRes.shouldSeek) {
-          await this.playerCallbacks?.onSyncSeek?.(evalRes.targetPositionSec);
-        }
+        await this.applyClientDriftResult(evalRes, track.id, hostAddress);
       }
       return;
     }
@@ -1065,6 +1170,7 @@ export class GroupSyncEngine {
       if (this.nowPlaying) {
         this.nowPlaying = { ...this.nowPlaying, stateLabel: 'PAUSED' };
       }
+      this.activeSyncRate = 1.0;
       await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
       await this.playerCallbacks?.onSyncSetPlaying?.(false);
       this.emitUiSnapshot();
@@ -1073,8 +1179,11 @@ export class GroupSyncEngine {
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_SEEK) {
       const targetSec = Math.max(0, (pkt.payload?.anchorPositionMs || 0) / 1000);
-      const rttLeadSec = Math.min(0.12, (this.drift.rttMs || 15) / 2000);
+      const rttLeadSec = Math.min(0.08, (this.drift.rttMs || 15) / 2000);
+      this.activeSyncRate = 1.0;
+      await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
       await this.playerCallbacks?.onSyncSeek?.(targetSec + rttLeadSec);
+      this.recordDiagnosticLog('SEEK', `Host seek -> ${(targetSec + rttLeadSec).toFixed(2)}s`);
       return;
     }
 
@@ -1098,24 +1207,27 @@ export class GroupSyncEngine {
         return;
       }
 
-      if (Boolean(pkt.payload.isPlaying) !== Boolean(localState.isPlaying) && !localState.isBuffering) {
+      const isBuffering = Boolean(localState.isBuffering);
+      const recoveredFromBuffering = this.wasClientBuffering && !isBuffering;
+      const resumedFromPause =
+        Boolean(pkt.payload.isPlaying) && !Boolean(localState.isPlaying) && !isBuffering;
+      this.wasClientBuffering = isBuffering;
+
+      if (Boolean(pkt.payload.isPlaying) !== Boolean(localState.isPlaying) && !isBuffering) {
         await this.playerCallbacks?.onSyncSetPlaying?.(Boolean(pkt.payload.isPlaying));
       }
 
       if (pkt.payload.isPlaying) {
         const evalRes = this.drift.evaluateDrift({
           anchorPositionMs: pkt.payload.anchorPositionMs || 0,
-          hostEpochMs: pkt.payload.hostEpochMs || Date.now(),
+          hostEpochMs: pkt.payload.hostEpochMs || recvEpochMs,
           localPositionMs: (localState.positionSec || 0) * 1000,
-          isBuffering: Boolean(localState.isBuffering),
+          isBuffering,
+          forceHardResync: recoveredFromBuffering || resumedFromPause,
         });
-        if (evalRes.shouldSeek) {
-          await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
-          await this.playerCallbacks?.onSyncSeek?.(evalRes.targetPositionSec);
-        } else {
-          await this.playerCallbacks?.onSyncRateAdjust?.(evalRes.rateNudge || 1.0);
-        }
+        await this.applyClientDriftResult(evalRes, track.id, hostAddress);
       } else {
+        this.activeSyncRate = 1.0;
         await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
       }
     }
@@ -1163,6 +1275,10 @@ export class GroupSyncEngine {
     if (this.clientCachedTracks) this.clientCachedTracks.clear();
     this.security.reset();
     this.drift.reset();
+    this.lastScheduledLeadMs = 0;
+    this.activeSyncRate = 1.0;
+    this.wasClientBuffering = false;
+    this.syncDiagnosticsLogs = [];
     await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
     await this.getTransport().stopSession().catch(() => {});
     sessionAudioCache.clearSessionCache().catch(() => {});
