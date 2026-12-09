@@ -3,8 +3,8 @@
 ## 1. System Topology
 - **Mobile Client (`mobile/`)**: React Native + Expo SDK 52, built and distributed via **Expo Application Services (EAS)**.
 - **Backend API (`backend/`)**: Java 21 + Spring Boot 3.4.2 REST API deployed via Docker (`backend/Dockerfile`) behind HTTPS.
-- **Database**: Oracle Database (19c / 21c / 23ai or OCI Autonomous DB) managed with Flyway (`V1`–`V3`).
-- **Web Landing & Admin Console**: Hosted on **Vercel**, connecting securely to the Spring Boot backend over HTTPS with strict CORS allowlists.
+- **Database**: Oracle Database (19c / 21c / 23ai or OCI Autonomous DB) managed with Flyway (`V1`–`V4`).
+- **Web Landing & Admin Console**: Hosted on **Vercel** at [https://airbeats-music-app.vercel.app/](https://airbeats-music-app.vercel.app/) (`/admin` for Web Admin Console), connecting securely to the Spring Boot backend over HTTPS with strict CORS allowlists.
 
 ## 2. Background Audio & Lock-Screen Media Controls
 - `mobile/app.json` configures:
@@ -41,5 +41,5 @@
    - `VITE_API_BASE_URL=https://api.yourdomain.com/api/v1`
    - `VITE_ANDROID_DOWNLOAD_URL=<EAS APK / Play Store URL>`
    - `VITE_IOS_DOWNLOAD_URL=<TestFlight / App Store URL>`
-4. Ensure your Vercel deployment URL (e.g. `https://airbeats.vercel.app`) is included in the Spring Boot backend's `CORS_ALLOWED_ORIGINS`.
+4. Ensure your live Vercel deployment URL (`https://airbeats-music-app.vercel.app`) is included in the Spring Boot backend's `CORS_ALLOWED_ORIGINS`.
 
