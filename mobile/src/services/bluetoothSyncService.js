@@ -1,0 +1,522 @@
+import { NativeEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import {
+  DriftCompensator,
+  SYNC_PACKET_TYPES,
+  SessionSecurityManager,
+} from '../core/syncProtocol';
+import { mediaSafety } from '../utils/mediaSafety';
+
+const { AirBeatsNative } = NativeModules;
+
+export async function requestBluetoothPermissions() {
+  if (Platform.OS !== 'android') return false;
+  if (Platform.Version < 31) return true;
+
+  try {
+    const res = await PermissionsAndroid.requestMultiple([
+      PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+      PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+      PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE,
+    ]);
+    return (
+      res[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] === PermissionsAndroid.RESULTS.GRANTED
+    );
+  } catch {
+    return false;
+  }
+}
+
+class BluetoothSyncEngine {
+  constructor() {
+    this.security = new SessionSecurityManager();
+    this.drift = new DriftCompensator();
+    this.emitter = AirBeatsNative ? new NativeEventEmitter(AirBeatsNative) : null;
+    this.nativeSub = null;
+    this.heartbeatTimer = null;
+    this.clockPingTimer = null;
+    this.uiListener = null;
+    this.playerCallbacks = null;
+    this.connectedPeers = new Map();
+    this.pendingPeers = new Map();
+    this.lastActiveTrack = null;
+    this.status = 'IDLE'; // IDLE | HOSTING | CONNECTING | CONNECTED
+    this.failedPinAttempts = new Map();
+  }
+
+  subscribeUi(listener) {
+    this.uiListener = listener;
+    this.emitUiSnapshot();
+    return () => {
+      if (this.uiListener === listener) {
+        this.uiListener = null;
+      }
+    };
+  }
+
+  setPlayerAdapter(callbacks) {
+    this.playerCallbacks = callbacks;
+  }
+
+  emitUiSnapshot(extraEvent = null) {
+    if (!this.uiListener) return;
+    this.uiListener({
+      status: this.status,
+      credentials: this.security.getSessionCredentials(),
+      connectedPeers: Array.from(this.connectedPeers.values()),
+      pendingPeers: Array.from(this.pendingPeers.values()),
+      rttMs: this.drift.rttMs,
+      clockOffsetMs: this.drift.clockOffsetMs,
+      extraEvent,
+    });
+  }
+
+  ensureNativeListener() {
+    if (!this.emitter || this.nativeSub) return;
+    this.nativeSub = this.emitter.addListener('AirBeatsBtEvent', (evt) => {
+      this.handleNativeEvent(evt);
+    });
+  }
+
+  async getDeviceStatus() {
+    if (!AirBeatsNative?.getBluetoothState) {
+      return { available: false, enabled: false, permissionGranted: false, deviceName: 'Unsupported' };
+    }
+    return AirBeatsNative.getBluetoothState();
+  }
+
+  async listPairedDevices() {
+    if (!AirBeatsNative?.getPairedDevices) return [];
+    const ok = await requestBluetoothPermissions();
+    if (!ok) {
+      throw new Error('Bluetooth permission denied. Allow Nearby Devices permission in Android Settings.');
+    }
+    return AirBeatsNative.getPairedDevices();
+  }
+
+  async startHosting() {
+    if (!AirBeatsNative?.startBluetoothHost) {
+      throw new Error('Native Bluetooth module unavailable in this runtime.');
+    }
+    const granted = await requestBluetoothPermissions();
+    if (!granted) {
+      throw new Error('Bluetooth permissions are required to host a synced session.');
+    }
+
+    await this.stopSession();
+    this.ensureNativeListener();
+
+    const creds = this.security.createHostSession();
+    this.status = 'HOSTING';
+    await AirBeatsNative.startBluetoothHost();
+
+    this.heartbeatTimer = setInterval(() => {
+      this.broadcastHostHeartbeat();
+    }, 1500);
+
+    this.emitUiSnapshot({ message: 'Host session active' });
+    return creds;
+  }
+
+  async joinHost({ hostAddress, pairingPin }) {
+    if (!AirBeatsNative?.connectToBluetoothHost) {
+      throw new Error('Native Bluetooth module unavailable in this runtime.');
+    }
+    const granted = await requestBluetoothPermissions();
+    if (!granted) {
+      throw new Error('Bluetooth permission is required to join a session.');
+    }
+
+    await this.stopSession();
+    this.ensureNativeListener();
+
+    this.security.configureClientSession({
+      sessionId: '',
+      sessionSecret: '',
+      hostDeviceId: '',
+      pairingPin: String(pairingPin || '').trim(),
+    });
+    this.status = 'CONNECTING';
+    this.emitUiSnapshot({ message: 'Connecting over Bluetooth...' });
+
+    await AirBeatsNative.connectToBluetoothHost(hostAddress);
+    const btInfo = await this.getDeviceStatus().catch(() => ({ deviceName: 'Listener Phone' }));
+
+    const joinFrame = JSON.stringify({
+      v: 1,
+      sessionId: '',
+      senderId: this.security.localDeviceId,
+      role: 'CLIENT',
+      seq: 1,
+      ts: Date.now(),
+      nonce: `join-${Date.now()}`,
+      type: SYNC_PACKET_TYPES.JOIN_REQUEST,
+      payload: {
+        deviceName: mediaSafety.sanitizeText(btInfo.deviceName || 'AirBeats Listener', 48, 'Listener'),
+        pairingPin: String(pairingPin || '').trim(),
+      },
+    });
+    await AirBeatsNative.sendPacketToPeer(hostAddress, joinFrame);
+  }
+
+  async approvePendingPeer(address) {
+    const pending = this.pendingPeers.get(address);
+    if (!pending || this.status !== 'HOSTING') return;
+
+    this.pendingPeers.delete(address);
+    this.security.approvePeer(address, pending.deviceId, pending.deviceName);
+    this.connectedPeers.set(address, {
+      address,
+      deviceId: pending.deviceId,
+      name: pending.deviceName,
+      rttMs: 0,
+      bufferState: 'READY',
+    });
+
+    const creds = this.security.getSessionCredentials();
+    const snapshot = this.playerCallbacks?.getCurrentPlaybackState?.() || null;
+
+    // Deliver session secret over authenticated paired Bluetooth RFCOMM channel upon explicit host approval
+    const acceptFrame = JSON.stringify({
+      v: 1,
+      sessionId: creds.sessionId,
+      senderId: creds.hostDeviceId,
+      role: 'HOST',
+      seq: ++this.security.outboundSeq,
+      ts: Date.now(),
+      nonce: `acc-${Date.now()}`,
+      type: SYNC_PACKET_TYPES.JOIN_ACCEPT,
+      payload: {
+        sessionId: creds.sessionId,
+        sessionSecret: creds.sessionSecret,
+        hostDeviceId: creds.hostDeviceId,
+        initialState: snapshot,
+      },
+    });
+    await AirBeatsNative.sendPacketToPeer(address, acceptFrame);
+    this.emitUiSnapshot({ message: `Approved ${pending.deviceName}` });
+  }
+
+  async rejectPendingPeer(address) {
+    const pending = this.pendingPeers.get(address);
+    this.pendingPeers.delete(address);
+    this.security.blockPeer(address, pending?.deviceId);
+    await AirBeatsNative.disconnectPeer(address).catch(() => {});
+    this.emitUiSnapshot({ message: 'Join request declined' });
+  }
+
+  async kickPeer(address) {
+    const peer = this.connectedPeers.get(address);
+    this.connectedPeers.delete(address);
+    this.security.blockPeer(address, peer?.deviceId);
+    if (AirBeatsNative?.sendPacketToPeer) {
+      const kickPkt = this.security.signPacket(SYNC_PACKET_TYPES.HOST_KICK, {
+        reason: 'Removed by Host',
+      });
+      await AirBeatsNative.sendPacketToPeer(address, kickPkt).catch(() => {});
+      await AirBeatsNative.disconnectPeer(address).catch(() => {});
+    }
+    this.emitUiSnapshot({ message: `Disconnected ${peer?.name || 'device'}` });
+  }
+
+  async broadcastHostTrackChange(track) {
+    if (this.status !== 'HOSTING' || !track || this.connectedPeers.size === 0) return;
+    this.lastActiveTrack = track;
+    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_PREPARE, {
+      track,
+      anchorPositionMs: 0,
+      hostEpochMs: Date.now(),
+      targetStartEpochMs: Date.now() + 900,
+    });
+    await AirBeatsNative?.broadcastPacket?.(pkt).catch(() => {});
+  }
+
+  async broadcastHostPlayState({ track, isPlaying, positionSec }) {
+    if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
+    const type = isPlaying ? SYNC_PACKET_TYPES.SYNC_PLAY : SYNC_PACKET_TYPES.SYNC_PAUSE;
+    const pkt = this.security.signPacket(type, {
+      track: track || this.lastActiveTrack,
+      anchorPositionMs: Math.max(0, Math.round((positionSec || 0) * 1000)),
+      hostEpochMs: Date.now(),
+    });
+    await AirBeatsNative?.broadcastPacket?.(pkt).catch(() => {});
+  }
+
+  async broadcastHostSeek(positionSec) {
+    if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
+    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_SEEK, {
+      anchorPositionMs: Math.max(0, Math.round((positionSec || 0) * 1000)),
+      hostEpochMs: Date.now(),
+    });
+    await AirBeatsNative?.broadcastPacket?.(pkt).catch(() => {});
+  }
+
+  broadcastHostHeartbeat() {
+    if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
+    const snap = this.playerCallbacks?.getCurrentPlaybackState?.();
+    if (!snap?.track) return;
+
+    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_HEARTBEAT, {
+      track: snap.track,
+      isPlaying: snap.isPlaying,
+      anchorPositionMs: Math.max(0, Math.round((snap.positionSec || 0) * 1000)),
+      hostEpochMs: Date.now(),
+    });
+    AirBeatsNative?.broadcastPacket?.(pkt).catch(() => {});
+  }
+
+  async handleNativeEvent(evt) {
+    if (!evt?.type) return;
+
+    if (evt.type === 'peer_disconnected') {
+      if (this.status === 'HOSTING') {
+        this.connectedPeers.delete(evt.address);
+        this.pendingPeers.delete(evt.address);
+        this.emitUiSnapshot({ message: `${evt.name || 'Device'} disconnected` });
+      } else if (this.status === 'CONNECTED' || this.status === 'CONNECTING') {
+        await this.stopSession();
+        this.emitUiSnapshot({ message: 'Disconnected from Host' });
+      }
+      return;
+    }
+
+    if (evt.type === 'bt_error') {
+      this.emitUiSnapshot({ error: evt.payload || 'Bluetooth connection issue' });
+      return;
+    }
+
+    if (evt.type !== 'packet_received' || !evt.payload) return;
+
+    // Special client-side JOIN_ACCEPT bootstrap prior to HMAC secret setup
+    if (this.status === 'CONNECTING') {
+      try {
+        const raw = JSON.parse(evt.payload);
+        if (raw?.type === SYNC_PACKET_TYPES.JOIN_ACCEPT && raw?.payload?.sessionSecret) {
+          this.security.configureClientSession({
+            sessionId: raw.payload.sessionId,
+            sessionSecret: raw.payload.sessionSecret,
+            hostDeviceId: raw.payload.hostDeviceId,
+            pairingPin: this.security.pairingPin,
+          });
+          this.status = 'CONNECTED';
+          this.connectedPeers.set(evt.address, {
+            address: evt.address,
+            name: evt.name || 'Session Host',
+            deviceId: raw.payload.hostDeviceId,
+          });
+
+          this.clockPingTimer = setInterval(() => {
+            if (this.status !== 'CONNECTED') return;
+            const ping = this.security.signPacket(SYNC_PACKET_TYPES.CLOCK_PING, {
+              t1: Date.now(),
+            });
+            AirBeatsNative?.sendPacketToPeer?.(evt.address, ping).catch(() => {});
+          }, 3000);
+
+          const initial = raw.payload.initialState;
+          if (initial?.track) {
+            const safeTrack = mediaSafety.sanitizeTrack(initial.track, { filterRingtones: false });
+            if (safeTrack) {
+              this.playerCallbacks?.onSyncPlayTrack?.(safeTrack, (initial.positionSec || 0), initial.isPlaying);
+            }
+          }
+          this.emitUiSnapshot({ message: 'Synced with Host' });
+          return;
+        }
+        if (raw?.type === SYNC_PACKET_TYPES.JOIN_REJECT) {
+          await this.stopSession();
+          this.emitUiSnapshot({ error: raw?.payload?.reason || 'Join request rejected by Host' });
+          return;
+        }
+      } catch {
+        // Ignore invalid join frames
+      }
+    }
+
+    const verified = this.security.parseAndVerifyInbound(evt.payload, evt.address);
+    if (!verified.ok) {
+      // Drop spoofed/tampered/replayed packet safely
+      this.emitUiSnapshot({ securityAlert: verified.reason });
+      return;
+    }
+
+    const pkt = verified.packet;
+
+    if (this.status === 'HOSTING') {
+      await this.handleHostPacket(pkt, evt.address, evt.name);
+    } else if (this.status === 'CONNECTED') {
+      await this.handleClientPacket(pkt, evt.address);
+    }
+  }
+
+  async handleHostPacket(pkt, address, peerName) {
+    if (pkt.type === SYNC_PACKET_TYPES.JOIN_REQUEST) {
+      const attempts = this.failedPinAttempts.get(address) || 0;
+      if (attempts >= 5) {
+        this.security.blockPeer(address, pkt.senderId);
+        await AirBeatsNative.disconnectPeer(address).catch(() => {});
+        return;
+      }
+
+      if (String(pkt.payload?.pairingPin || '') !== this.security.pairingPin) {
+        this.failedPinAttempts.set(address, attempts + 1);
+        const rej = JSON.stringify({
+          v: 1,
+          sessionId: '',
+          senderId: this.security.hostDeviceId,
+          role: 'HOST',
+          seq: ++this.security.outboundSeq,
+          ts: Date.now(),
+          nonce: `rej-${Date.now()}`,
+          type: SYNC_PACKET_TYPES.JOIN_REJECT,
+          payload: { reason: 'Incorrect pairing PIN.' },
+        });
+        await AirBeatsNative.sendPacketToPeer(address, rej).catch(() => {});
+        return;
+      }
+
+      this.pendingPeers.set(address, {
+        address,
+        deviceId: pkt.senderId,
+        deviceName: mediaSafety.sanitizeText(pkt.payload?.deviceName || peerName || 'Device', 48, 'Device'),
+        requestedAt: Date.now(),
+      });
+      this.emitUiSnapshot({ message: `Approval requested: ${peerName || 'Device'}` });
+      return;
+    }
+
+    if (!this.security.isPeerApproved(address)) {
+      // Enforce host approval allowlist
+      return;
+    }
+
+    if (pkt.type === SYNC_PACKET_TYPES.CLOCK_PING) {
+      const pong = this.security.signPacket(SYNC_PACKET_TYPES.CLOCK_PONG, {
+        t1: pkt.payload?.t1 || Date.now(),
+        t2: Date.now(),
+        t3: Date.now(),
+      });
+      await AirBeatsNative.sendPacketToPeer(address, pong).catch(() => {});
+    } else if (pkt.type === SYNC_PACKET_TYPES.BUFFER_STATUS) {
+      const peer = this.connectedPeers.get(address);
+      if (peer) {
+        peer.bufferState = pkt.payload?.isBuffering ? 'BUFFERING' : 'READY';
+        this.connectedPeers.set(address, peer);
+        this.emitUiSnapshot();
+      }
+    }
+  }
+
+  async handleClientPacket(pkt, hostAddress) {
+    if (pkt.type === SYNC_PACKET_TYPES.CLOCK_PONG) {
+      this.drift.updateClockSample(
+        pkt.payload?.t1 || Date.now(),
+        pkt.payload?.t2 || Date.now(),
+        pkt.payload?.t3 || Date.now(),
+        Date.now()
+      );
+      this.emitUiSnapshot();
+      return;
+    }
+
+    if (pkt.type === SYNC_PACKET_TYPES.HOST_KICK) {
+      await this.stopSession();
+      this.emitUiSnapshot({ error: 'Host removed this device from session.' });
+      return;
+    }
+
+    const localState = this.playerCallbacks?.getCurrentPlaybackState?.() || {};
+
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_PREPARE && pkt.payload?.track) {
+      const targetSec = Math.max(0, (pkt.payload.anchorPositionMs || 0) / 1000);
+      await this.playerCallbacks?.onSyncPlayTrack?.(pkt.payload.track, targetSec, true);
+      const bufAck = this.security.signPacket(SYNC_PACKET_TYPES.BUFFER_STATUS, { isBuffering: false });
+      AirBeatsNative?.sendPacketToPeer?.(hostAddress, bufAck).catch(() => {});
+      return;
+    }
+
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_PLAY && pkt.payload?.track) {
+      const isSame = localState.track && String(localState.track.id) === String(pkt.payload.track.id);
+      const evalRes = this.drift.evaluateDrift({
+        anchorPositionMs: pkt.payload.anchorPositionMs || 0,
+        hostEpochMs: pkt.payload.hostEpochMs || Date.now(),
+        localPositionMs: (localState.positionSec || 0) * 1000,
+        isBuffering: Boolean(localState.isBuffering),
+      });
+      if (!isSame) {
+        await this.playerCallbacks?.onSyncPlayTrack?.(pkt.payload.track, evalRes.targetPositionSec, true);
+      } else {
+        await this.playerCallbacks?.onSyncSetPlaying?.(true);
+        if (evalRes.shouldSeek) {
+          await this.playerCallbacks?.onSyncSeek?.(evalRes.targetPositionSec);
+        }
+      }
+      return;
+    }
+
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_PAUSE) {
+      await this.playerCallbacks?.onSyncSetPlaying?.(false);
+      return;
+    }
+
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_SEEK) {
+      const targetSec = Math.max(0, (pkt.payload?.anchorPositionMs || 0) / 1000);
+      await this.playerCallbacks?.onSyncSeek?.(targetSec);
+      return;
+    }
+
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_HEARTBEAT && pkt.payload?.track) {
+      const isSame = localState.track && String(localState.track.id) === String(pkt.payload.track.id);
+      if (!isSame) {
+        const evalRes = this.drift.evaluateDrift({
+          anchorPositionMs: pkt.payload.anchorPositionMs || 0,
+          hostEpochMs: pkt.payload.hostEpochMs || Date.now(),
+          localPositionMs: 0,
+          isBuffering: false,
+        });
+        await this.playerCallbacks?.onSyncPlayTrack?.(
+          pkt.payload.track,
+          evalRes.targetPositionSec,
+          Boolean(pkt.payload.isPlaying)
+        );
+        return;
+      }
+
+      if (Boolean(pkt.payload.isPlaying) !== Boolean(localState.isPlaying) && !localState.isBuffering) {
+        await this.playerCallbacks?.onSyncSetPlaying?.(Boolean(pkt.payload.isPlaying));
+      }
+
+      if (pkt.payload.isPlaying) {
+        const evalRes = this.drift.evaluateDrift({
+          anchorPositionMs: pkt.payload.anchorPositionMs || 0,
+          hostEpochMs: pkt.payload.hostEpochMs || Date.now(),
+          localPositionMs: (localState.positionSec || 0) * 1000,
+          isBuffering: Boolean(localState.isBuffering),
+        });
+        if (evalRes.shouldSeek) {
+          await this.playerCallbacks?.onSyncSeek?.(evalRes.targetPositionSec);
+        }
+      }
+    }
+  }
+
+  async stopSession() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.clockPingTimer) {
+      clearInterval(this.clockPingTimer);
+      this.clockPingTimer = null;
+    }
+    this.status = 'IDLE';
+    this.connectedPeers.clear();
+    this.pendingPeers.clear();
+    this.failedPinAttempts.clear();
+    this.security.reset();
+    this.drift.reset();
+    await AirBeatsNative?.stopBluetoothSession?.().catch(() => {});
+    this.emitUiSnapshot();
+  }
+}
+
+export const bluetoothSyncService = new BluetoothSyncEngine();

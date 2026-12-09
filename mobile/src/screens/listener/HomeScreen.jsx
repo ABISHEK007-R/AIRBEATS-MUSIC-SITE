@@ -28,10 +28,42 @@ import { getCountryDisplayName } from '../../services/locationStore';
 import { COLORS, RADII } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
 
+function getInitials(name) {
+  return String(name || 'A')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+}
+
+function AuthorAvatar({ imageUrl, name }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [imageUrl]);
+
+  if (imageUrl && !failed) {
+    return (
+      <Image
+        source={{ uri: imageUrl }}
+        style={styles.authorAvatar}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <View style={styles.authorAvatarFallback}>
+      <Text style={styles.authorInitials}>{getInitials(name)}</Text>
+    </View>
+  );
+}
+
 export function HomeScreen({ navigation }) {
   const { isAdmin, setAdminPreviewListenerMode } = useAuth();
   const { location, setPickerVisible } = useLocation();
-  const { favorites, playlists, isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+  const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { currentTrack, recentTracks, playTrack } = usePlayer();
   const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
 
@@ -40,64 +72,35 @@ export function HomeScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadData = useCallback(async () => {
-    try {
+  const loadData = useCallback(
+    async ({ forceRefresh = false } = {}) => {
       setFamousAuthors(getAuthorsForLocation(location));
-      const [locationTop10, authorsWithPhotos] = await Promise.all([
-        musicApi.getFeatured(10, location),
-        loadFamousAuthorsWithPortraits(location),
-      ]);
-      setTopTracks(locationTop10);
-      setFamousAuthors(authorsWithPhotos);
-    } catch {
-      Alert.alert('Notice', 'Unable to load tracks right now.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [location]);
+
+      // Load Author portraits independently so they render immediately
+      loadFamousAuthorsWithPortraits(location)
+        .then((withPhotos) => setFamousAuthors(withPhotos))
+        .catch(() => {});
+
+      try {
+        const locationTop10 = await musicApi.getFeatured(10, location, { forceRefresh });
+        setTopTracks(locationTop10);
+      } catch {
+        Alert.alert('Notice', 'Unable to load tracks right now.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [location]
+  );
 
   useEffect(() => {
     setLoading(true);
-    loadData();
+    loadData({ forceRefresh: false });
   }, [loadData]);
 
   const renderHomeHeader = () => (
     <View style={styles.sectionsWrap}>
-      <View style={styles.shortcutsRow}>
-        <TouchableOpacity
-          style={styles.shortcutTile}
-          onPress={() => navigation.navigate('Favorites')}
-          activeOpacity={0.78}
-        >
-          <View style={[styles.shortcutIcon, { backgroundColor: COLORS.favoriteMuted }]}>
-            <Ionicons name="heart" size={18} color={COLORS.favorite} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.shortcutTitle}>Favorite Songs</Text>
-            <Text style={styles.shortcutSub}>
-              {favorites.length} {favorites.length === 1 ? 'track' : 'tracks'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.shortcutTile}
-          onPress={() => navigation.navigate('Playlists')}
-          activeOpacity={0.78}
-        >
-          <View style={[styles.shortcutIcon, { backgroundColor: COLORS.primaryMuted }]}>
-            <Ionicons name="albums" size={18} color={COLORS.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.shortcutTitle}>Playlists</Text>
-            <Text style={styles.shortcutSub}>
-              {playlists.length} {playlists.length === 1 ? 'list' : 'lists'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-      </View>
-
       <View style={styles.sectionBlock}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Recently Played</Text>
@@ -152,7 +155,7 @@ export function HomeScreen({ navigation }) {
         <View style={{ flex: 1 }}>
           <Text style={styles.sectionTitle}>Top 10 in {location.state}</Text>
           <Text style={styles.locationSub}>
-            {countryDisplay} • Full-length songs
+            {countryDisplay} • Pull down to refresh manually
           </Text>
         </View>
         {topTracks.length > 0 && (
@@ -191,13 +194,7 @@ export function HomeScreen({ navigation }) {
             }
             activeOpacity={0.8}
           >
-            {author.imageUrl ? (
-              <Image source={{ uri: author.imageUrl }} style={styles.authorAvatar} />
-            ) : (
-              <View style={styles.authorAvatarFallback}>
-                <Ionicons name="person" size={28} color={COLORS.textMuted} />
-              </View>
-            )}
+            <AuthorAvatar imageUrl={author.imageUrl} name={author.name} />
             <Text style={styles.authorName} numberOfLines={1}>
               {author.name}
             </Text>
@@ -263,7 +260,7 @@ export function HomeScreen({ navigation }) {
               refreshing={refreshing}
               onRefresh={() => {
                 setRefreshing(true);
-                loadData();
+                loadData({ forceRefresh: true });
               }}
               tintColor={COLORS.primary}
             />
@@ -318,7 +315,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: RADII.pill,
-    maxWidth: 200,
+    maxWidth: 205,
   },
   locationBtnText: {
     color: COLORS.text,
@@ -337,30 +334,6 @@ const styles = StyleSheet.create({
   loadingHint: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center' },
   list: { paddingHorizontal: 12, paddingBottom: 24 },
   sectionsWrap: { gap: 18, paddingTop: 6, marginBottom: 10, paddingHorizontal: 4 },
-  shortcutsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  shortcutTile: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
-    padding: 12,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-  },
-  shortcutIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: RADII.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shortcutTitle: { color: COLORS.text, fontSize: 13.5, fontWeight: '700' },
-  shortcutSub: { color: COLORS.textMuted, fontSize: 11.5, marginTop: 1 },
   sectionBlock: { gap: 10 },
   sectionHeader: {
     flexDirection: 'row',
@@ -436,10 +409,15 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 6,
+  },
+  authorInitials: {
+    color: COLORS.primary,
+    fontSize: 20,
+    fontWeight: '800',
   },
   authorName: { color: COLORS.text, fontSize: 14.5, fontWeight: '700' },
   authorRole: { color: COLORS.primary, fontSize: 11.5, fontWeight: '600' },

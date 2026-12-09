@@ -1,15 +1,24 @@
 import axios from 'axios';
+import {
+  RecommendationStrategyRegistry,
+  ScoringPipeline,
+  SearchProviderRegistry,
+} from '../core/catalogRegistry';
 import { mediaSafety } from '../utils/mediaSafety';
 import { decryptSaavnMediaUrl } from '../utils/saavnCrypto';
+import {
+  detectTrackLanguage,
+  inferTrackMood,
+  languagesStrictlyMatch,
+} from '../utils/trackIntelligence';
 import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
+import { locationTop10Store } from './locationTop10Store';
 import { playlistStore } from './playlistStore';
 
-const locationTop10Cache = new Map();
 const searchResultCache = new Map();
 const authorCatalogCache = new Map();
 const resolvedStreamUrlCache = new Map();
 
-const LOCATION_CACHE_TTL_MS = 180000;
 const SEARCH_CACHE_TTL_MS = 120000;
 const STREAM_CACHE_TTL_MS = 25 * 60 * 1000;
 
@@ -25,6 +34,8 @@ const STARTER_TRACKS = [
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
     durationMs: 372000,
     genre: 'Electronic',
+    language: 'english',
+    mood: 'Electronic',
     explicitContent: false,
     premiumOnly: false,
     streamable: true,
@@ -43,6 +54,8 @@ const STARTER_TRACKS = [
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
     durationMs: 425000,
     genre: 'Indie Electronic',
+    language: 'english',
+    mood: 'Chill',
     explicitContent: false,
     premiumOnly: false,
     streamable: true,
@@ -61,6 +74,8 @@ const STARTER_TRACKS = [
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
     durationMs: 344000,
     genre: 'Ambient Techno',
+    language: 'english',
+    mood: 'Electronic',
     explicitContent: false,
     premiumOnly: false,
     streamable: true,
@@ -79,6 +94,8 @@ const STARTER_TRACKS = [
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3',
     durationMs: 302000,
     genre: 'Acoustic',
+    language: 'english',
+    mood: 'Chill',
     explicitContent: false,
     premiumOnly: false,
     streamable: true,
@@ -97,6 +114,8 @@ const STARTER_TRACKS = [
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3',
     durationMs: 353000,
     genre: 'Deep House',
+    language: 'english',
+    mood: 'Energetic',
     explicitContent: false,
     premiumOnly: false,
     streamable: true,
@@ -133,10 +152,6 @@ function normalizeWords(text) {
     .filter((w) => w.length > 1);
 }
 
-/**
- * Strips version/movie/remix parentheticals so alternate versions of the same song
- * are detected cleanly and never auto-played back-to-back.
- */
 export function getBaseSongKey(title) {
   return String(title || '')
     .toLowerCase()
@@ -347,24 +362,28 @@ async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 20) {
         ? item.image.replace(/^http:\/\//i, 'https://').replace('150x150', '500x500')
         : null;
 
-      const track = mediaSafety.sanitizeTrack(
-        {
-          id: hashStringToPositiveInt(`saavn-${item.id || item.song}-${item.primary_artists || ''}`),
-          externalSource: 'SAAVN',
-          externalTrackId: mediaSafety.sanitizeText(String(item.id || ''), 64, 'saavn'),
-          title: item.song || item.title,
-          artistName: item.primary_artists || item.singers || item.more_info?.music || 'Unknown Artist',
-          albumName: item.album || 'Single',
-          albumArtUrl: rawArt,
-          playbackUrl: fullStreamUrl,
-          durationMs: durationSec * 1000,
-          genre: item.language ? item.language[0].toUpperCase() + item.language.slice(1) : 'Official Audio',
-          explicitContent: item.explicit_content === 1 || item.explicit_content === '1',
-          audioQualityKbps: has320 ? 320 : 160,
-          popularityScore: Math.min(100, 72 + Math.round(Math.log10(Math.max(10, Number(item.play_count) || 1000)) * 4)),
-        },
-        { filterRingtones: true }
-      );
+      const rawLang = typeof item.language === 'string' ? item.language.toLowerCase().trim() : '';
+      const baseTrack = {
+        id: hashStringToPositiveInt(`saavn-${item.id || item.song}-${item.primary_artists || ''}`),
+        externalSource: 'SAAVN',
+        externalTrackId: mediaSafety.sanitizeText(String(item.id || ''), 64, 'saavn'),
+        title: item.song || item.title,
+        artistName: item.primary_artists || item.singers || item.more_info?.music || 'Unknown Artist',
+        albumName: item.album || 'Single',
+        albumArtUrl: rawArt,
+        playbackUrl: fullStreamUrl,
+        durationMs: durationSec * 1000,
+        language: rawLang || 'unknown',
+        genre: rawLang ? `${rawLang[0].toUpperCase()}${rawLang.slice(1)} Music` : 'Official Audio',
+        mood: '',
+        explicitContent: item.explicit_content === 1 || item.explicit_content === '1',
+        audioQualityKbps: has320 ? 320 : 160,
+        popularityScore: Math.min(100, 72 + Math.round(Math.log10(Math.max(10, Number(item.play_count) || 1000)) * 4)),
+      };
+      baseTrack.mood = inferTrackMood(baseTrack);
+      baseTrack.language = detectTrackLanguage(baseTrack);
+
+      const track = mediaSafety.sanitizeTrack(baseTrack, { filterRingtones: true });
       if (track) {
         trackCache.set(track.id, track);
         results.push(track);
@@ -393,24 +412,27 @@ async function fetchAudiusTracks(query, limit = 12) {
       if (!safeId) continue;
 
       const streamEndpoint = `https://api.audius.co/v1/tracks/${encodeURIComponent(safeId)}/stream?app_name=AirBeats`;
-      const track = mediaSafety.sanitizeTrack(
-        {
-          id: hashStringToPositiveInt(`audius-${safeId}`),
-          externalSource: 'AUDIUS',
-          externalTrackId: safeId,
-          title: item.title,
-          artistName: item.user?.name,
-          albumName: item.mood || 'Full Track',
-          albumArtUrl: item.artwork?.['480x480'] || item.artwork?.['150x150'] || null,
-          playbackUrl: streamEndpoint,
-          durationMs: durationSec * 1000,
-          genre: item.genre || 'Independent',
-          explicitContent: false,
-          audioQualityKbps: 320,
-          popularityScore: Math.min(100, 60 + Math.round(Math.log10(Math.max(10, Number(item.play_count) || 10)) * 7)),
-        },
-        { filterRingtones: true }
-      );
+      const baseTrack = {
+        id: hashStringToPositiveInt(`audius-${safeId}`),
+        externalSource: 'AUDIUS',
+        externalTrackId: safeId,
+        title: item.title,
+        artistName: item.user?.name,
+        albumName: item.mood || 'Full Track',
+        albumArtUrl: item.artwork?.['480x480'] || item.artwork?.['150x150'] || null,
+        playbackUrl: streamEndpoint,
+        durationMs: durationSec * 1000,
+        genre: item.genre || 'Independent',
+        mood: item.mood || '',
+        language: 'unknown',
+        explicitContent: false,
+        audioQualityKbps: 320,
+        popularityScore: Math.min(100, 60 + Math.round(Math.log10(Math.max(10, Number(item.play_count) || 10)) * 7)),
+      };
+      baseTrack.language = detectTrackLanguage(baseTrack);
+      baseTrack.mood = inferTrackMood(baseTrack);
+
+      const track = mediaSafety.sanitizeTrack(baseTrack, { filterRingtones: true });
       if (track) {
         trackCache.set(track.id, track);
         results.push(track);
@@ -443,75 +465,213 @@ async function fetchCountryChartTitles(countryCode = 'IN', limit = 14) {
   }
 }
 
-function scoreResolvedTrack(track, query, ytCandidates = [], location = DEFAULT_LOCATION) {
-  const qLower = String(query || '').toLowerCase().trim();
-  const titleLower = (track.title || '').toLowerCase();
-  const artistLower = (track.artistName || '').toLowerCase();
-  const combined = `${titleLower} ${artistLower}`;
-  const queryWords = normalizeWords(qLower);
+// =========================================================================
+// Open-Closed Principle: Extensible Registries for Providers, Scoring & Auto-Next
+// =========================================================================
 
-  let score = 0;
-  if (titleLower === qLower) score += 130;
-  else if (titleLower.startsWith(qLower)) score += 90;
-  else if (titleLower.includes(qLower)) score += 65;
+export const searchProviderRegistry = new SearchProviderRegistry()
+  .register({
+    id: 'saavn',
+    priority: 100,
+    searchTracks: (q, ctx) => fetchSaavnFullTracks(q, ctx.countryCode, ctx.limit || 22),
+  })
+  .register({
+    id: 'audius',
+    priority: 60,
+    searchTracks: (q, ctx) => fetchAudiusTracks(q, ctx.limit || 12),
+  });
 
-  // Give strong author/artist match priority when searching an author name
-  if (artistLower === qLower) score += 120;
-  else if (artistLower.includes(qLower)) score += 85;
+export const trackScoringPipeline = new ScoringPipeline()
+  .registerRule({
+    id: 'title-match',
+    score: (track, { qLower }) => {
+      const t = (track.title || '').toLowerCase();
+      if (t === qLower) return 130;
+      if (t.startsWith(qLower)) return 90;
+      if (t.includes(qLower)) return 65;
+      return 0;
+    },
+  })
+  .registerRule({
+    id: 'author-match',
+    score: (track, { qLower }) => {
+      const a = (track.artistName || '').toLowerCase();
+      if (a === qLower) return 120;
+      if (a.includes(qLower)) return 85;
+      return 0;
+    },
+  })
+  .registerRule({
+    id: 'word-overlap',
+    score: (track, { queryWords }) => {
+      if (!queryWords.length) return 0;
+      const combined = `${(track.title || '').toLowerCase()} ${(track.artistName || '').toLowerCase()}`;
+      const hits = queryWords.filter((w) => combined.includes(w)).length;
+      return Math.round((hits / queryWords.length) * 65);
+    },
+  })
+  .registerRule({
+    id: 'youtube-originality-verification',
+    score: (track, { ytCandidates }) => {
+      const tLower = (track.title || '').toLowerCase();
+      const aLower = (track.artistName || '').toLowerCase();
+      for (let i = 0; i < Math.min(3, ytCandidates.length); i += 1) {
+        const yt = ytCandidates[i];
+        const ytTitleWords = normalizeWords(yt.canonicalTitle);
+        const ytArtistWords = normalizeWords(yt.canonicalArtist);
+        const titleMatched =
+          ytTitleWords.length > 0 && ytTitleWords.slice(0, 3).every((w) => tLower.includes(w));
+        const artistMatched =
+          ytArtistWords.length === 0 ||
+          ytArtistWords.some((w) => aLower.includes(w) || tLower.includes(w));
+        if (titleMatched && artistMatched) {
+          return (3 - i) * 45 + (yt.isVerifiedArtist ? 40 : 15);
+        }
+      }
+      return 0;
+    },
+  })
+  .registerRule({
+    id: 'source-quality-and-originality',
+    score: (track, { query }) => {
+      let s = track.externalSource === 'SAAVN' ? 45 : 0;
+      if (mediaSafety.hasUnoriginalModifier(track.title, query)) s -= 110;
+      return s;
+    },
+  })
+  .registerRule({
+    id: 'region-and-popularity',
+    score: (track, { location }) => {
+      const combined = `${(track.title || '').toLowerCase()} ${(track.artistName || '').toLowerCase()}`;
+      const tagWords = normalizeWords(location?.musicTag || '');
+      let s = Math.min(30, Math.round((track.popularityScore || 60) / 3));
+      if (tagWords.some((w) => combined.includes(w) || (track.genre || '').toLowerCase().includes(w))) {
+        s += 18;
+      }
+      return s;
+    },
+  });
 
-  if (queryWords.length > 0) {
-    const hits = queryWords.filter((w) => combined.includes(w)).length;
-    score += Math.round((hits / queryWords.length) * 65);
+function isEligibleNextSong(candidate, finishedTrack, excludedBaseKeys) {
+  if (!candidate) return false;
+  if (String(candidate.id) === String(finishedTrack.id)) return false;
+  if (finishedTrack.externalTrackId && candidate.externalTrackId === finishedTrack.externalTrackId) {
+    return false;
   }
-
-  for (let i = 0; i < Math.min(3, ytCandidates.length); i += 1) {
-    const yt = ytCandidates[i];
-    const ytTitleWords = normalizeWords(yt.canonicalTitle);
-    const ytArtistWords = normalizeWords(yt.canonicalArtist);
-    const titleMatched =
-      ytTitleWords.length > 0 &&
-      ytTitleWords.slice(0, 3).every((w) => titleLower.includes(w));
-    const artistMatched =
-      ytArtistWords.length === 0 ||
-      ytArtistWords.some((w) => artistLower.includes(w) || titleLower.includes(w));
-
-    if (titleMatched && artistMatched) {
-      score += (3 - i) * 45 + (yt.isVerifiedArtist ? 40 : 15);
-      break;
-    }
+  const candBase = getBaseSongKey(candidate.title);
+  const finBase = getBaseSongKey(finishedTrack.title);
+  if (candBase && (candBase === finBase || excludedBaseKeys.has(candBase))) {
+    return false;
   }
-
-  if (track.externalSource === 'SAAVN') score += 45;
-  if (mediaSafety.hasUnoriginalModifier(track.title, query)) {
-    score -= 110;
+  if (mediaSafety.hasUnoriginalModifier(candidate.title, '')) {
+    return false;
   }
+  // Strictly enforce identical language for auto-next recommendations
+  return languagesStrictlyMatch(finishedTrack, candidate);
+}
 
-  const tagWords = normalizeWords(location?.musicTag || '');
-  if (tagWords.some((w) => combined.includes(w) || (track.genre || '').toLowerCase().includes(w))) {
-    score += 18;
+function scoreRecommendation(candidate, finishedTrack) {
+  const finMood = inferTrackMood(finishedTrack).toLowerCase();
+  const candMood = inferTrackMood(candidate).toLowerCase();
+  const finGenre = String(finishedTrack.genre || '').toLowerCase();
+  const candGenre = String(candidate.genre || '').toLowerCase();
+  const finArtist = extractPrimaryArtist(finishedTrack.artistName).toLowerCase();
+  const candArtist = String(candidate.artistName || '').toLowerCase();
+
+  let score = candidate.popularityScore || 60;
+  if (finArtist && finArtist !== 'unknown artist' && candArtist.includes(finArtist)) {
+    score += 75;
   }
-
-  score += Math.min(30, Math.round((track.popularityScore || 60) / 3));
+  if (finMood && candMood === finMood) {
+    score += 45;
+  }
+  if (finGenre && candGenre && (candGenre.includes(finGenre) || finGenre.includes(candGenre))) {
+    score += 35;
+  }
   return score;
 }
+
+export const recommendationRegistry = new RecommendationStrategyRegistry()
+  .registerStrategy({
+    id: 'same-artist-strict-language',
+    priority: 100,
+    findNext: async ({ finishedTrack, excludedBaseKeys, location, service }) => {
+      const artist = extractPrimaryArtist(finishedTrack.artistName);
+      const lang = detectTrackLanguage(finishedTrack);
+      if (!artist || artist.toLowerCase() === 'unknown artist') return null;
+      const query = lang !== 'unknown' ? `${artist} ${lang}` : artist;
+      const cc = (location?.countryCode || 'IN').toUpperCase();
+      const tracks = await fetchSaavnFullTracks(query, cc, 18);
+      const eligible = tracks
+        .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
+        .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack));
+      if (eligible.length > 0) return eligible[0];
+
+      const authorList = await service.searchAuthorSongs(artist, '', location, 16);
+      return (
+        authorList
+          .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
+          .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack))[0] ||
+        null
+      );
+    },
+  })
+  .registerStrategy({
+    id: 'genre-mood-strict-language',
+    priority: 80,
+    findNext: async ({ finishedTrack, excludedBaseKeys, location }) => {
+      const lang = detectTrackLanguage(finishedTrack);
+      const mood = inferTrackMood(finishedTrack);
+      const genre = mediaSafety.sanitizeText(finishedTrack.genre || '', 40, '');
+      const queryParts = [lang !== 'unknown' ? lang : '', mood !== 'Balanced' ? mood : '', genre, 'hits']
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (!queryParts) return null;
+
+      const cc = (location?.countryCode || 'IN').toUpperCase();
+      const tracks = await fetchSaavnFullTracks(queryParts, cc, 20);
+      const eligible = tracks
+        .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
+        .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack));
+      return eligible[0] || null;
+    },
+  })
+  .registerStrategy({
+    id: 'regional-same-language-fallback',
+    priority: 40,
+    findNext: async ({ finishedTrack, excludedBaseKeys, location, service }) => {
+      const regionalTop = await service.getLocationTop10(location);
+      return (
+        regionalTop
+          .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
+          .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack))[0] ||
+        null
+      );
+    },
+  });
 
 export const openCatalogService = {
   getFeaturedTracks(limit = 10) {
     return STARTER_TRACKS.slice(0, limit);
   },
 
+  /**
+   * Loads Top 10 songs for the selected location and refreshes ONLY once per
+   * location change (persisted cleanly across app launches) unless forceRefresh is true.
+   */
   async getLocationTop10(location = DEFAULT_LOCATION, { forceRefresh = false } = {}) {
+    if (!forceRefresh) {
+      const persisted = await locationTop10Store.getForLocation(location);
+      if (persisted && persisted.length > 0) {
+        this.cacheTracks(persisted);
+        return persisted.slice(0, 10);
+      }
+    }
+
     const cc = (location?.countryCode || 'IN').toUpperCase();
     const countryName = getCountryDisplayName(location?.countryName || cc);
     const stateTag = location?.musicTag || `${location?.state || ''} hits`;
-    const cacheKey = `${cc}|${location?.state || ''}`;
-
-    if (!forceRefresh) {
-      const hit = locationTop10Cache.get(cacheKey);
-      if (hit && Date.now() - hit.ts < LOCATION_CACHE_TTL_MS) {
-        return hit.tracks;
-      }
-    }
 
     const [chartEntries, ytRegional, saavnStateHits, audiusPool] = await Promise.all([
       fetchCountryChartTitles(cc, 10),
@@ -559,7 +719,7 @@ export const openCatalogService = {
     }
 
     const finalList = picked.length > 0 ? picked.slice(0, 10) : STARTER_TRACKS.slice(0, 10);
-    locationTop10Cache.set(cacheKey, { ts: Date.now(), tracks: finalList });
+    await locationTop10Store.saveForLocation(location, finalList);
     return finalList;
   },
 
@@ -574,11 +734,10 @@ export const openCatalogService = {
       return cached.tracks.slice(0, limit);
     }
 
-    // Launch YouTube, JioSaavn, and Audius concurrently for fast search & author top songs
-    const [ytVerified, saavnDirect, audiusDirect] = await Promise.all([
+    const providers = searchProviderRegistry.getAll();
+    const [ytVerified, ...providerBatches] = await Promise.all([
       searchYouTubeVerified(cleanQuery, location, 8),
-      fetchSaavnFullTracks(cleanQuery, cc, 22),
-      fetchAudiusTracks(cleanQuery, 12),
+      ...providers.map((p) => p.searchTracks(cleanQuery, { countryCode: cc, limit: 20, location })),
     ]);
 
     const extraQueries = [];
@@ -593,8 +752,7 @@ export const openCatalogService = {
       }
     }
 
-    // If initial query returned few results (e.g., author spelling variant), add top-songs query
-    if (saavnDirect.length < 4 && extraQueries.length === 0) {
+    if ((providerBatches[0]?.length || 0) < 4 && extraQueries.length === 0) {
       extraQueries.push(`${cleanQuery} top songs`);
     }
 
@@ -606,7 +764,7 @@ export const openCatalogService = {
     const merged = [];
     const seen = new Set();
 
-    for (const track of [...saavnDirect, ...extraBatches.flat(), ...audiusDirect]) {
+    for (const track of [...providerBatches.flat(), ...extraBatches.flat()]) {
       const baseKey = `${getBaseSongKey(track.title)}|${extractPrimaryArtist(track.artistName).toLowerCase()}`;
       if (seen.has(baseKey)) continue;
       seen.add(baseKey);
@@ -631,10 +789,15 @@ export const openCatalogService = {
     }
 
     if (merged.length > 0) {
+      const scoreCtx = {
+        query: cleanQuery,
+        qLower: cleanQuery.toLowerCase(),
+        queryWords: normalizeWords(cleanQuery),
+        ytCandidates: ytVerified,
+        location,
+      };
       const sorted = merged.sort(
-        (a, b) =>
-          scoreResolvedTrack(b, cleanQuery, ytVerified, location) -
-          scoreResolvedTrack(a, cleanQuery, ytVerified, location)
+        (a, b) => trackScoringPipeline.evaluate(b, scoreCtx) - trackScoringPipeline.evaluate(a, scoreCtx)
       );
       searchResultCache.set(cacheKey, { ts: Date.now(), tracks: sorted });
       return sorted.slice(0, limit);
@@ -680,7 +843,6 @@ export const openCatalogService = {
         unique.push(t);
       };
 
-      // Prioritize tracks actually by or featuring this author
       for (const t of saavnTracks) {
         const aLower = (t.artistName || '').toLowerCase();
         if (authorWords.some((w) => aLower.includes(w))) {
@@ -720,7 +882,6 @@ export const openCatalogService = {
       return localFiltered.slice(0, limit);
     }
 
-    // Fetch deeper author + song query when local top catalog doesn't cover the user's filter
     const deeper = await fetchSaavnFullTracks(`${cleanAuthor} ${cleanSub}`, cc, 12);
     const seenIds = new Set(localFiltered.map((t) => String(t.id)));
     const combined = [...localFiltered];
@@ -735,41 +896,12 @@ export const openCatalogService = {
 
   async findRelatedNextTrack(finishedTrack, excludedBaseKeys = new Set(), location = DEFAULT_LOCATION) {
     if (!finishedTrack) return null;
-    const finishedBase = getBaseSongKey(finishedTrack.title);
-    const artist = extractPrimaryArtist(finishedTrack.artistName);
-
-    const isEligible = (cand) => {
-      if (!cand) return false;
-      if (String(cand.id) === String(finishedTrack.id)) return false;
-      if (finishedTrack.externalTrackId && cand.externalTrackId === finishedTrack.externalTrackId) {
-        return false;
-      }
-      const base = getBaseSongKey(cand.title);
-      if (base && (base === finishedBase || excludedBaseKeys.has(base))) {
-        return false;
-      }
-      if (mediaSafety.hasUnoriginalModifier(cand.title, '')) {
-        return false;
-      }
-      return true;
-    };
-
-    // 1. Prioritize another different song by the same author
-    if (artist && artist.toLowerCase() !== 'unknown artist') {
-      const artistSongs = await this.searchAuthorSongs(artist, '', location, 16);
-      const match = artistSongs.find(isEligible);
-      if (match) return match;
-    }
-
-    // 2. Fallback to same genre or current location Top 10 different song
-    if (finishedTrack.genre) {
-      const genreSongs = await this.searchOpenProviders(finishedTrack.genre, 10, location);
-      const match = genreSongs.find(isEligible);
-      if (match) return match;
-    }
-
-    const regionalTop = await this.getLocationTop10(location);
-    return regionalTop.find(isEligible) || null;
+    return recommendationRegistry.resolveNext({
+      finishedTrack,
+      excludedBaseKeys,
+      location,
+      service: this,
+    });
   },
 
   async verifyStreamUrl(rawUrl) {

@@ -109,10 +109,21 @@ const AUTHORS_BY_REGION = {
 
 const portraitCache = new Map();
 
-async function fetchArtistPortrait(artistName, countryCode = 'IN') {
-  const key = artistName.toLowerCase();
-  if (portraitCache.has(key)) return portraitCache.get(key);
+async function tryWikipediaPortrait(artistName) {
+  try {
+    const slug = encodeURIComponent(artistName.replace(/\s+/g, '_'));
+    const { data } = await axios.get(
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`,
+      { timeout: 3500 }
+    );
+    const thumb = data?.thumbnail?.source;
+    return mediaSafety.validateTrustedArtworkUrl(thumb);
+  } catch {
+    return null;
+  }
+}
 
+async function trySaavnPortraitOrSongArt(artistName, countryCode = 'IN') {
   try {
     const { data } = await axios.get('https://www.jiosaavn.com/api.php', {
       params: {
@@ -124,23 +135,64 @@ async function fetchArtistPortrait(artistName, countryCode = 'IN') {
         q: artistName,
         n: 2,
       },
-      timeout: 4500,
+      timeout: 4000,
     });
     const rawImg = data?.results?.[0]?.image;
-    const hiRes =
-      typeof rawImg === 'string'
-        ? rawImg
-            .replace(/^http:\/\//i, 'https://')
-            .replace('50x50', '500x500')
-            .replace('150x150', '500x500')
-        : null;
-    const safeImg = mediaSafety.validateTrustedArtworkUrl(hiRes);
-    portraitCache.set(key, safeImg);
-    return safeImg;
+    if (typeof rawImg === 'string' && !rawImg.includes('default')) {
+      const hiRes = rawImg
+        .replace(/^http:\/\//i, 'https://')
+        .replace('50x50', '500x500')
+        .replace('150x150', '500x500');
+      const safe = mediaSafety.validateTrustedArtworkUrl(hiRes);
+      if (safe) return safe;
+    }
+
+    // Fallback to artist's top track cover art on Saavn
+    const songRes = await axios.get('https://www.jiosaavn.com/api.php', {
+      params: {
+        __call: 'search.getResults',
+        _format: 'json',
+        _marker: '0',
+        cc: (countryCode || 'IN').toLowerCase(),
+        includeMetaTags: '1',
+        n: 2,
+        q: artistName,
+      },
+      timeout: 4000,
+    });
+    const songArt = songRes?.data?.results?.[0]?.image;
+    if (typeof songArt === 'string') {
+      const hiArt = songArt
+        .replace(/^http:\/\//i, 'https://')
+        .replace('150x150', '500x500');
+      return mediaSafety.validateTrustedArtworkUrl(hiArt);
+    }
+    return null;
   } catch {
-    portraitCache.set(key, null);
     return null;
   }
+}
+
+async function fetchArtistPortrait(artistName, countryCode = 'IN') {
+  const key = artistName.toLowerCase();
+  if (portraitCache.has(key) && portraitCache.get(key)) {
+    return portraitCache.get(key);
+  }
+
+  // Wikipedia serves standard image/jpeg thumbnails reliably; race with Saavn artist/cover lookup
+  const wikiFirst = await tryWikipediaPortrait(artistName);
+  if (wikiFirst) {
+    portraitCache.set(key, wikiFirst);
+    return wikiFirst;
+  }
+
+  const saavnImg = await trySaavnPortraitOrSongArt(artistName, countryCode);
+  if (saavnImg) {
+    portraitCache.set(key, saavnImg);
+    return saavnImg;
+  }
+
+  return null;
 }
 
 export function getAuthorsForLocation(location = DEFAULT_LOCATION) {

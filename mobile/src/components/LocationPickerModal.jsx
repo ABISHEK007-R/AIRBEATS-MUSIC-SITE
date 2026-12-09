@@ -54,15 +54,11 @@ export function LocationPickerModal() {
             </TouchableOpacity>
           </View>
           <Text style={styles.subtitle}>
-            Home Top 10 famous songs and search relevance update instantly for your region.
+            Select any country below to browse its states and update your Top 10 songs.
           </Text>
 
           <Text style={styles.sectionLabel}>COUNTRY</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.countryChips}
-          >
+          <View style={styles.countryGrid}>
             {COUNTRIES_AND_STATES.map((c) => {
               const active = c.countryCode === selectedCountry.countryCode;
               return (
@@ -70,6 +66,7 @@ export function LocationPickerModal() {
                   key={c.countryCode}
                   style={[styles.chip, active && styles.chipActive]}
                   onPress={() => handleOpenCountry(c.countryCode)}
+                  activeOpacity={0.8}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
                     {c.countryName}
@@ -77,12 +74,12 @@ export function LocationPickerModal() {
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </View>
 
           <Text style={styles.sectionLabel}>
             STATE / REGION IN {selectedCountry.countryName.toUpperCase()}
           </Text>
-          <ScrollView contentContainerStyle={styles.statesGrid}>
+          <ScrollView style={styles.statesScroll} contentContainerStyle={styles.statesGrid}>
             {selectedCountry.states.map((st) => {
               const isCurrent =
                 location.countryCode === selectedCountry.countryCode &&
@@ -121,14 +118,14 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    maxHeight: '82%',
+    maxHeight: '88%',
     backgroundColor: COLORS.bgDeep,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
     borderWidth: 1,
     borderColor: COLORS.border,
     paddingHorizontal: 20,
-    paddingBottom: 24,
+    paddingBottom: 20,
   },
   handle: {
     width: 44,
@@ -162,37 +159,44 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 12.5,
     marginTop: 6,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   sectionLabel: {
     color: COLORS.textSubtle,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
-    marginTop: 6,
+    marginTop: 4,
     marginBottom: 8,
   },
-  countryChips: {
+  countryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
-    paddingBottom: 10,
+    marginBottom: 12,
+    flexShrink: 0,
   },
   chip: {
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
   },
   chipActive: {
     backgroundColor: COLORS.primaryMuted,
     borderColor: COLORS.borderActive,
   },
-  chipText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
+  chipText: { color: COLORS.textMuted, fontSize: 12.5, fontWeight: '600' },
   chipTextActive: { color: COLORS.primary },
+  statesScroll: {
+    flexGrow: 0,
+    maxHeight: 280,
+  },
   statesGrid: {
     gap: 8,
-    paddingBottom: 18,
+    paddingBottom: 16,
   },
   stateCard: {
     flexDirection: 'row',
@@ -202,7 +206,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: RADII.tile,
     paddingHorizontal: 14,
-    paddingVertical: 13,
+    paddingVertical: 12,
   },
   stateCardActive: {
     borderColor: COLORS.borderActive,

@@ -13,15 +13,111 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
+import { BluetoothSyncModal } from '../../components/BluetoothSyncModal';
 import { useAuth } from '../../context/AuthContext';
+import { useBluetoothSync } from '../../context/BluetoothSyncContext';
+import { useLibrary } from '../../context/LibraryContext';
+import { libraryBackupManager } from '../../services/libraryBackupManager';
 import { COLORS, RADII } from '../../theme/colors';
+
+function formatBytes(bytes) {
+  const mb = (Number(bytes) || 0) / (1024 * 1024);
+  return `${mb.toFixed(1)} MB`;
+}
 
 export function ProfileScreen() {
   const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
+  const { isHosting, isClientConnected, connectedPeers } = useBluetoothSync();
+  const { playlists, favorites, refreshAll } = useLibrary();
+
+  const [btModalOpen, setBtModalOpen] = useState(false);
+  const [apkUpdates, setApkUpdates] = useState([]);
+  const [scanningApks, setScanningApks] = useState(false);
+  const [scannedOnce, setScannedOnce] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const handleScanDownloads = async () => {
+    setScanningApks(true);
+    try {
+      const [foundApks, mergeStats] = await Promise.all([
+        libraryBackupManager.scanDownloadApks(),
+        libraryBackupManager.scanAndMergeDownloadsBackup().catch(() => null),
+      ]);
+      setApkUpdates(foundApks);
+      setScannedOnce(true);
+      if (mergeStats?.found && (mergeStats.mergedPlaylists > 0 || mergeStats.mergedFavorites > 0)) {
+        await refreshAll();
+        Alert.alert(
+          'Library Merged',
+          `Merged ${mergeStats.mergedPlaylists} playlists and ${mergeStats.mergedFavorites} favorite songs from Downloads backup.`
+        );
+      }
+    } catch (err) {
+      Alert.alert('Scan Notice', err.message || 'Unable to scan Downloads right now.');
+    } finally {
+      setScanningApks(false);
+    }
+  };
+
+  const handleInstallApk = (apk) => {
+    Alert.alert(
+      'Install Update & Preserve Data',
+      `AirBeats will back up and merge your ${playlists.length} playlists and ${favorites.length} favorite songs before launching Android installer for "${apk.name}".`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Backup & Install',
+          onPress: async () => {
+            try {
+              await libraryBackupManager.prepareAndInstallApk(apk.path);
+            } catch (err) {
+              Alert.alert('Installer Notice', err.message || 'Unable to launch APK installer.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleExportBackup = async () => {
+    setBackingUp(true);
+    try {
+      const res = await libraryBackupManager.exportBackupToDownloads();
+      Alert.alert(
+        'Backup Saved',
+        `Saved ${res.playlistCount} playlists and ${res.favoriteCount} favorites to ${res.path}.`
+      );
+    } catch (err) {
+      Alert.alert('Backup Failed', err.message || 'Unable to write backup.');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const handleMergeBackup = async () => {
+    setBackingUp(true);
+    try {
+      const stats = await libraryBackupManager.scanAndMergeDownloadsBackup();
+      if (!stats.found) {
+        Alert.alert('No Backup Found', 'No saved AirBeats backup found in Downloads/AirBeats yet.');
+      } else {
+        await refreshAll();
+        Alert.alert(
+          'Merge Complete',
+          `Merged ${stats.mergedPlaylists} playlists and ${stats.mergedFavorites} favorite songs safely.`
+        );
+      }
+    } catch (err) {
+      Alert.alert('Merge Notice', err.message || 'Unable to merge backup.');
+    } finally {
+      setBackingUp(false);
+    }
+  };
 
   const handleAdminSignIn = async () => {
     if (!identifier.trim() || !password) {
@@ -51,20 +147,115 @@ export function ProfileScreen() {
             <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-length open audio streaming • v1.0.4</Text>
+              <Text style={styles.meta}>Full-length open audio • v1.0.5</Text>
             </View>
           </View>
         </View>
 
         <View style={styles.card}>
-          <View style={styles.shieldHeader}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="bluetooth" size={20} color={COLORS.primary} />
+            <Text style={styles.cardHeading}>Bluetooth Group Sync</Text>
+          </View>
+          <Text style={styles.shieldItem}>
+            {isHosting
+              ? `Hosting session (${connectedPeers.length} connected)`
+              : isClientConnected
+              ? 'Connected to a Host session'
+              : 'Pair phones via Bluetooth and stream in sync with HMAC packet security.'}
+          </Text>
+          <TouchableOpacity style={styles.actionBtn} onPress={() => setBtModalOpen(true)}>
+            <Ionicons name="bluetooth" size={16} color={COLORS.bg} />
+            <Text style={styles.actionBtnText}>Open Bluetooth Sync</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="download-outline" size={20} color={COLORS.primary} />
+            <Text style={styles.cardHeading}>App Updates & Data Merger</Text>
+          </View>
+          <Text style={styles.shieldItem}>
+            Scan Downloads for downloaded AirBeats APKs and preserve/merge your playlists ({playlists.length}) and favorites ({favorites.length}) across updates.
+          </Text>
+
+          <View style={styles.btnGrid}>
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={handleScanDownloads}
+              disabled={scanningApks}
+            >
+              {scanningApks ? (
+                <ActivityIndicator size="small" color={COLORS.bg} />
+              ) : (
+                <>
+                  <Ionicons name="folder-open-outline" size={16} color={COLORS.bg} />
+                  <Text style={styles.actionBtnText}>Scan Downloads for APKs</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.twoCol}>
+              <TouchableOpacity
+                style={styles.secondaryBtn}
+                onPress={handleExportBackup}
+                disabled={backingUp}
+              >
+                <Text style={styles.secondaryBtnText}>Export Backup</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.secondaryBtn}
+                onPress={handleMergeBackup}
+                disabled={backingUp}
+              >
+                <Text style={styles.secondaryBtnText}>Merge Backup</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={styles.linkBtn}
+              onPress={() => libraryBackupManager.openDownloadsFolder().catch(() => {})}
+            >
+              <Text style={styles.linkText}>Open Android Downloads Folder</Text>
+            </TouchableOpacity>
+          </View>
+
+          {scannedOnce && (
+            <View style={styles.apkList}>
+              {apkUpdates.length === 0 ? (
+                <Text style={styles.emptyApk}>
+                  No AirBeats APK files found inside Downloads yet.
+                </Text>
+              ) : (
+                apkUpdates.map((apk) => (
+                  <TouchableOpacity
+                    key={apk.path}
+                    style={styles.apkRow}
+                    onPress={() => handleInstallApk(apk)}
+                  >
+                    <Ionicons name="logo-android" size={22} color={COLORS.primary} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.apkName} numberOfLines={1}>
+                        {apk.name}
+                      </Text>
+                      <Text style={styles.apkMeta}>{formatBytes(apk.sizeBytes)}</Text>
+                    </View>
+                    <Text style={styles.installLabel}>Install & Merge</Text>
+                  </TouchableOpacity>
+                ))
+              )}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
             <Ionicons name="shield-checkmark" size={20} color={COLORS.primary} />
             <Text style={styles.cardHeading}>External Media Security</Text>
           </View>
           <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
-          <Text style={styles.shieldItem}>• Single-hop stream & audio Content-Type check</Text>
           <Text style={styles.shieldItem}>• Executable & script extensions blocked</Text>
-          <Text style={styles.shieldItem}>• Metadata sanitized against XSS & injection</Text>
+          <Text style={styles.shieldItem}>• HMAC-SHA256 signed Bluetooth sync frames</Text>
         </View>
 
         {isAdmin ? (
@@ -88,6 +279,8 @@ export function ProfileScreen() {
           </TouchableOpacity>
         )}
       </ScrollView>
+
+      <BluetoothSyncModal visible={btModalOpen} onClose={() => setBtModalOpen(false)} />
 
       <Modal visible={adminModalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
@@ -130,31 +323,66 @@ export function ProfileScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  container: { padding: 16, gap: 16 },
-  title: { color: COLORS.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.3 },
+  container: { padding: 16, gap: 14, paddingBottom: 28 },
+  title: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
   card: {
     backgroundColor: COLORS.surface,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderSubtle,
     borderWidth: 1,
     borderRadius: RADII.card,
-    padding: 18,
-    gap: 8,
+    padding: 16,
+    gap: 10,
   },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   name: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
   meta: { color: COLORS.textMuted, fontSize: 13, marginTop: 2 },
-  shieldHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
-  cardHeading: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
-  shieldItem: { color: COLORS.textMuted, fontSize: 13 },
-  operatorBtn: {
-    backgroundColor: COLORS.surface,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: RADII.card,
-    paddingVertical: 15,
+  cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  cardHeading: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
+  shieldItem: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
+  btnGrid: { gap: 8, marginTop: 2 },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADII.tile,
+    paddingVertical: 11,
+  },
+  actionBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 13.5 },
+  twoCol: { flexDirection: 'row', gap: 8 },
+  secondaryBtn: {
+    flex: 1,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.tile,
+    paddingVertical: 10,
     alignItems: 'center',
   },
-  operatorBtnText: { color: COLORS.textMuted, fontWeight: '600', fontSize: 14 },
+  secondaryBtnText: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
+  linkBtn: { paddingVertical: 6, alignItems: 'center' },
+  linkText: { color: COLORS.primary, fontSize: 12.5, fontWeight: '600' },
+  apkList: { gap: 8, marginTop: 4 },
+  emptyApk: { color: COLORS.textSubtle, fontSize: 12.5 },
+  apkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 11,
+  },
+  apkName: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
+  apkMeta: { color: COLORS.textMuted, fontSize: 11.5 },
+  installLabel: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
+  operatorBtn: {
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.borderSubtle,
+    borderWidth: 1,
+    borderRadius: RADII.card,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  operatorBtnText: { color: COLORS.textMuted, fontWeight: '600', fontSize: 13.5 },
   adminBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.15)',
     borderColor: COLORS.adminAccent,
@@ -164,37 +392,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   adminBtnText: { color: COLORS.adminAccent, fontWeight: '700' },
-  logoutBtn: {
-    backgroundColor: 'rgba(244, 63, 94, 0.16)',
-    borderColor: COLORS.danger,
-    borderWidth: 1,
-    borderRadius: RADII.card,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  logoutText: { color: COLORS.danger, fontWeight: '800', fontSize: 15 },
+  logoutBtn: { paddingVertical: 10, alignItems: 'center' },
+  logoutText: { color: COLORS.danger, fontWeight: '600' },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.75)',
     justifyContent: 'center',
-    padding: 20,
+    padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderColor: COLORS.border,
-    borderWidth: 1,
+    backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.card,
     padding: 20,
     gap: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   input: {
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    borderRadius: RADII.tile,
+    padding: 13,
     color: COLORS.text,
   },
   modalActions: {
@@ -204,12 +424,12 @@ const styles = StyleSheet.create({
     gap: 18,
     marginTop: 6,
   },
-  cancelText: { color: COLORS.textMuted, fontWeight: '600' },
+  cancelText: { color: COLORS.textMuted },
   confirmBtn: {
-    backgroundColor: COLORS.adminAccent,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 20,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 18,
     paddingVertical: 10,
+    borderRadius: RADII.tile,
   },
-  confirmBtnText: { color: COLORS.bg, fontWeight: '800' },
+  confirmBtnText: { color: COLORS.bg, fontWeight: '700' },
 });

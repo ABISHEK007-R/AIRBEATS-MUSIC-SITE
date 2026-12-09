@@ -5,7 +5,7 @@ import { openCatalogService } from '../services/openCatalogService';
 import { mediaSafety } from '../utils/mediaSafety';
 
 export const musicApi = {
-  async getFeatured(limit = 10, location = DEFAULT_LOCATION) {
+  async getFeatured(limit = 10, location = DEFAULT_LOCATION, options = {}) {
     if (ENV.HAS_REMOTE_BACKEND) {
       try {
         const { data } = await apiClient.get('/tracks/featured', {
@@ -27,7 +27,7 @@ export const musicApi = {
         // Fallback immediately to open catalog sources.
       }
     }
-    return openCatalogService.getLocationTop10(location);
+    return openCatalogService.getLocationTop10(location, options);
   },
 
   async search(query, limit = 20, location = DEFAULT_LOCATION) {

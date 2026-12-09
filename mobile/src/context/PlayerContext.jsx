@@ -3,8 +3,10 @@ import { Alert } from 'react-native';
 import { musicApi } from '../api/musicApi';
 import { useLocation } from './LocationContext';
 import { audioManager } from '../services/audioManager';
+import { bluetoothSyncService } from '../services/bluetoothSyncService';
 import { listeningHistoryStore } from '../services/listeningHistoryStore';
 import { extractPrimaryArtist, getBaseSongKey } from '../services/openCatalogService';
+import { inferTrackMood, languagesStrictlyMatch } from '../utils/trackIntelligence';
 
 const PlayerContext = createContext(null);
 const PlayerProgressContext = createContext({ positionSec: 0, durationSec: 0, isBuffering: false });
@@ -28,14 +30,20 @@ export function PlayerProvider({ children }) {
   const currentIndexRef = useRef(-1);
   const locationRef = useRef(location);
   const recentTracksRef = useRef([]);
+  const isPlayingRef = useRef(false);
+  const progressRef = useRef(progressState);
   const playRequestSeqRef = useRef(0);
   const lastSeekTsRef = useRef(0);
   const startTrackAtIndexRef = useRef(null);
 
   locationRef.current = location;
   recentTracksRef.current = recentTracks;
+  isPlayingRef.current = isPlaying;
+  progressRef.current = progressState;
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  const currentTrackRef = useRef(null);
+  currentTrackRef.current = currentTrack;
 
   useEffect(() => {
     listeningHistoryStore.load().then(setRecentTracks).catch(() => {});
@@ -49,7 +57,7 @@ export function PlayerProvider({ children }) {
   }, []);
 
   const startTrackAtIndex = useCallback(
-    async (list, index) => {
+    async (list, index, { fromRemoteSync = false, initialSeekSec = 0, shouldPlay = true } = {}) => {
       const target = list[index];
       if (!target) return;
 
@@ -60,12 +68,16 @@ export function PlayerProvider({ children }) {
       currentIndexRef.current = index;
       setQueue(list);
       setCurrentIndex(index);
-      setIsPlaying(true);
+      setIsPlaying(shouldPlay);
       setProgressState({
-        positionSec: 0,
+        positionSec: initialSeekSec,
         durationSec: (target.durationMs || 0) / 1000,
         isBuffering: true,
       });
+
+      if (!fromRemoteSync && bluetoothSyncService.status === 'HOSTING') {
+        bluetoothSyncService.broadcastHostTrackChange(target);
+      }
 
       try {
         const stream = await musicApi.getStreamAccess(target);
@@ -84,6 +96,15 @@ export function PlayerProvider({ children }) {
         });
         if (reqSeq !== playRequestSeqRef.current) return;
 
+        if (initialSeekSec > 0.5) {
+          lastSeekTsRef.current = Date.now();
+          await audioManager.seekToSeconds(initialSeekSec);
+        }
+        if (!shouldPlay) {
+          await audioManager.togglePlayPause(true);
+          setIsPlaying(false);
+        }
+
         prefetchNextTrack(list, index);
 
         const updatedHistory = await listeningHistoryStore.record(target);
@@ -92,8 +113,10 @@ export function PlayerProvider({ children }) {
         if (reqSeq !== playRequestSeqRef.current) return;
         setIsPlaying(false);
         setProgressState((prev) => ({ ...prev, isBuffering: false }));
-        const msg = err.response?.data?.message || err.message || 'Unable to stream this track.';
-        Alert.alert('Playback Error', msg);
+        if (!fromRemoteSync) {
+          const msg = err.response?.data?.message || err.message || 'Unable to stream this track.';
+          Alert.alert('Playback Error', msg);
+        }
       }
     },
     [prefetchNextTrack]
@@ -102,6 +125,12 @@ export function PlayerProvider({ children }) {
   startTrackAtIndexRef.current = startTrackAtIndex;
 
   const handleSmartAutoNext = useCallback(async () => {
+    // When connected as Bluetooth sync client, let the Host lead track progression
+    if (bluetoothSyncService.status === 'CONNECTED') {
+      setIsPlaying(false);
+      return;
+    }
+
     const q = queueRef.current;
     const finishedIdx = currentIndexRef.current;
     const finishedTrack = q[finishedIdx];
@@ -112,35 +141,35 @@ export function PlayerProvider({ children }) {
 
     const finishedBase = getBaseSongKey(finishedTrack.title);
     const finishedArtist = extractPrimaryArtist(finishedTrack.artistName).toLowerCase();
+    const finishedMood = inferTrackMood(finishedTrack).toLowerCase();
     const recentBaseSet = new Set(recentTracksRef.current.map((t) => getBaseSongKey(t.title)));
 
-    // 1. Look forward in active queue skipping alternate versions/remixes of the finished song
+    // 1. Scan remaining queue strictly keeping the same language & excluding same-song remixes/covers
     const remaining = q
       .map((item, idx) => ({ item, idx }))
       .filter(({ item, idx }) => {
         if (idx <= finishedIdx) return false;
         const base = getBaseSongKey(item.title);
-        return !finishedBase || base !== finishedBase;
+        if (finishedBase && base === finishedBase) return false;
+        return languagesStrictlyMatch(finishedTrack, item);
       });
 
-    const sameArtistCandidate =
-      finishedArtist && finishedArtist !== 'unknown artist'
-        ? remaining.find(({ item }) =>
-            (item.artistName || '').toLowerCase().includes(finishedArtist)
-          )
-        : null;
+    const rankedRemaining = remaining
+      .map(({ item, idx }) => {
+        let s = item.popularityScore || 50;
+        if (finishedArtist && (item.artistName || '').toLowerCase().includes(finishedArtist)) s += 70;
+        if (inferTrackMood(item).toLowerCase() === finishedMood) s += 40;
+        if (item.genre && finishedTrack.genre && item.genre === finishedTrack.genre) s += 30;
+        return { item, idx, score: s };
+      })
+      .sort((a, b) => b.score - a.score);
 
-    if (sameArtistCandidate) {
-      await startTrackAtIndexRef.current?.(q, sameArtistCandidate.idx);
+    if (rankedRemaining.length > 0) {
+      await startTrackAtIndexRef.current?.(q, rankedRemaining[0].idx);
       return;
     }
 
-    if (remaining.length > 0) {
-      await startTrackAtIndexRef.current?.(q, remaining[0].idx);
-      return;
-    }
-
-    // 2. Dynamically fetch related song by the same artist or closely related genre/region
+    // 2. Fetch closely related song strictly matching language, genre & mood via OCP registry
     try {
       const excluded = new Set([finishedBase, ...recentBaseSet].filter(Boolean));
       const related = await musicApi.findRelatedNextTrack(
@@ -154,7 +183,7 @@ export function PlayerProvider({ children }) {
         return;
       }
     } catch {
-      // Stop cleanly if offline and no related tracks remain
+      // Stop cleanly if offline and no same-language match exists
     }
 
     setIsPlaying(false);
@@ -175,6 +204,35 @@ export function PlayerProvider({ children }) {
     if (q.length === 0) return;
     const prevIdx = (currentIndexRef.current - 1 + q.length) % q.length;
     await startTrackAtIndexRef.current?.(q, prevIdx);
+  }, []);
+
+  // Connect PlayerContext to Bluetooth Multi-Device Sync Engine
+  useEffect(() => {
+    bluetoothSyncService.setPlayerAdapter({
+      getCurrentPlaybackState: () => ({
+        track: currentTrackRef.current,
+        isPlaying: isPlayingRef.current,
+        positionSec: progressRef.current.positionSec,
+        isBuffering: progressRef.current.isBuffering,
+      }),
+      onSyncPlayTrack: async (track, seekSec, playNow) => {
+        await startTrackAtIndexRef.current?.([track], 0, {
+          fromRemoteSync: true,
+          initialSeekSec: seekSec || 0,
+          shouldPlay: Boolean(playNow),
+        });
+      },
+      onSyncSetPlaying: async (shouldPlay) => {
+        if (Boolean(shouldPlay) === Boolean(isPlayingRef.current)) return;
+        const nextState = await audioManager.togglePlayPause(isPlayingRef.current);
+        setIsPlaying(nextState);
+      },
+      onSyncSeek: async (seekSec) => {
+        lastSeekTsRef.current = Date.now();
+        setProgressState((prev) => ({ ...prev, positionSec: seekSec }));
+        await audioManager.seekToSeconds(seekSec);
+      },
+    });
   }, []);
 
   useEffect(() => {
@@ -242,6 +300,13 @@ export function PlayerProvider({ children }) {
     if (!currentTrack) return;
     const nextState = await audioManager.togglePlayPause(isPlaying);
     setIsPlaying(nextState);
+    if (bluetoothSyncService.status === 'HOSTING') {
+      bluetoothSyncService.broadcastHostPlayState({
+        track: currentTrack,
+        isPlaying: nextState,
+        positionSec: progressRef.current.positionSec,
+      });
+    }
   }, [currentTrack, isPlaying]);
 
   const seekTo = useCallback(async (seconds) => {
@@ -249,6 +314,9 @@ export function PlayerProvider({ children }) {
     lastSeekTsRef.current = Date.now();
     setProgressState((prev) => ({ ...prev, positionSec: clamped }));
     await audioManager.seekToSeconds(clamped);
+    if (bluetoothSyncService.status === 'HOSTING') {
+      bluetoothSyncService.broadcastHostSeek(clamped);
+    }
   }, []);
 
   const playerValue = useMemo(

@@ -35,6 +35,7 @@ const TRUSTED_ARTWORK_HOSTS = [
   '.saavncdn.com',
   'i.ytimg.com',
   'yt3.ggpht.com',
+  '.wikimedia.org',
   '.mzstatic.com',
   '.audius.co',
   '.open-audio-validator.com',

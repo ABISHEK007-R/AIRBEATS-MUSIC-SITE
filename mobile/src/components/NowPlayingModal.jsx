@@ -11,6 +11,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { BluetoothSyncModal } from './BluetoothSyncModal';
+import { useBluetoothSync } from '../context/BluetoothSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
@@ -30,13 +32,16 @@ export function NowPlayingModal() {
   } = usePlayer();
   const { positionSec, durationSec, isBuffering } = usePlayerProgress();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+  const { isHosting, isClientConnected } = useBluetoothSync();
 
   const [barWidth, setBarWidth] = useState(0);
+  const [btModalOpen, setBtModalOpen] = useState(false);
 
   if (!currentTrack) return null;
 
   const progressRatio = durationSec > 0 ? Math.min(1, Math.max(0, positionSec / durationSec)) : 0;
   const liked = isFavorite(currentTrack.id);
+  const syncActive = isHosting || isClientConnected;
 
   const handleScrub = (evt) => {
     if (!barWidth || durationSec <= 0) return;
@@ -55,16 +60,29 @@ export function NowPlayingModal() {
           <Text style={styles.headerLabel}>
             NOW PLAYING • {grantedQualityKbps || 320} KBPS
           </Text>
-          <TouchableOpacity
-            style={styles.headerBtn}
-            onPress={() => {
-              setNowPlayingOpen(false);
-              openAddToPlaylist(currentTrack);
-            }}
-          >
-            <Ionicons name="add-circle-outline" size={22} color={COLORS.text} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TouchableOpacity
+              style={[styles.headerBtn, syncActive && { backgroundColor: COLORS.primaryMuted }]}
+              onPress={() => setBtModalOpen(true)}
+            >
+              <Ionicons
+                name="bluetooth"
+                size={20}
+                color={syncActive ? COLORS.primary : COLORS.text}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.headerBtn}
+              onPress={() => {
+                setNowPlayingOpen(false);
+                openAddToPlaylist(currentTrack);
+              }}
+            >
+              <Ionicons name="add-circle-outline" size={22} color={COLORS.text} />
+            </TouchableOpacity>
+          </View>
         </View>
+        <BluetoothSyncModal visible={btModalOpen} onClose={() => setBtModalOpen(false)} />
 
         <View style={styles.artworkBox}>
           {currentTrack.albumArtUrl ? (
