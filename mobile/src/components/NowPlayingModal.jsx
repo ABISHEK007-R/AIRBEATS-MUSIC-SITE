@@ -2,7 +2,7 @@ import React from 'react';
 import { Image, Modal, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { usePlayer } from '../context/PlayerContext';
-import { COLORS } from '../theme/colors';
+import { COLORS, RADII } from '../theme/colors';
 import { formatDurationSeconds } from '../utils/formatDuration';
 
 export function NowPlayingModal() {
@@ -27,26 +27,30 @@ export function NowPlayingModal() {
   return (
     <Modal visible={nowPlayingOpen} animationType="slide" presentationStyle="fullScreen">
       <SafeAreaView style={styles.root}>
+        <View style={styles.glowBg} />
+
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => setNowPlayingOpen(false)}>
-            <Ionicons name="chevron-down" size={28} color={COLORS.text} />
+          <TouchableOpacity style={styles.iconBtn} onPress={() => setNowPlayingOpen(false)}>
+            <Ionicons name="chevron-down" size={24} color={COLORS.text} />
           </TouchableOpacity>
           <View style={styles.qualityPill}>
             <Text style={styles.qualityText}>
-              {grantedQualityKbps} KBPS OPEN HI-FI
+              FULL TRACK • {grantedQualityKbps} KBPS
             </Text>
           </View>
-          <View style={{ width: 28 }} />
+          <View style={{ width: 40 }} />
         </View>
 
         <View style={styles.artworkBox}>
-          {currentTrack.albumArtUrl ? (
-            <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
-          ) : (
-            <View style={styles.artworkFallback}>
-              <Ionicons name="disc" size={96} color={COLORS.primary} />
-            </View>
-          )}
+          <View style={styles.artworkFrame}>
+            {currentTrack.albumArtUrl ? (
+              <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
+            ) : (
+              <View style={styles.artworkFallback}>
+                <Ionicons name="disc" size={104} color={COLORS.primary} />
+              </View>
+            )}
+          </View>
         </View>
 
         <View style={styles.metaBox}>
@@ -63,7 +67,7 @@ export function NowPlayingModal() {
           ) : null}
         </View>
 
-        <View style={styles.progressSection}>
+        <View style={styles.progressCard}>
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${progressRatio * 100}%` }]} />
           </View>
@@ -72,29 +76,35 @@ export function NowPlayingModal() {
             <Text style={styles.timeText}>{formatDurationSeconds(durationSec)}</Text>
           </View>
           <View style={styles.seekButtons}>
-            <TouchableOpacity onPress={() => seekTo(Math.max(0, positionSec - 15))}>
+            <TouchableOpacity
+              style={styles.seekPill}
+              onPress={() => seekTo(Math.max(0, positionSec - 15))}
+            >
               <Text style={styles.seekLabel}>-15s</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}>
+            <TouchableOpacity
+              style={styles.seekPill}
+              onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}
+            >
               <Text style={styles.seekLabel}>+15s</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         <View style={styles.controls}>
-          <TouchableOpacity onPress={skipPrevious}>
-            <Ionicons name="play-skip-back" size={34} color={COLORS.text} />
+          <TouchableOpacity style={styles.skipBtn} onPress={skipPrevious}>
+            <Ionicons name="play-skip-back" size={28} color={COLORS.text} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.playBtn} onPress={togglePlayPause}>
             <Ionicons name={isPlaying ? 'pause' : 'play'} size={34} color={COLORS.bg} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={skipNext}>
-            <Ionicons name="play-skip-forward" size={34} color={COLORS.text} />
+          <TouchableOpacity style={styles.skipBtn} onPress={skipNext}>
+            <Ionicons name="play-skip-forward" size={28} color={COLORS.text} />
           </TouchableOpacity>
         </View>
 
         <Text style={styles.backgroundHint}>
-          Background playback & lock-screen controls enabled
+          ColorOS Aquamorphic Player • Background playback active
         </Text>
       </SafeAreaView>
     </Modal>
@@ -109,53 +119,83 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingBottom: 28,
   },
+  glowBg: {
+    position: 'absolute',
+    top: 80,
+    alignSelf: 'center',
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    backgroundColor: 'rgba(16, 217, 138, 0.10)',
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: 12,
   },
-  qualityPill: {
-    backgroundColor: 'rgba(29, 185, 84, 0.16)',
-    borderColor: COLORS.primary,
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qualityPill: {
+    backgroundColor: COLORS.primaryGlow,
+    borderColor: COLORS.borderActive,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
   },
   qualityText: {
     color: COLORS.primary,
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
   },
   artworkBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 16,
+    marginVertical: 12,
+  },
+  artworkFrame: {
+    padding: 8,
+    borderRadius: 34,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
+    elevation: 10,
   },
   artwork: {
-    width: 280,
-    height: 280,
-    borderRadius: 16,
+    width: 268,
+    height: 268,
+    borderRadius: 28,
   },
   artworkFallback: {
-    width: 280,
-    height: 280,
-    borderRadius: 16,
+    width: 268,
+    height: 268,
+    borderRadius: 28,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
   metaBox: {
     gap: 4,
   },
   title: {
     color: COLORS.text,
-    fontSize: 22,
-    fontWeight: '800',
+    fontSize: 23,
+    fontWeight: '900',
+    letterSpacing: -0.3,
   },
   artist: {
     color: COLORS.textMuted,
@@ -166,57 +206,86 @@ const styles = StyleSheet.create({
     color: COLORS.textSubtle,
     fontSize: 13,
   },
-  progressSection: {
-    marginTop: 12,
+  progressCard: {
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: RADII.card,
+    padding: 16,
   },
   progressTrack: {
-    height: 5,
+    height: 6,
     borderRadius: 999,
-    backgroundColor: COLORS.border,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
     backgroundColor: COLORS.primary,
+    borderRadius: 999,
   },
   timeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 6,
+    marginTop: 8,
   },
   timeText: {
     color: COLORS.textMuted,
     fontSize: 12,
+    fontWeight: '600',
   },
   seekButtons: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 28,
-    marginTop: 8,
+    gap: 16,
+    marginTop: 10,
+  },
+  seekPill: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
   },
   seekLabel: {
     color: COLORS.textMuted,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
   },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 36,
-    marginTop: 8,
+    gap: 28,
+  },
+  skipBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   playBtn: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 74,
+    height: 74,
+    borderRadius: 37,
     backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.4,
+    shadowRadius: 18,
+    elevation: 10,
   },
   backgroundHint: {
     textAlign: 'center',
     color: COLORS.textSubtle,
     fontSize: 12,
+    fontWeight: '600',
   },
 });

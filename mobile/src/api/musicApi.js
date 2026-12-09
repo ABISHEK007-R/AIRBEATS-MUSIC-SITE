@@ -29,7 +29,7 @@ export const musicApi = {
     try {
       const { data } = await apiClient.get('/tracks/search', {
         params: { q: cleanQuery, limit },
-        timeout: 5500,
+        timeout: 6500,
       });
       const safe = (Array.isArray(data) ? data : [])
         .map((t) => mediaSafety.sanitizeTrack(t))
@@ -39,28 +39,31 @@ export const musicApi = {
         return safe;
       }
     } catch {
-      // Fall back to direct validated iTunes open search when backend is offline.
+      // Fall back to direct validated Audius/iTunes search when backend is offline.
     }
 
     return openCatalogService.searchOpenProviders(cleanQuery, limit);
   },
 
   async getStreamAccess(track) {
-    const directSafeUrl = mediaSafety.validateTrustedAudioUrl(track?.playbackUrl);
-    if (directSafeUrl) {
-      return {
-        trackId: track.id,
-        title: track.title,
-        artistName: track.artistName,
-        streamUrl: directSafeUrl,
-        grantedQualityKbps: 320,
-        adFree: true,
-        premiumOnly: false,
-      };
+    if (track?.playbackUrl) {
+      const verified = await openCatalogService.verifyStreamUrl(track.playbackUrl);
+      if (verified) {
+        return {
+          trackId: track.id,
+          title: track.title,
+          artistName: track.artistName,
+          streamUrl: verified,
+          grantedQualityKbps: 320,
+          adFree: true,
+          premiumOnly: false,
+        };
+      }
     }
 
     const { data } = await apiClient.get(`/tracks/${track.id}/stream`, {
       params: { quality: 320 },
+      timeout: 7000,
     });
     const safeUrl = mediaSafety.validateTrustedAudioUrl(data?.streamUrl);
     if (!safeUrl) {

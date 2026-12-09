@@ -1,16 +1,24 @@
 import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS } from '../theme/colors';
+import { COLORS, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
-export function TrackRow({ track, isActive, onPlay, onAddToPlaylist }) {
+export function TrackRow({ track, isActive, rank, onPlay, onAddToPlaylist }) {
+  const isFullTrack = (track.durationMs || 0) > 40000;
+
   return (
     <TouchableOpacity
       style={[styles.row, isActive && styles.rowActive]}
       onPress={() => onPlay(track)}
-      activeOpacity={0.75}
+      activeOpacity={0.78}
     >
+      {rank !== undefined && (
+        <Text style={[styles.rank, isActive && { color: COLORS.primary }]}>
+          {rank}
+        </Text>
+      )}
+
       <View style={styles.artWrap}>
         {track.albumArtUrl ? (
           <Image source={{ uri: track.albumArtUrl }} style={styles.art} />
@@ -28,9 +36,16 @@ export function TrackRow({ track, isActive, onPlay, onAddToPlaylist }) {
         >
           {track.title}
         </Text>
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {track.artistName} • {formatDurationMs(track.durationMs)}
-        </Text>
+        <View style={styles.subRow}>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {track.artistName} • {formatDurationMs(track.durationMs)}
+          </Text>
+          {isFullTrack && (
+            <View style={styles.fullBadge}>
+              <Text style={styles.fullBadgeText}>FULL</Text>
+            </View>
+          )}
+        </View>
       </View>
 
       {onAddToPlaylist && (
@@ -43,11 +58,13 @@ export function TrackRow({ track, isActive, onPlay, onAddToPlaylist }) {
         </TouchableOpacity>
       )}
 
-      <Ionicons
-        name={isActive ? 'volume-high' : 'play-circle'}
-        size={24}
-        color={isActive ? COLORS.primary : COLORS.text}
-      />
+      <View style={[styles.playPill, isActive && styles.playPillActive]}>
+        <Ionicons
+          name={isActive ? 'volume-high' : 'play'}
+          size={15}
+          color={isActive ? COLORS.bg : COLORS.text}
+        />
+      </View>
     </TouchableOpacity>
   );
 }
@@ -57,29 +74,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    borderRadius: 12,
-    padding: 10,
-    marginBottom: 8,
+    borderRadius: RADII.card,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
   rowActive: {
-    borderColor: COLORS.primary,
+    borderColor: COLORS.borderActive,
     backgroundColor: COLORS.surfaceElevated,
+  },
+  rank: {
+    width: 22,
+    color: COLORS.textSubtle,
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginRight: 6,
   },
   artWrap: {
     marginRight: 12,
   },
   art: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
+    width: 50,
+    height: 50,
+    borderRadius: RADII.tile,
   },
   artPlaceholder: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
+    width: 50,
+    height: 50,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -90,14 +118,46 @@ const styles = StyleSheet.create({
   title: {
     color: COLORS.text,
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
   },
   subtitle: {
     color: COLORS.textMuted,
     fontSize: 12,
-    marginTop: 3,
+    flexShrink: 1,
+  },
+  fullBadge: {
+    backgroundColor: COLORS.primaryGlow,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+  },
+  fullBadgeText: {
+    color: COLORS.primary,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   actionBtn: {
-    marginRight: 10,
+    marginRight: 8,
+  },
+  playPill: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playPillActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
 });

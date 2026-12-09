@@ -12,8 +12,9 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import { useAuth } from '../../context/AuthContext';
-import { COLORS } from '../../theme/colors';
+import { COLORS, RADII } from '../../theme/colors';
 
 export function ProfileScreen() {
   const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
@@ -46,8 +47,13 @@ export function ProfileScreen() {
         <Text style={styles.title}>Settings</Text>
 
         <View style={styles.card}>
-          <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-          <Text style={styles.meta}>Open Streaming • No Login or Paywalls</Text>
+          <View style={styles.profileTop}>
+            <AirBeatsLogo size={54} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
+              <Text style={styles.meta}>Full-Length Open Audio • Zero Paywalls</Text>
+            </View>
+          </View>
           <View style={styles.badgeRow}>
             <View style={styles.badge}>
               <Text style={styles.badgeText}>320 KBPS UNLOCKED</Text>
@@ -61,9 +67,9 @@ export function ProfileScreen() {
             <Text style={styles.cardHeading}>External Media Security</Text>
           </View>
           <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
-          <Text style={styles.shieldItem}>• Executable & script file extensions blocked</Text>
+          <Text style={styles.shieldItem}>• Single-hop stream & audio Content-Type check</Text>
+          <Text style={styles.shieldItem}>• Executable & script extensions blocked</Text>
           <Text style={styles.shieldItem}>• Metadata sanitized against XSS & injection</Text>
-          <Text style={styles.shieldItem}>• Redirect chains & oversized payloads blocked</Text>
         </View>
 
         {isAdmin ? (
@@ -130,25 +136,26 @@ export function ProfileScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   container: { padding: 16, gap: 16 },
-  title: { color: COLORS.text, fontSize: 24, fontWeight: '800' },
+  title: { color: COLORS.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.3 },
   card: {
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: RADII.card,
     padding: 18,
-    gap: 6,
+    gap: 8,
   },
+  profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   name: { color: COLORS.text, fontSize: 20, fontWeight: '800' },
-  meta: { color: COLORS.textMuted, fontSize: 13 },
+  meta: { color: COLORS.textMuted, fontSize: 13, marginTop: 2 },
   badgeRow: { flexDirection: 'row', marginTop: 6 },
   badge: {
-    backgroundColor: 'rgba(29, 185, 84, 0.16)',
-    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryGlow,
+    borderColor: COLORS.borderActive,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
   },
   badgeText: { color: COLORS.primary, fontSize: 11, fontWeight: '800' },
   shieldHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
@@ -158,8 +165,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 14,
+    borderRadius: RADII.card,
+    paddingVertical: 15,
     alignItems: 'center',
   },
   operatorBtnText: { color: COLORS.textMuted, fontWeight: '600', fontSize: 14 },
@@ -167,16 +174,16 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(56, 189, 248, 0.15)',
     borderColor: COLORS.adminAccent,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: RADII.card,
     paddingVertical: 14,
     alignItems: 'center',
   },
   adminBtnText: { color: COLORS.adminAccent, fontWeight: '700' },
   logoutBtn: {
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    backgroundColor: 'rgba(244, 63, 94, 0.16)',
     borderColor: COLORS.danger,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: RADII.card,
     paddingVertical: 14,
     alignItems: 'center',
   },
@@ -191,7 +198,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceElevated,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: RADII.card,
     padding: 20,
     gap: 12,
   },
@@ -200,7 +207,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
     color: COLORS.text,
@@ -215,7 +222,7 @@ const styles = StyleSheet.create({
   cancelText: { color: COLORS.textMuted, fontWeight: '600' },
   confirmBtn: {
     backgroundColor: COLORS.adminAccent,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     paddingHorizontal: 20,
     paddingVertical: 10,
   },

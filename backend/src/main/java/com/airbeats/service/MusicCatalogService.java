@@ -99,7 +99,7 @@ public class MusicCatalogService {
                 .orElseThrow(() -> new ResourceNotFoundException("Track not found."));
 
         String resolvedUrl = track.getStreamUrl() != null ? track.getStreamUrl() : track.getPreviewUrl();
-        String validatedUrl = safetyValidator.validateTrustedAudioUrl(resolvedUrl);
+        String validatedUrl = openMusicSearchService.resolveAndVerifyStreamUrl(resolvedUrl);
         if (validatedUrl == null) {
             throw new ResourceNotFoundException("No verified playable audio stream is available for this track.");
         }

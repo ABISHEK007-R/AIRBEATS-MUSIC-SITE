@@ -10,7 +10,7 @@ import { SearchScreen } from '../screens/listener/SearchScreen';
 import { LibraryScreen } from '../screens/listener/LibraryScreen';
 import { PlaylistDetailScreen } from '../screens/listener/PlaylistDetailScreen';
 import { ProfileScreen } from '../screens/listener/ProfileScreen';
-import { COLORS } from '../theme/colors';
+import { COLORS, RADII } from '../theme/colors';
 
 const Tab = createBottomTabNavigator();
 const LibraryStack = createNativeStackNavigator();
@@ -46,7 +46,17 @@ export function ListenerTabs() {
             headerShown: false,
             tabBarStyle: {
               backgroundColor: COLORS.surface,
+              borderTopWidth: 1,
               borderTopColor: COLORS.border,
+              height: 64,
+              paddingBottom: 8,
+              paddingTop: 6,
+              borderTopLeftRadius: RADII.floatingBar,
+              borderTopRightRadius: RADII.floatingBar,
+            },
+            tabBarLabelStyle: {
+              fontSize: 11,
+              fontWeight: '700',
             },
             tabBarActiveTintColor: COLORS.primary,
             tabBarInactiveTintColor: COLORS.textMuted,

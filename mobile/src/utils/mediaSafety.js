@@ -14,6 +14,9 @@ const ALLOWED_AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.aac', '.ogg', '.wav', '.flac
 const ALLOWED_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
 
 const TRUSTED_AUDIO_HOSTS = [
+  'api.audius.co',
+  'creatornode.audius.co',
+  '.audius.co',
   'audio-ssl.itunes.apple.com',
   '.dzcdn.net',
   'p.scdn.co',
@@ -24,6 +27,9 @@ const TRUSTED_ARTWORK_HOSTS = [
   '.mzstatic.com',
   '.dzcdn.net',
   'i.scdn.co',
+  '.open-audio-validator.com',
+  '.monophonic.digital',
+  '.audius.co',
 ];
 
 function matchesHost(host, patterns) {
@@ -39,7 +45,7 @@ function matchesHost(host, patterns) {
 function parseSafeHttpsUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.replace(CONTROL_CHARS_RE, '').trim();
-  if (!trimmed || trimmed.length > 512 || SCRIPT_RE.test(trimmed)) {
+  if (!trimmed || trimmed.length > 1024 || SCRIPT_RE.test(trimmed)) {
     return null;
   }
   try {
@@ -86,7 +92,11 @@ export const mediaSafety = {
     if (BLOCKED_EXTENSIONS.some((ext) => path.endsWith(ext))) return null;
 
     const isSpotifyPreview = host === 'p.scdn.co' && path.startsWith('/mp3-preview/');
-    if (!isSpotifyPreview && !ALLOWED_AUDIO_EXTENSIONS.some((ext) => path.endsWith(ext))) {
+    const isAudiusStream =
+      (host === 'api.audius.co' && path.includes('/tracks/') && path.endsWith('/stream')) ||
+      (host.endsWith('audius.co') && path.startsWith('/tracks/cidstream/'));
+
+    if (!isSpotifyPreview && !isAudiusStream && !ALLOWED_AUDIO_EXTENSIONS.some((ext) => path.endsWith(ext))) {
       return null;
     }
     return parsed.toString();
@@ -106,6 +116,12 @@ export const mediaSafety = {
       return null;
     }
     return parsed.toString();
+  },
+
+  isValidAudioContentType(contentType) {
+    if (typeof contentType !== 'string') return false;
+    const lower = contentType.toLowerCase();
+    return lower.startsWith('audio/') || lower.startsWith('application/ogg');
   },
 
   sanitizeTrack(track) {

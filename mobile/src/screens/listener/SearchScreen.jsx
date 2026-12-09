@@ -5,6 +5,7 @@ import {
   FlatList,
   Modal,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,7 +17,9 @@ import { musicApi } from '../../api/musicApi';
 import { playlistApi } from '../../api/playlistApi';
 import { TrackRow } from '../../components/TrackRow';
 import { usePlayer } from '../../context/PlayerContext';
-import { COLORS } from '../../theme/colors';
+import { COLORS, RADII } from '../../theme/colors';
+
+const QUICK_TAGS = ['Lofi', 'Electronic', 'Ambient', 'Indie', 'Chill', 'Acoustic'];
 
 export function SearchScreen() {
   const { currentTrack, playTrack } = usePlayer();
@@ -73,11 +76,13 @@ export function SearchScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
         <Text style={styles.title}>Search</Text>
+        <Text style={styles.sub}>Full-length tracks from verified HTTPS open providers</Text>
+
         <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color={COLORS.textMuted} />
+          <Ionicons name="search" size={18} color={COLORS.primary} />
           <TextInput
             style={styles.input}
-            placeholder="Search any song, artist, or album..."
+            placeholder="Search any song, artist, or vibe..."
             placeholderTextColor={COLORS.textSubtle}
             value={query}
             onChangeText={setQuery}
@@ -89,11 +94,30 @@ export function SearchScreen() {
             </TouchableOpacity>
           )}
         </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tagsRow}
+        >
+          {QUICK_TAGS.map((tag) => {
+            const active = query.trim().toLowerCase() === tag.toLowerCase();
+            return (
+              <TouchableOpacity
+                key={tag}
+                style={[styles.tagPill, active && styles.tagPillActive]}
+                onPress={() => setQuery(tag)}
+              >
+                <Text style={[styles.tagText, active && styles.tagTextActive]}>{tag}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {searching ? (
         <View style={styles.center}>
-          <ActivityIndicator color={COLORS.primary} />
+          <ActivityIndicator size="large" color={COLORS.primary} />
         </View>
       ) : (
         <FlatList
@@ -101,11 +125,14 @@ export function SearchScreen() {
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={styles.list}
           ListEmptyComponent={
-            <Text style={styles.empty}>
-              {query.trim()
-                ? 'No verified matching tracks found.'
-                : 'Search millions of songs from trusted open music sources.'}
-            </Text>
+            <View style={styles.emptyCard}>
+              <Ionicons name="sparkles" size={24} color={COLORS.cyanAccent} />
+              <Text style={styles.empty}>
+                {query.trim()
+                  ? 'No verified matching tracks found. Try another keyword or quick tag.'
+                  : 'Tap a quick tag above or type any song title to play full tracks.'}
+              </Text>
+            </View>
           }
           renderItem={({ item }) => (
             <TrackRow
@@ -148,36 +175,63 @@ export function SearchScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  header: { padding: 16, gap: 12 },
-  title: { color: COLORS.text, fontSize: 24, fontWeight: '800' },
+  header: { padding: 16, gap: 10 },
+  title: { color: COLORS.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.3 },
+  sub: { color: COLORS.textMuted, fontSize: 12 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    gap: 8,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 16,
+    gap: 10,
+    marginTop: 4,
   },
-  input: { flex: 1, color: COLORS.text, paddingVertical: 12, fontSize: 15 },
+  input: { flex: 1, color: COLORS.text, paddingVertical: 13, fontSize: 15 },
+  tagsRow: { gap: 8, paddingTop: 4 },
+  tagPill: {
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  tagPillActive: {
+    backgroundColor: COLORS.primaryGlow,
+    borderColor: COLORS.borderActive,
+  },
+  tagText: { color: COLORS.textMuted, fontSize: 12.5, fontWeight: '700' },
+  tagTextActive: { color: COLORS.primary },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  list: { paddingHorizontal: 16, paddingBottom: 24 },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 40, fontSize: 14 },
+  list: { paddingHorizontal: 16, paddingBottom: 28 },
+  emptyCard: {
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: RADII.card,
+    padding: 24,
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 20,
+  },
+  empty: { color: COLORS.textMuted, textAlign: 'center', fontSize: 14, lineHeight: 20 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0,0,0,0.75)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
     backgroundColor: COLORS.surfaceElevated,
-    borderRadius: 16,
-    padding: 18,
+    borderRadius: RADII.card,
+    padding: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700', marginBottom: 12 },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800', marginBottom: 12 },
   emptyText: { color: COLORS.textMuted, fontSize: 14, marginBottom: 12 },
   playlistOption: {
     flexDirection: 'row',

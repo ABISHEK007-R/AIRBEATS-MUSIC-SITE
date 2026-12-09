@@ -42,6 +42,9 @@ public class ExternalMediaSafetyValidator {
     );
 
     private static final List<String> TRUSTED_AUDIO_HOST_SUFFIXES = List.of(
+            "api.audius.co",
+            "creatornode.audius.co",
+            ".audius.co",
             "audio-ssl.itunes.apple.com",
             ".dzcdn.net",
             "p.scdn.co",
@@ -51,7 +54,10 @@ public class ExternalMediaSafetyValidator {
     private static final List<String> TRUSTED_ARTWORK_HOST_SUFFIXES = List.of(
             ".mzstatic.com",
             ".dzcdn.net",
-            "i.scdn.co"
+            "i.scdn.co",
+            ".open-audio-validator.com",
+            ".monophonic.digital",
+            ".audius.co"
     );
 
     public String sanitizeText(String raw, int maxLen, String fallback) {
@@ -81,9 +87,10 @@ public class ExternalMediaSafetyValidator {
         if (hasBlockedExtension(path)) {
             return null;
         }
-        // Spotify preview URLs (p.scdn.co/mp3-preview/...) omit an extension; others use safe audio extensions.
         boolean isSpotifyPreview = "p.scdn.co".equals(host) && path.startsWith("/mp3-preview/");
-        if (!isSpotifyPreview && !hasAllowedExtension(path, ALLOWED_AUDIO_EXTENSIONS)) {
+        boolean isAudiusStream = ("api.audius.co".equals(host) && path.contains("/tracks/") && path.endsWith("/stream"))
+                || (host.endsWith("audius.co") && path.startsWith("/tracks/cidstream/"));
+        if (!isSpotifyPreview && !isAudiusStream && !hasAllowedExtension(path, ALLOWED_AUDIO_EXTENSIONS)) {
             return null;
         }
         return uri.toString();
@@ -109,8 +116,16 @@ public class ExternalMediaSafetyValidator {
         return uri.toString();
     }
 
+    public boolean isValidAudioContentType(String contentType) {
+        if (!StringUtils.hasText(contentType)) {
+            return false;
+        }
+        String lower = contentType.toLowerCase(Locale.ROOT);
+        return lower.startsWith("audio/") || lower.startsWith("application/ogg");
+    }
+
     private URI parseSafeHttpsUri(String rawUrl) {
-        if (!StringUtils.hasText(rawUrl) || rawUrl.length() > 512) {
+        if (!StringUtils.hasText(rawUrl) || rawUrl.length() > 1024) {
             return null;
         }
         String trimmed = CONTROL_CHARS_PATTERN.matcher(rawUrl.trim()).replaceAll("");
@@ -137,7 +152,6 @@ public class ExternalMediaSafetyValidator {
                     || lowerHost.contains(":")) {
                 return null;
             }
-            // Reject literal IP resolution attempts if host looks numeric
             if (Character.isDigit(lowerHost.charAt(0)) && isIpLiteral(lowerHost)) {
                 return null;
             }

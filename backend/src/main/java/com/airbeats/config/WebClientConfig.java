@@ -14,7 +14,6 @@ import java.time.Duration;
 @Configuration
 public class WebClientConfig {
 
-    // 1 MB cap on external JSON responses to mitigate oversized payload DoS.
     private static final int MAX_IN_MEMORY_BYTES = 1024 * 1024;
 
     @Bean(name = "spotifyAuthWebClient")
@@ -29,6 +28,11 @@ public class WebClientConfig {
         return buildSafeWebClient(apiBaseUrl);
     }
 
+    @Bean(name = "audiusWebClient")
+    public WebClient audiusWebClient() {
+        return buildSafeWebClient("https://api.audius.co");
+    }
+
     @Bean(name = "itunesWebClient")
     public WebClient itunesWebClient() {
         return buildSafeWebClient("https://itunes.apple.com");
@@ -39,23 +43,30 @@ public class WebClientConfig {
         return buildSafeWebClient("https://api.deezer.com");
     }
 
+    @Bean(name = "safeStreamInspectWebClient")
+    public WebClient safeStreamInspectWebClient() {
+        return buildSafeWebClient("");
+    }
+
     private WebClient buildSafeWebClient(String baseUrl) {
         ExchangeStrategies strategies = ExchangeStrategies.builder()
                 .codecs(cfg -> cfg.defaultCodecs().maxInMemorySize(MAX_IN_MEMORY_BYTES))
                 .build();
 
-        return WebClient.builder()
-                .baseUrl(baseUrl)
+        WebClient.Builder builder = WebClient.builder()
                 .exchangeStrategies(strategies)
-                .clientConnector(new ReactorClientHttpConnector(buildHttpClient()))
-                .build();
+                .clientConnector(new ReactorClientHttpConnector(buildHttpClient()));
+        if (baseUrl != null && !baseUrl.isEmpty()) {
+            builder.baseUrl(baseUrl);
+        }
+        return builder.build();
     }
 
     private HttpClient buildHttpClient() {
         return HttpClient.create()
-                // Block untrusted HTTP redirect chains from external APIs.
+                // Never follow arbitrary redirect chains automatically.
                 .followRedirect(false)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 4000)
-                .responseTimeout(Duration.ofSeconds(5));
+                .responseTimeout(Duration.ofSeconds(6));
     }
 }

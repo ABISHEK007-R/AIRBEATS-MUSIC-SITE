@@ -2,12 +2,14 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Alert } from 'react-native';
 import { musicApi } from '../api/musicApi';
 import { audioManager } from '../services/audioManager';
+import { listeningHistoryStore } from '../services/listeningHistoryStore';
 
 const PlayerContext = createContext(null);
 
 export function PlayerProvider({ children }) {
   const [queue, setQueue] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(-1);
+  const [recentTracks, setRecentTracks] = useState([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [positionSec, setPositionSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
@@ -15,6 +17,10 @@ export function PlayerProvider({ children }) {
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+
+  useEffect(() => {
+    listeningHistoryStore.load().then(setRecentTracks).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!currentTrack) return undefined;
@@ -62,6 +68,9 @@ export function PlayerProvider({ children }) {
       setCurrentIndex(index);
       setIsPlaying(true);
       setDurationSec((target.durationMs || 0) / 1000);
+
+      const updatedHistory = await listeningHistoryStore.record(target);
+      setRecentTracks([...updatedHistory]);
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Unable to stream this track.';
       Alert.alert('Playback Error', msg);
@@ -104,6 +113,7 @@ export function PlayerProvider({ children }) {
       value={{
         queue,
         currentTrack,
+        recentTracks,
         isPlaying,
         positionSec,
         durationSec,

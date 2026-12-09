@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { playlistApi } from '../../api/playlistApi';
-import { COLORS } from '../../theme/colors';
+import { COLORS, RADII } from '../../theme/colors';
 
 export function LibraryScreen({ navigation }) {
   const [playlists, setPlaylists] = useState([]);
@@ -54,7 +54,7 @@ export function LibraryScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <Text style={styles.title}>Your Library</Text>
+        <Text style={styles.title}>Library</Text>
         <TouchableOpacity style={styles.newBtn} onPress={() => setModalOpen(true)}>
           <Ionicons name="add" size={20} color={COLORS.bg} />
           <Text style={styles.newBtnText}>New</Text>
@@ -126,14 +126,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: 16,
   },
-  title: { color: COLORS.text, fontSize: 24, fontWeight: '800' },
+  title: { color: COLORS.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.3 },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: RADII.pill,
     gap: 4,
   },
   newBtnText: { color: COLORS.bg, fontWeight: '800', fontSize: 13 },
@@ -145,15 +145,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: RADII.card,
+    padding: 14,
     gap: 12,
   },
   iconBox: {
-    width: 46,
-    height: 46,
-    borderRadius: 10,
+    width: 48,
+    height: 48,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -167,7 +169,7 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     backgroundColor: COLORS.surfaceElevated,
-    borderRadius: 16,
+    borderRadius: RADII.card,
     padding: 20,
     gap: 12,
     borderWidth: 1,
@@ -178,8 +180,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
+    borderRadius: 14,
+    padding: 13,
     color: COLORS.text,
   },
   modalActions: {
@@ -192,9 +194,9 @@ const styles = StyleSheet.create({
   cancelText: { color: COLORS.textMuted, fontWeight: '600' },
   createBtn: {
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 18,
+    paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
   },
   createBtnText: { color: COLORS.bg, fontWeight: '800' },
 });

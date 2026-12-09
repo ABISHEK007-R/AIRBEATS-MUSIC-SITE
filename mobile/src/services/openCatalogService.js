@@ -11,7 +11,7 @@ const STARTER_TRACKS = [
     albumName: 'Midnight Drive',
     albumArtUrl: null,
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-    durationMs: 245000,
+    durationMs: 372000,
     genre: 'Electronic',
     explicitContent: false,
     premiumOnly: false,
@@ -29,8 +29,8 @@ const STARTER_TRACKS = [
     albumName: 'Starlight Sessions',
     albumArtUrl: null,
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
-    durationMs: 218000,
-    genre: 'Indie Pop',
+    durationMs: 425000,
+    genre: 'Indie Electronic',
     explicitContent: false,
     premiumOnly: false,
     streamable: true,
@@ -47,7 +47,7 @@ const STARTER_TRACKS = [
     albumName: 'Hi-Fi Sessions',
     albumArtUrl: null,
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
-    durationMs: 274000,
+    durationMs: 344000,
     genre: 'Ambient Techno',
     explicitContent: false,
     premiumOnly: false,
@@ -65,7 +65,7 @@ const STARTER_TRACKS = [
     albumName: 'Unplugged Vol. 2',
     albumArtUrl: null,
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3',
-    durationMs: 196000,
+    durationMs: 302000,
     genre: 'Acoustic',
     explicitContent: false,
     premiumOnly: false,
@@ -78,12 +78,12 @@ const STARTER_TRACKS = [
     id: 5,
     externalSource: 'INTERNAL',
     externalTrackId: 'airbeats-005',
-    title: 'Obsidian Bassline (Lossless Cut)',
+    title: 'Obsidian Bassline (Full Mix)',
     artistName: 'Vortex Audio',
     albumName: 'Club Sessions',
     albumArtUrl: null,
     playbackUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3',
-    durationMs: 262000,
+    durationMs: 353000,
     genre: 'Deep House',
     explicitContent: false,
     premiumOnly: false,
@@ -98,7 +98,7 @@ let localPlaylists = [
   {
     publicId: 'local-pl-1',
     name: 'Open Favorites',
-    description: 'Your instant AirBeats mix',
+    description: 'Full-length AirBeats tracks',
     coverImageUrl: null,
     publicVisible: false,
     trackCount: 2,
@@ -112,12 +112,21 @@ let localPlaylists = [
 const trackCache = new Map(STARTER_TRACKS.map((t) => [t.id, t]));
 
 const safeExternalHttp = axios.create({
-  timeout: 6500,
+  timeout: 7000,
   maxContentLength: 1024 * 1024,
   maxBodyLength: 1024 * 1024,
   maxRedirects: 0,
   headers: { Accept: 'application/json' },
 });
+
+function hashStringToPositiveInt(str) {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) + 100000;
+}
 
 export const openCatalogService = {
   getFeaturedTracks(limit = 20) {
@@ -128,6 +137,54 @@ export const openCatalogService = {
     const cleanQuery = mediaSafety.sanitizeText(query, 100, '');
     if (!cleanQuery) return STARTER_TRACKS.slice(0, limit);
 
+    // 1. Primary: Audius Open API for full-length songs (no 30-second trial cutoff).
+    try {
+      const { data } = await safeExternalHttp.get('https://api.audius.co/v1/tracks/search', {
+        params: {
+          query: cleanQuery,
+          app_name: 'AirBeats',
+        },
+      });
+
+      const items = Array.isArray(data?.data) ? data.data : [];
+      const fullTracks = [];
+      for (const item of items) {
+        if (fullTracks.length >= limit) break;
+        const durationSec = Number(item.duration) || 0;
+        if (durationSec <= 35 || item.is_streamable === false || !item.id) {
+          continue;
+        }
+        const safeId = mediaSafety.sanitizeText(String(item.id), 64, '');
+        if (!safeId) continue;
+
+        const streamEndpoint = `https://api.audius.co/v1/tracks/${encodeURIComponent(safeId)}/stream?app_name=AirBeats`;
+        const track = mediaSafety.sanitizeTrack({
+          id: hashStringToPositiveInt(`audius-${safeId}`),
+          externalSource: 'AUDIUS',
+          externalTrackId: safeId,
+          title: item.title,
+          artistName: item.user?.name,
+          albumName: item.mood || 'Full Track',
+          albumArtUrl: item.artwork?.['480x480'] || item.artwork?.['150x150'] || null,
+          playbackUrl: streamEndpoint,
+          durationMs: durationSec * 1000,
+          genre: item.genre,
+          explicitContent: false,
+          popularityScore: 90,
+        });
+        if (track) {
+          trackCache.set(track.id, track);
+          fullTracks.push(track);
+        }
+      }
+      if (fullTracks.length > 0) {
+        return fullTracks;
+      }
+    } catch {
+      // Fall through cleanly to secondary open search.
+    }
+
+    // 2. Fallback: Apple iTunes Search API if Audius has zero matches.
     try {
       const { data } = await safeExternalHttp.get('https://itunes.apple.com/search', {
         params: {
@@ -167,7 +224,7 @@ export const openCatalogService = {
         return sanitized;
       }
     } catch {
-      // Fall back to local curated catalog safely without exposing errors.
+      // Fall through to local full-length catalog.
     }
 
     const q = cleanQuery.toLowerCase();
@@ -178,6 +235,41 @@ export const openCatalogService = {
         (t.albumName && t.albumName.toLowerCase().includes(q)) ||
         (t.genre && t.genre.toLowerCase().includes(q))
     ).slice(0, limit);
+  },
+
+  /**
+   * Resolves Audius stream URLs with strict 8s timeout, HTTPS allowlist validation,
+   * and Content-Type: audio/* verification.
+   */
+  async verifyStreamUrl(rawUrl) {
+    const safeInitial = mediaSafety.validateTrustedAudioUrl(rawUrl);
+    if (!safeInitial) return null;
+    if (!safeInitial.includes('api.audius.co/v1/tracks/')) {
+      return safeInitial;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(safeInitial, {
+        method: 'HEAD',
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+
+      const resolvedUrl = mediaSafety.validateTrustedAudioUrl(res.url || safeInitial);
+      if (!resolvedUrl) return null;
+
+      const contentType = res.headers?.get('content-type');
+      if (contentType && !mediaSafety.isValidAudioContentType(contentType)) {
+        return null;
+      }
+      return resolvedUrl;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   },
 
   getCachedTrack(trackId) {
