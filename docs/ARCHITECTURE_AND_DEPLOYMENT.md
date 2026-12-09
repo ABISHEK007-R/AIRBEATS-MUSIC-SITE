@@ -43,3 +43,16 @@
    - `VITE_IOS_DOWNLOAD_URL=<TestFlight / App Store URL>`
 4. Ensure your live Vercel deployment URL (`https://airbeats-music-app.vercel.app`) is included in the Spring Boot backend's `CORS_ALLOWED_ORIGINS`.
 
+## 6. Backend Container Deployment (`backend/`) & Vercel Connection
+1. **Oracle Database Prerequisite**: Provision an Oracle Database instance (e.g., Oracle Cloud Always Free Autonomous DB or Oracle XE/Free VM). Flyway runs `V1`–`V4` automatically on startup (`oraclepki` is bundled in `backend/pom.xml` for OCI mTLS wallets).
+2. **Deploy `backend/Dockerfile` (`SPRING_PROFILES_ACTIVE=prod`)**:
+   - **Render (Blueprint)**: Connect this GitHub repo as a Blueprint using `render.yaml` (`rootDir: backend`, `runtime: docker`, `healthCheckPath: /actuator/health`), then supply the secret env vars (`ORACLE_DB_URL`, `ORACLE_DB_USERNAME`, `ORACLE_DB_PASSWORD`, `JWT_SECRET`, `SPOTIFY_*`, `STRIPE_*`).
+   - **Railway / Fly.io / Google Cloud Run**: Point the service root to `backend/`, build `backend/Dockerfile` (exposes `8080`, honors `$PORT`), and configure `/actuator/health` as the health check.
+3. **Production CORS & Secrets**:
+   - Set `CORS_ALLOWED_ORIGINS=https://airbeats-music-app.vercel.app` (or comma-separated with `http://localhost:5173` if needed).
+   - Generate a 64+ byte `JWT_SECRET` (`openssl rand -base64 64`).
+   - Set `SEED_DEMO_USERS=false` in production (`true` only for staging tests).
+4. **Connect Vercel (`web/`)**:
+   - In **Vercel Dashboard → Settings → Environment Variables**, set `VITE_API_BASE_URL=https://<your-backend-host>/api/v1` and trigger **Redeploy**.
+
+

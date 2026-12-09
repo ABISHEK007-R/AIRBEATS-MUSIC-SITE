@@ -69,6 +69,12 @@
             <version>${oracle.jdbc.version}</version>
             <scope>runtime</scope>
         </dependency>
+        <dependency>
+            <groupId>com.oracle.database.security</groupId>
+            <artifactId>oraclepki</artifactId>
+            <version>${oracle.jdbc.version}</version>
+            <scope>runtime</scope>
+        </dependency>
 
         <!-- Flyway Oracle Migrations -->
         <dependency>
