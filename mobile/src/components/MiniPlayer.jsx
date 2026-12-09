@@ -1,24 +1,25 @@
 import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { usePlayer } from '../context/PlayerContext';
+import { useLibrary } from '../context/LibraryContext';
+import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
 
 export function MiniPlayer() {
   const {
     currentTrack,
     isPlaying,
-    positionSec,
-    durationSec,
-    grantedQualityKbps,
     togglePlayPause,
     skipNext,
     setNowPlayingOpen,
   } = usePlayer();
+  const { positionSec, durationSec, isBuffering } = usePlayerProgress();
+  const { isFavorite, toggleFavorite } = useLibrary();
 
   if (!currentTrack) return null;
 
   const progress = durationSec > 0 ? Math.min(100, (positionSec / durationSec) * 100) : 0;
+  const liked = isFavorite(currentTrack.id);
 
   return (
     <View style={styles.outer}>
@@ -32,7 +33,7 @@ export function MiniPlayer() {
             <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.art} />
           ) : (
             <View style={styles.artFallback}>
-              <Ionicons name="musical-note" size={18} color={COLORS.primary} />
+              <Ionicons name="musical-note" size={18} color={COLORS.textMuted} />
             </View>
           )}
 
@@ -41,28 +42,47 @@ export function MiniPlayer() {
               {currentTrack.title}
             </Text>
             <Text style={styles.artist} numberOfLines={1}>
-              {currentTrack.artistName} • {grantedQualityKbps} kbps
+              {currentTrack.artistName}
             </Text>
           </View>
 
           <View style={styles.controls}>
             <TouchableOpacity
-              style={styles.playCircle}
+              onPress={(e) => {
+                e.stopPropagation();
+                toggleFavorite(currentTrack);
+              }}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+            >
+              <Ionicons
+                name={liked ? 'heart' : 'heart-outline'}
+                size={20}
+                color={liked ? COLORS.favorite : COLORS.textMuted}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.playBtn}
               onPress={(e) => {
                 e.stopPropagation();
                 togglePlayPause();
               }}
             >
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={18} color={COLORS.bg} />
+              {isBuffering && !isPlaying ? (
+                <ActivityIndicator size="small" color={COLORS.bg} />
+              ) : (
+                <Ionicons name={isPlaying ? 'pause' : 'play'} size={17} color={COLORS.bg} />
+              )}
             </TouchableOpacity>
+
             <TouchableOpacity
               onPress={(e) => {
                 e.stopPropagation();
                 skipNext();
               }}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
             >
-              <Ionicons name="play-skip-forward" size={20} color={COLORS.text} />
+              <Ionicons name="play-skip-forward" size={19} color={COLORS.text} />
             </TouchableOpacity>
           </View>
         </View>
@@ -77,38 +97,33 @@ export function MiniPlayer() {
 
 const styles = StyleSheet.create({
   outer: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingBottom: 6,
     backgroundColor: COLORS.bg,
   },
   container: {
     backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.floatingBar,
+    borderRadius: RADII.card,
     borderWidth: 1,
     borderColor: COLORS.border,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 8,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 10,
+    paddingVertical: 9,
+    gap: 11,
   },
   art: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: RADII.xs,
   },
   artFallback: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -119,12 +134,11 @@ const styles = StyleSheet.create({
   title: {
     color: COLORS.text,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   artist: {
-    color: COLORS.primary,
-    fontSize: 11.5,
-    fontWeight: '600',
+    color: COLORS.textMuted,
+    fontSize: 12,
     marginTop: 2,
   },
   controls: {
@@ -132,17 +146,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  playCircle: {
+  playBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.text,
     alignItems: 'center',
     justifyContent: 'center',
   },
   progressTrack: {
-    height: 2.5,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    height: 2,
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   progressFill: {
     height: '100%',

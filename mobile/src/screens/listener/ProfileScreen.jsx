@@ -48,15 +48,10 @@ export function ProfileScreen() {
 
         <View style={styles.card}>
           <View style={styles.profileTop}>
-            <AirBeatsLogo size={54} />
+            <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-Length Open Audio • Zero Paywalls</Text>
-            </View>
-          </View>
-          <View style={styles.badgeRow}>
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>320 KBPS UNLOCKED</Text>
+              <Text style={styles.meta}>Full-length open audio streaming • v1.0.3</Text>
             </View>
           </View>
         </View>
@@ -146,18 +141,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  name: { color: COLORS.text, fontSize: 20, fontWeight: '800' },
+  name: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
   meta: { color: COLORS.textMuted, fontSize: 13, marginTop: 2 },
-  badgeRow: { flexDirection: 'row', marginTop: 6 },
-  badge: {
-    backgroundColor: COLORS.primaryGlow,
-    borderColor: COLORS.borderActive,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
-  },
-  badgeText: { color: COLORS.primary, fontSize: 11, fontWeight: '800' },
   shieldHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
   cardHeading: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
   shieldItem: { color: COLORS.textMuted, fontSize: 13 },

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   FlatList,
+  Image,
   Modal,
   SafeAreaView,
   StyleSheet,
@@ -11,53 +12,47 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { playlistApi } from '../../api/playlistApi';
+import { useLibrary } from '../../context/LibraryContext';
 import { COLORS, RADII } from '../../theme/colors';
 
 export function LibraryScreen({ navigation }) {
-  const [playlists, setPlaylists] = useState([]);
+  const { playlists, favorites, refreshAll, createPlaylist } = useLibrary();
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
 
-  const loadPlaylists = useCallback(async () => {
-    try {
-      const data = await playlistApi.getMyPlaylists();
-      setPlaylists(data);
-    } catch {
-      Alert.alert('Error', 'Unable to load playlists.');
-    }
-  }, []);
-
   useEffect(() => {
-    const unsub = navigation.addListener('focus', loadPlaylists);
+    const unsub = navigation.addListener('focus', refreshAll);
     return unsub;
-  }, [navigation, loadPlaylists]);
+  }, [navigation, refreshAll]);
 
-  const handleCreate = async () => {
+  const handleCreate = useCallback(async () => {
     if (!name.trim()) return;
     try {
-      await playlistApi.createPlaylist({
+      await createPlaylist({
         name: name.trim(),
         description: description.trim() || null,
-        publicVisible: false,
       });
       setName('');
       setDescription('');
       setModalOpen(false);
-      await loadPlaylists();
     } catch (err) {
-      Alert.alert('Error', err.response?.data?.message || 'Failed to create playlist.');
+      Alert.alert('Notice', err.message || 'Unable to create playlist.');
     }
-  };
+  }, [name, description, createPlaylist]);
 
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <Text style={styles.title}>Library</Text>
+        <View>
+          <Text style={styles.title}>Playlists</Text>
+          <Text style={styles.subtitle}>
+            {playlists.length} {playlists.length === 1 ? 'collection' : 'collections'}
+          </Text>
+        </View>
         <TouchableOpacity style={styles.newBtn} onPress={() => setModalOpen(true)}>
-          <Ionicons name="add" size={20} color={COLORS.bg} />
-          <Text style={styles.newBtnText}>New</Text>
+          <Ionicons name="add" size={18} color={COLORS.bg} />
+          <Text style={styles.newBtnText}>New Playlist</Text>
         </TouchableOpacity>
       </View>
 
@@ -65,30 +60,61 @@ export function LibraryScreen({ navigation }) {
         data={playlists}
         keyExtractor={(item) => item.publicId}
         contentContainerStyle={styles.list}
-        ListEmptyComponent={
-          <Text style={styles.empty}>No playlists yet. Tap "New" to create one.</Text>
-        }
-        renderItem={({ item }) => (
+        ListHeaderComponent={
           <TouchableOpacity
-            style={styles.card}
-            onPress={() => navigation.navigate('PlaylistDetail', { publicId: item.publicId })}
+            style={styles.favoritesBanner}
+            onPress={() => navigation.navigate('Favorites')}
+            activeOpacity={0.8}
           >
-            <View style={styles.iconBox}>
-              <Ionicons name="albums" size={24} color={COLORS.primary} />
+            <View style={styles.heartBadge}>
+              <Ionicons name="heart" size={20} color={COLORS.favorite} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>{item.name}</Text>
-              <Text style={styles.cardSub}>{item.trackCount} tracks</Text>
+              <Text style={styles.cardTitle}>Favorite Songs</Text>
+              <Text style={styles.cardSub}>
+                {favorites.length} {favorites.length === 1 ? 'track' : 'tracks'}
+              </Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
+            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
           </TouchableOpacity>
-        )}
+        }
+        ListEmptyComponent={
+          <Text style={styles.empty}>No custom playlists yet. Tap "New Playlist" to create one.</Text>
+        }
+        renderItem={({ item }) => {
+          const thumb = item.coverImageUrl || item.tracks?.[0]?.track?.albumArtUrl;
+          return (
+            <TouchableOpacity
+              style={styles.card}
+              onPress={() => navigation.navigate('PlaylistDetail', { publicId: item.publicId })}
+              activeOpacity={0.78}
+            >
+              {thumb ? (
+                <Image source={{ uri: thumb }} style={styles.cover} />
+              ) : (
+                <View style={styles.iconBox}>
+                  <Ionicons name="musical-notes" size={20} color={COLORS.textMuted} />
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                <Text style={styles.cardSub} numberOfLines={1}>
+                  {item.trackCount} {item.trackCount === 1 ? 'song' : 'songs'}
+                  {item.description ? ` • ${item.description}` : ''}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+            </TouchableOpacity>
+          );
+        }}
       />
 
       <Modal visible={modalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>New Playlist</Text>
+            <Text style={styles.modalTitle}>Create Playlist</Text>
             <TextInput
               style={styles.input}
               placeholder="Playlist name"
@@ -124,63 +150,87 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 12,
   },
-  title: { color: COLORS.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.3 },
+  title: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
+  subtitle: { color: COLORS.textMuted, fontSize: 13, marginTop: 2 },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 15,
+    paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: RADII.pill,
     gap: 4,
   },
-  newBtnText: { color: COLORS.bg, fontWeight: '800', fontSize: 13 },
-  list: { paddingHorizontal: 16, gap: 10 },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 40 },
-  card: {
+  newBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 13 },
+  list: { paddingHorizontal: 16, paddingBottom: 24, gap: 6 },
+  favoritesBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    borderColor: COLORS.border,
-    borderWidth: 1,
     borderRadius: RADII.card,
-    padding: 14,
+    padding: 12,
+    marginBottom: 10,
     gap: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
   },
-  iconBox: {
+  heartBadge: {
     width: 48,
     height: 48,
     borderRadius: RADII.tile,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.favoriteMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardTitle: { color: COLORS.text, fontSize: 16, fontWeight: '700' },
-  cardSub: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
+  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 40, fontSize: 13.5 },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
+    gap: 12,
+  },
+  cover: {
+    width: 52,
+    height: 52,
+    borderRadius: RADII.tile,
+  },
+  iconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: RADII.tile,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { color: COLORS.text, fontSize: 15.5, fontWeight: '600' },
+  cardSub: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(0,0,0,0.72)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.card,
     padding: 20,
     gap: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
   input: {
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: RADII.tile,
     padding: 13,
     color: COLORS.text,
   },
@@ -196,7 +246,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.tile,
   },
-  createBtnText: { color: COLORS.bg, fontWeight: '800' },
+  createBtnText: { color: COLORS.bg, fontWeight: '700' },
 });

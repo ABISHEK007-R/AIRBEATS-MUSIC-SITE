@@ -3,7 +3,9 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './context/AuthContext';
 import { LocationProvider } from './context/LocationContext';
+import { LibraryProvider } from './context/LibraryContext';
 import { PlayerProvider } from './context/PlayerContext';
+import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { LocationPickerModal } from './components/LocationPickerModal';
 import { RootNavigator } from './navigation/RootNavigator';
 
@@ -12,11 +14,14 @@ export default function App() {
     <SafeAreaProvider>
       <AuthProvider>
         <LocationProvider>
-          <PlayerProvider>
-            <StatusBar style="light" />
-            <RootNavigator />
-            <LocationPickerModal />
-          </PlayerProvider>
+          <LibraryProvider>
+            <PlayerProvider>
+              <StatusBar style="light" />
+              <RootNavigator />
+              <LocationPickerModal />
+              <AddToPlaylistModal />
+            </PlayerProvider>
+          </LibraryProvider>
         </LocationProvider>
       </AuthProvider>
     </SafeAreaProvider>

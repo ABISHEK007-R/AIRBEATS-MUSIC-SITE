@@ -1,7 +1,18 @@
-import React from 'react';
-import { Image, Modal, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Pressable,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { usePlayer } from '../context/PlayerContext';
+import { useLibrary } from '../context/LibraryContext';
+import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
 import { formatDurationSeconds } from '../utils/formatDuration';
 
@@ -9,8 +20,6 @@ export function NowPlayingModal() {
   const {
     currentTrack,
     isPlaying,
-    positionSec,
-    durationSec,
     grantedQualityKbps,
     nowPlayingOpen,
     setNowPlayingOpen,
@@ -19,93 +28,131 @@ export function NowPlayingModal() {
     skipPrevious,
     seekTo,
   } = usePlayer();
+  const { positionSec, durationSec, isBuffering } = usePlayerProgress();
+  const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+
+  const [barWidth, setBarWidth] = useState(0);
 
   if (!currentTrack) return null;
 
-  const progressRatio = durationSec > 0 ? Math.min(1, positionSec / durationSec) : 0;
+  const progressRatio = durationSec > 0 ? Math.min(1, Math.max(0, positionSec / durationSec)) : 0;
+  const liked = isFavorite(currentTrack.id);
+
+  const handleScrub = (evt) => {
+    if (!barWidth || durationSec <= 0) return;
+    const x = evt.nativeEvent?.locationX ?? 0;
+    const ratio = Math.min(1, Math.max(0, x / barWidth));
+    seekTo(ratio * durationSec);
+  };
 
   return (
     <Modal visible={nowPlayingOpen} animationType="slide" presentationStyle="fullScreen">
       <SafeAreaView style={styles.root}>
-        <View style={styles.glowBg} />
-
         <View style={styles.header}>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => setNowPlayingOpen(false)}>
+          <TouchableOpacity style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
             <Ionicons name="chevron-down" size={24} color={COLORS.text} />
           </TouchableOpacity>
-          <View style={styles.qualityPill}>
-            <Text style={styles.qualityText}>
-              FULL TRACK • {grantedQualityKbps} KBPS
-            </Text>
-          </View>
-          <View style={{ width: 40 }} />
+          <Text style={styles.headerLabel}>
+            NOW PLAYING • {grantedQualityKbps || 320} KBPS
+          </Text>
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={() => {
+              setNowPlayingOpen(false);
+              openAddToPlaylist(currentTrack);
+            }}
+          >
+            <Ionicons name="add-circle-outline" size={22} color={COLORS.text} />
+          </TouchableOpacity>
         </View>
 
         <View style={styles.artworkBox}>
-          <View style={styles.artworkFrame}>
-            {currentTrack.albumArtUrl ? (
-              <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
-            ) : (
-              <View style={styles.artworkFallback}>
-                <Ionicons name="disc" size={104} color={COLORS.primary} />
-              </View>
-            )}
-          </View>
+          {currentTrack.albumArtUrl ? (
+            <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
+          ) : (
+            <View style={styles.artworkFallback}>
+              <Ionicons name="musical-notes" size={76} color={COLORS.textSubtle} />
+            </View>
+          )}
         </View>
 
-        <View style={styles.metaBox}>
-          <Text style={styles.title} numberOfLines={2}>
-            {currentTrack.title}
-          </Text>
-          <Text style={styles.artist} numberOfLines={1}>
-            {currentTrack.artistName}
-          </Text>
-          {currentTrack.albumName ? (
-            <Text style={styles.album} numberOfLines={1}>
-              {currentTrack.albumName}
+        <View style={styles.metaRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title} numberOfLines={2}>
+              {currentTrack.title}
             </Text>
-          ) : null}
+            <Text style={styles.artist} numberOfLines={1}>
+              {currentTrack.artistName}
+            </Text>
+            {currentTrack.albumName ? (
+              <Text style={styles.album} numberOfLines={1}>
+                {currentTrack.albumName}
+              </Text>
+            ) : null}
+          </View>
+          <TouchableOpacity
+            style={styles.heartBtn}
+            onPress={() => toggleFavorite(currentTrack)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons
+              name={liked ? 'heart' : 'heart-outline'}
+              size={26}
+              color={liked ? COLORS.favorite : COLORS.textMuted}
+            />
+          </TouchableOpacity>
         </View>
 
-        <View style={styles.progressCard}>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${progressRatio * 100}%` }]} />
-          </View>
+        <View style={styles.progressSection}>
+          <Pressable
+            onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
+            onPress={handleScrub}
+            style={styles.scrubberHitArea}
+          >
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${progressRatio * 100}%` }]} />
+            </View>
+          </Pressable>
+
           <View style={styles.timeRow}>
             <Text style={styles.timeText}>{formatDurationSeconds(positionSec)}</Text>
             <Text style={styles.timeText}>{formatDurationSeconds(durationSec)}</Text>
           </View>
-          <View style={styles.seekButtons}>
-            <TouchableOpacity
-              style={styles.seekPill}
-              onPress={() => seekTo(Math.max(0, positionSec - 15))}
-            >
-              <Text style={styles.seekLabel}>-15s</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.seekPill}
-              onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}
-            >
-              <Text style={styles.seekLabel}>+15s</Text>
-            </TouchableOpacity>
-          </View>
         </View>
 
         <View style={styles.controls}>
+          <TouchableOpacity
+            style={styles.seekBtn}
+            onPress={() => seekTo(Math.max(0, positionSec - 15))}
+          >
+            <Ionicons name="play-back-outline" size={20} color={COLORS.textMuted} />
+            <Text style={styles.seekLabel}>15s</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.skipBtn} onPress={skipPrevious}>
             <Ionicons name="play-skip-back" size={28} color={COLORS.text} />
           </TouchableOpacity>
+
           <TouchableOpacity style={styles.playBtn} onPress={togglePlayPause}>
-            <Ionicons name={isPlaying ? 'pause' : 'play'} size={34} color={COLORS.bg} />
+            {isBuffering && !isPlaying ? (
+              <ActivityIndicator size="large" color={COLORS.bg} />
+            ) : (
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={32} color={COLORS.bg} />
+            )}
           </TouchableOpacity>
+
           <TouchableOpacity style={styles.skipBtn} onPress={skipNext}>
             <Ionicons name="play-skip-forward" size={28} color={COLORS.text} />
           </TouchableOpacity>
-        </View>
 
-        <Text style={styles.backgroundHint}>
-          ColorOS Aquamorphic Player • Background playback active
-        </Text>
+          <TouchableOpacity
+            style={styles.seekBtn}
+            onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}
+          >
+            <Text style={styles.seekLabel}>15s</Text>
+            <Ionicons name="play-forward-outline" size={20} color={COLORS.textMuted} />
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     </Modal>
   );
@@ -117,175 +164,131 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
     paddingHorizontal: 24,
     justifyContent: 'space-between',
-    paddingBottom: 28,
-  },
-  glowBg: {
-    position: 'absolute',
-    top: 80,
-    alignSelf: 'center',
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-    backgroundColor: 'rgba(16, 217, 138, 0.10)',
+    paddingBottom: 30,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 12,
+    paddingTop: 10,
   },
-  iconBtn: {
+  headerBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qualityPill: {
-    backgroundColor: COLORS.primaryGlow,
-    borderColor: COLORS.borderActive,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: RADII.pill,
-  },
-  qualityText: {
-    color: COLORS.primary,
+  headerLabel: {
+    color: COLORS.textMuted,
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.9,
+    fontWeight: '700',
+    letterSpacing: 1.2,
   },
   artworkBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 12,
-  },
-  artworkFrame: {
-    padding: 8,
-    borderRadius: 34,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
-    elevation: 10,
+    marginVertical: 10,
   },
   artwork: {
-    width: 268,
-    height: 268,
-    borderRadius: 28,
+    width: 286,
+    height: 286,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surface,
   },
   artworkFallback: {
-    width: 268,
-    height: 268,
-    borderRadius: 28,
+    width: 286,
+    height: 286,
+    borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  metaBox: {
-    gap: 4,
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
   title: {
     color: COLORS.text,
-    fontSize: 23,
-    fontWeight: '900',
+    fontSize: 22,
+    fontWeight: '800',
     letterSpacing: -0.3,
   },
   artist: {
     color: COLORS.textMuted,
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15.5,
+    fontWeight: '500',
+    marginTop: 4,
   },
   album: {
     color: COLORS.textSubtle,
-    fontSize: 13,
+    fontSize: 12.5,
+    marginTop: 2,
   },
-  progressCard: {
+  heartBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.surface,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: RADII.card,
-    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  progressSection: {
+    gap: 4,
+  },
+  scrubberHitArea: {
+    paddingVertical: 10,
   },
   progressTrack: {
-    height: 6,
+    height: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.text,
     borderRadius: 999,
   },
   timeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 8,
   },
   timeText: {
-    color: COLORS.textMuted,
+    color: COLORS.textSubtle,
     fontSize: 12,
     fontWeight: '600',
-  },
-  seekButtons: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
-    marginTop: 10,
-  },
-  seekPill: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: RADII.pill,
-  },
-  seekLabel: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 28,
+    justifyContent: 'space-between',
+    paddingVertical: 6,
   },
-  skipBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  seekBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
   },
-  playBtn: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 18,
-    elevation: 10,
-  },
-  backgroundHint: {
-    textAlign: 'center',
-    color: COLORS.textSubtle,
+  seekLabel: {
+    color: COLORS.textMuted,
     fontSize: 12,
     fontWeight: '600',
+  },
+  skipBtn: {
+    padding: 10,
+  },
+  playBtn: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: COLORS.text,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

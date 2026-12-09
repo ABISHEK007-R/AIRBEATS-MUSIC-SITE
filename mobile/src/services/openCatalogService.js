@@ -2,6 +2,10 @@ import axios from 'axios';
 import { mediaSafety } from '../utils/mediaSafety';
 import { decryptSaavnMediaUrl } from '../utils/saavnCrypto';
 import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
+import { playlistStore } from './playlistStore';
+
+const locationTop10Cache = new Map();
+const LOCATION_CACHE_TTL_MS = 180000;
 
 const STARTER_TRACKS = [
   {
@@ -93,21 +97,6 @@ const STARTER_TRACKS = [
     audioQualityKbps: 320,
     adFree: true,
     popularityScore: 95,
-  },
-];
-
-let localPlaylists = [
-  {
-    publicId: 'local-pl-1',
-    name: 'Open Favorites',
-    description: 'Full-length AirBeats tracks',
-    coverImageUrl: null,
-    publicVisible: false,
-    trackCount: 2,
-    tracks: [
-      { position: 0, addedAt: new Date().toISOString(), track: STARTER_TRACKS[0] },
-      { position: 1, addedAt: new Date().toISOString(), track: STARTER_TRACKS[2] },
-    ],
   },
 ];
 
@@ -493,10 +482,18 @@ export const openCatalogService = {
     return STARTER_TRACKS.slice(0, limit);
   },
 
-  async getLocationTop10(location = DEFAULT_LOCATION) {
+  async getLocationTop10(location = DEFAULT_LOCATION, { forceRefresh = false } = {}) {
     const cc = (location?.countryCode || 'IN').toUpperCase();
     const countryName = getCountryDisplayName(location?.countryName || cc);
     const stateTag = location?.musicTag || `${location?.state || ''} hits`;
+    const cacheKey = `${cc}|${location?.state || ''}`;
+
+    if (!forceRefresh) {
+      const hit = locationTop10Cache.get(cacheKey);
+      if (hit && Date.now() - hit.ts < LOCATION_CACHE_TTL_MS) {
+        return hit.tracks;
+      }
+    }
 
     // Discover official Country chart titles + regional YouTube verified hits in parallel
     const [chartEntries, ytRegional, saavnStateHits, audiusPool] = await Promise.all([
@@ -506,7 +503,6 @@ export const openCatalogService = {
       fetchAudiusTracks(`${stateTag} ${countryName}`, 10),
     ]);
 
-    // Merge target chart titles (regional YouTube verified + official country chart) to resolve as full songs
     const chartQueries = [];
     for (let i = 0; i < Math.max(chartEntries.length, ytRegional.length); i += 1) {
       if (ytRegional[i]) {
@@ -534,20 +530,20 @@ export const openCatalogService = {
       picked.push(track);
     };
 
-    // Interleave regional state full hits and resolved country Top 10 hits
     const maxLen = Math.max(saavnStateHits.length, resolvedFromCharts.length);
     for (let i = 0; i < maxLen && picked.length < 10; i += 1) {
       addUnique(saavnStateHits[i]);
       addUnique(resolvedFromCharts[i]?.[0]);
     }
 
-    // Backfill remaining slots up to 10 from full-length Audius or Country hits
     for (const candidate of [...saavnStateHits, ...audiusPool]) {
       if (picked.length >= 10) break;
       addUnique(candidate);
     }
 
-    return picked.length > 0 ? picked.slice(0, 10) : STARTER_TRACKS.slice(0, 10);
+    const finalList = picked.length > 0 ? picked.slice(0, 10) : STARTER_TRACKS.slice(0, 10);
+    locationTop10Cache.set(cacheKey, { ts: Date.now(), tracks: finalList });
+    return finalList;
   },
 
   async searchOpenProviders(query, limit = 20, location = DEFAULT_LOCATION) {
@@ -589,7 +585,6 @@ export const openCatalogService = {
       if (seen.has(key)) continue;
       seen.add(key);
 
-      // Attach verified YouTube metadata signals if matched with primary YouTube original
       let enriched = track;
       if (primaryYt) {
         const ytTitleWords = normalizeWords(primaryYt.canonicalTitle);
@@ -636,25 +631,24 @@ export const openCatalogService = {
       return safeInitial;
     }
 
+    // Resolve single-hop redirect safely when HEAD succeeds, but never break valid Audius streams if Cloudflare rejects HEAD.
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
+    const timer = setTimeout(() => controller.abort(), 4500);
     try {
       const res = await fetch(safeInitial, {
         method: 'HEAD',
         signal: controller.signal,
       });
-      if (!res.ok) return null;
-
-      const resolvedUrl = mediaSafety.validateTrustedAudioUrl(res.url || safeInitial);
-      if (!resolvedUrl) return null;
-
-      const contentType = res.headers?.get('content-type');
-      if (contentType && !mediaSafety.isValidAudioContentType(contentType)) {
-        return null;
+      if (res.ok) {
+        const resolvedUrl = mediaSafety.validateTrustedAudioUrl(res.url || safeInitial);
+        const contentType = res.headers?.get('content-type');
+        if (resolvedUrl && (!contentType || mediaSafety.isValidAudioContentType(contentType))) {
+          return resolvedUrl;
+        }
       }
-      return resolvedUrl;
+      return safeInitial;
     } catch {
-      return null;
+      return safeInitial;
     } finally {
       clearTimeout(timer);
     }
@@ -670,57 +664,33 @@ export const openCatalogService = {
     }
   },
 
-  getPlaylists() {
-    return localPlaylists.map((pl) => ({ ...pl, trackCount: pl.tracks.length }));
+  async getPlaylists() {
+    await playlistStore.load();
+    return playlistStore.getAll();
   },
 
-  getPlaylist(publicId) {
-    const pl = localPlaylists.find((p) => p.publicId === publicId);
-    if (!pl) throw new Error('Playlist not found.');
-    return { ...pl, trackCount: pl.tracks.length };
+  async getPlaylist(publicId) {
+    await playlistStore.load();
+    return playlistStore.getOne(publicId);
   },
 
   createPlaylist({ name, description }) {
-    const created = {
-      publicId: `local-pl-${Date.now()}`,
-      name: mediaSafety.sanitizeText(name, 120, 'My Playlist'),
-      description: mediaSafety.sanitizeText(description, 500, null),
-      coverImageUrl: null,
-      publicVisible: false,
-      trackCount: 0,
-      tracks: [],
-    };
-    localPlaylists = [created, ...localPlaylists];
-    return created;
+    return playlistStore.create({ name, description });
+  },
+
+  renamePlaylist(publicId, { name, description }) {
+    return playlistStore.rename(publicId, { name, description });
   },
 
   deletePlaylist(publicId) {
-    localPlaylists = localPlaylists.filter((p) => p.publicId !== publicId);
+    return playlistStore.remove(publicId);
   },
 
   addTrack(publicId, track) {
-    const pl = localPlaylists.find((p) => p.publicId === publicId);
-    const resolved = typeof track === 'object' ? mediaSafety.sanitizeTrack(track) : trackCache.get(track);
-    if (!pl || !resolved) throw new Error('Playlist or track not found.');
-    if (pl.tracks.some((item) => item.track.id === resolved.id)) {
-      throw new Error('Track is already in this playlist.');
-    }
-    pl.tracks.push({
-      position: pl.tracks.length,
-      addedAt: new Date().toISOString(),
-      track: resolved,
-    });
-    pl.trackCount = pl.tracks.length;
-    return { ...pl };
+    return playlistStore.addTrack(publicId, track);
   },
 
   removeTrack(publicId, trackId) {
-    const pl = localPlaylists.find((p) => p.publicId === publicId);
-    if (!pl) throw new Error('Playlist not found.');
-    pl.tracks = pl.tracks
-      .filter((item) => item.track.id !== trackId)
-      .map((item, idx) => ({ ...item, position: idx }));
-    pl.trackCount = pl.tracks.length;
-    return { ...pl };
+    return playlistStore.removeTrack(publicId, trackId);
   },
 };

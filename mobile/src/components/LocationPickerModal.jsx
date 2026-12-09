@@ -185,10 +185,10 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   chipActive: {
-    backgroundColor: COLORS.primaryGlow,
+    backgroundColor: COLORS.primaryMuted,
     borderColor: COLORS.borderActive,
   },
-  chipText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '700' },
+  chipText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
   chipTextActive: { color: COLORS.primary },
   statesGrid: {
     gap: 8,
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderSubtle,
     borderWidth: 1,
     borderRadius: RADII.tile,
     paddingHorizontal: 14,
@@ -206,8 +206,8 @@ const styles = StyleSheet.create({
   },
   stateCardActive: {
     borderColor: COLORS.borderActive,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.primaryMuted,
   },
-  stateName: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
+  stateName: { color: COLORS.text, fontSize: 15, fontWeight: '600' },
   stateFlavor: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
 });

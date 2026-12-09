@@ -1,4 +1,5 @@
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from 'expo-av';
+import { setRemoteQueueCallbacks } from './playbackService';
 
 let rntp = null;
 let rntpModule = null;
@@ -9,50 +10,144 @@ try {
   rntp = null;
 }
 
+const STREAM_HEADERS = {
+  'User-Agent': 'AirBeats/1.0.3 (Android)',
+};
+
 class BackgroundAudioManager {
   constructor() {
-    this.initialized = false;
+    this.rntpReady = false;
+    this.expoAudioReady = false;
     this.usingRntp = false;
+    this.rntpListenersBound = false;
     this.expoSound = null;
+    this.intendedPlaying = false;
+    this.currentDurationSec = 0;
+    this.currentTrackMeta = null;
+    this.finishNotifiedForToken = 0;
+    this.playToken = 0;
     this.onStatusChange = null;
+    this.onRemoteNext = null;
+    this.onRemotePrevious = null;
   }
 
-  async init(onStatusChange) {
-    this.onStatusChange = onStatusChange;
-    if (this.initialized) return;
+  setCallbacks({ onStatusChange, onRemoteNext, onRemotePrevious }) {
+    if (onStatusChange) this.onStatusChange = onStatusChange;
+    if (onRemoteNext) this.onRemoteNext = onRemoteNext;
+    if (onRemotePrevious) this.onRemotePrevious = onRemotePrevious;
+    setRemoteQueueCallbacks({
+      onNext: this.onRemoteNext,
+      onPrevious: this.onRemotePrevious,
+    });
+  }
 
-    if (rntp && rntpModule) {
+  async ensureRntpReady() {
+    if (!rntp || !rntpModule) return false;
+    if (this.rntpReady) return true;
+
+    const { Capability, AppKilledPlaybackBehavior, Event, State } = rntpModule;
+    try {
       try {
-        const { Capability, AppKilledPlaybackBehavior } = rntpModule;
-        await rntp.setupPlayer({ autoHandleInterruptions: true });
-        await rntp.updateOptions({
-          android: {
-            appKilledPlaybackBehavior:
-              AppKilledPlaybackBehavior.ContinuePlayback,
-          },
-          capabilities: [
-            Capability.Play,
-            Capability.Pause,
-            Capability.SkipToNext,
-            Capability.SkipToPrevious,
-            Capability.SeekTo,
-            Capability.Stop,
-          ],
-          compactCapabilities: [
-            Capability.Play,
-            Capability.Pause,
-            Capability.SkipToNext,
-          ],
-          progressUpdateEventInterval: 1,
+        await rntp.setupPlayer({
+          autoHandleInterruptions: true,
+          minBuffer: 15,
+          maxBuffer: 50,
+          playBuffer: 2.5,
+          backBuffer: 10,
         });
-        this.usingRntp = true;
-        this.initialized = true;
-        return;
-      } catch (err) {
-        console.warn('RNTP setup unavailable, falling back to Expo Audio:', err?.message);
+      } catch (setupErr) {
+        // Ignore harmless "already initialized" across reloads
+        const msg = String(setupErr?.message || '');
+        if (!msg.toLowerCase().includes('already')) {
+          throw setupErr;
+        }
       }
-    }
 
+      await rntp.updateOptions({
+        android: {
+          appKilledPlaybackBehavior: AppKilledPlaybackBehavior.ContinuePlayback,
+        },
+        capabilities: [
+          Capability.Play,
+          Capability.Pause,
+          Capability.SkipToNext,
+          Capability.SkipToPrevious,
+          Capability.SeekTo,
+          Capability.Stop,
+        ],
+        compactCapabilities: [
+          Capability.Play,
+          Capability.Pause,
+          Capability.SkipToNext,
+        ],
+        progressUpdateEventInterval: 1,
+      });
+
+      if (!this.rntpListenersBound) {
+        this.rntpListenersBound = true;
+
+        rntp.addEventListener(Event.PlaybackState, async (event) => {
+          if (!this.usingRntp) return;
+          const st = event?.state;
+
+          if (st === State.Playing) {
+            this.intendedPlaying = true;
+            const prog = await this.getProgress().catch(() => null);
+            this.onStatusChange?.({
+              isPlaying: true,
+              isBuffering: false,
+              positionSec: prog?.positionSec || 0,
+              durationSec: Math.max(prog?.durationSec || 0, this.currentDurationSec),
+              didJustFinish: false,
+            });
+          } else if (st === State.Buffering || st === State.Loading) {
+            this.onStatusChange?.({
+              isPlaying: this.intendedPlaying,
+              isBuffering: true,
+              positionSec: null,
+              durationSec: this.currentDurationSec,
+              didJustFinish: false,
+            });
+          } else if (st === State.Paused || st === State.Stopped) {
+            this.intendedPlaying = false;
+            this.onStatusChange?.({
+              isPlaying: false,
+              isBuffering: false,
+              positionSec: null,
+              durationSec: this.currentDurationSec,
+              didJustFinish: false,
+            });
+          } else if (st === State.Ended) {
+            this.notifyFinishedOnce();
+          } else if (st === State.Error) {
+            await this.fallbackCurrentTrackToExpo();
+          }
+        });
+
+        rntp.addEventListener(Event.PlaybackQueueEnded, (event) => {
+          if (!this.usingRntp) return;
+          if ((event?.position || 0) > 1) {
+            this.notifyFinishedOnce();
+          }
+        });
+
+        rntp.addEventListener(Event.PlaybackError, async () => {
+          if (!this.usingRntp) return;
+          await this.fallbackCurrentTrackToExpo();
+        });
+      }
+
+      this.rntpReady = true;
+      return true;
+    } catch (err) {
+      console.warn('RNTP setup unavailable, using Expo AV:', err?.message);
+      this.rntpReady = false;
+      return false;
+    }
+  }
+
+  async ensureExpoAudioMode() {
+    if (this.expoAudioReady) return;
     await Audio.setAudioModeAsync({
       allowsRecordingIOS: false,
       staysActiveInBackground: true,
@@ -62,109 +157,238 @@ class BackgroundAudioManager {
       shouldDuckAndroid: true,
       playThroughEarpieceAndroid: false,
     });
-    this.usingRntp = false;
-    this.initialized = true;
+    this.expoAudioReady = true;
   }
 
-  async playTrack({ id, title, artist, album, artwork, url, durationMs }) {
-    await this.init(this.onStatusChange);
+  notifyFinishedOnce() {
+    if (this.finishNotifiedForToken === this.playToken) return;
+    this.finishNotifiedForToken = this.playToken;
+    this.intendedPlaying = false;
+    this.onStatusChange?.({
+      isPlaying: false,
+      isBuffering: false,
+      positionSec: this.currentDurationSec,
+      durationSec: this.currentDurationSec,
+      didJustFinish: true,
+    });
+  }
 
-    if (this.usingRntp) {
-      await rntp.reset();
-      await rntp.add({
-        id: String(id),
-        url,
-        title,
-        artist,
-        album: album || 'AirBeats',
-        artwork: artwork || undefined,
-        duration: durationMs ? Math.round(durationMs / 1000) : undefined,
-      });
-      await rntp.play();
-      return;
-    }
-
+  async unloadExpoSound() {
     if (this.expoSound) {
-      await this.expoSound.unloadAsync();
+      const oldSound = this.expoSound;
       this.expoSound = null;
+      try {
+        oldSound.setOnPlaybackStatusUpdate(null);
+        await oldSound.unloadAsync();
+      } catch {
+        // Safe cleanup
+      }
     }
+  }
+
+  async fallbackCurrentTrackToExpo() {
+    const trackMeta = this.currentTrackMeta;
+    const token = this.playToken;
+    if (!trackMeta?.url) return;
+    try {
+      this.usingRntp = false;
+      try {
+        await rntp?.stop();
+      } catch {
+        // Ignore RNTP cleanup errors during fallback
+      }
+      await this.playWithExpoAv(trackMeta, token);
+    } catch (err) {
+      this.intendedPlaying = false;
+      this.onStatusChange?.({
+        isPlaying: false,
+        isBuffering: false,
+        positionSec: 0,
+        durationSec: this.currentDurationSec,
+        didJustFinish: false,
+        error: err?.message || 'Unable to stream track.',
+      });
+    }
+  }
+
+  async playWithExpoAv(trackMeta, token) {
+    await this.ensureExpoAudioMode();
+    await this.unloadExpoSound();
+    if (token !== this.playToken) return;
+
+    this.usingRntp = false;
+    const { url, durationMs } = trackMeta;
+
     const { sound } = await Audio.Sound.createAsync(
-      { uri: url },
+      { uri: url, headers: STREAM_HEADERS },
       { shouldPlay: true, progressUpdateIntervalMillis: 500 },
       (status) => {
-        if (this.onStatusChange && status.isLoaded) {
-          this.onStatusChange({
-            isPlaying: status.isPlaying,
-            positionSec: (status.positionMillis || 0) / 1000,
-            durationSec: (status.durationMillis || durationMs || 0) / 1000,
-            didJustFinish: Boolean(status.didJustFinish),
-          });
+        if (token !== this.playToken || !status.isLoaded) return;
+        const reportedDurSec = (status.durationMillis || durationMs || 0) / 1000;
+        if (reportedDurSec > 0) this.currentDurationSec = reportedDurSec;
+
+        const isPlayingOrPending = Boolean(status.isPlaying || (status.isBuffering && status.shouldPlay));
+        this.intendedPlaying = isPlayingOrPending;
+
+        this.onStatusChange?.({
+          isPlaying: isPlayingOrPending,
+          isBuffering: Boolean(status.isBuffering && !status.isPlaying),
+          positionSec: (status.positionMillis || 0) / 1000,
+          durationSec: this.currentDurationSec,
+          didJustFinish: false,
+        });
+
+        if (status.didJustFinish) {
+          this.notifyFinishedOnce();
         }
       }
     );
+
+    if (token !== this.playToken) {
+      await sound.unloadAsync().catch(() => {});
+      return;
+    }
+
     this.expoSound = sound;
+    this.intendedPlaying = true;
+    await sound.playAsync().catch(() => {});
+  }
+
+  async playTrack(trackMeta) {
+    this.playToken += 1;
+    const token = this.playToken;
+    this.finishNotifiedForToken = 0;
+    this.currentTrackMeta = trackMeta;
+    this.currentDurationSec = trackMeta.durationMs ? trackMeta.durationMs / 1000 : 0;
+    this.intendedPlaying = true;
+
+    const { id, title, artist, album, artwork, url, durationMs } = trackMeta;
+    const rntpAvailable = await this.ensureRntpReady();
+
+    if (token !== this.playToken) return;
+
+    if (rntpAvailable) {
+      await this.unloadExpoSound();
+      try {
+        this.usingRntp = true;
+        await rntp.setQueue([
+          {
+            id: String(id),
+            url,
+            title,
+            artist,
+            album: album || 'AirBeats',
+            artwork: artwork || undefined,
+            duration: durationMs ? Math.round(durationMs / 1000) : undefined,
+            headers: STREAM_HEADERS,
+          },
+        ]);
+        if (token !== this.playToken) return;
+        await rntp.play();
+        return;
+      } catch (err) {
+        console.warn('RNTP play failed, falling back cleanly to Expo AV:', err?.message);
+      }
+    }
+
+    if (token !== this.playToken) return;
+    await this.playWithExpoAv(trackMeta, token);
   }
 
   async togglePlayPause(currentlyPlaying) {
-    if (this.usingRntp) {
-      if (currentlyPlaying) {
-        await rntp.pause();
-      } else {
+    const nextPlay = !currentlyPlaying;
+    this.intendedPlaying = nextPlay;
+
+    if (this.usingRntp && rntp) {
+      if (nextPlay) {
         await rntp.play();
+      } else {
+        await rntp.pause();
       }
-      return !currentlyPlaying;
+      return nextPlay;
     }
+
     if (!this.expoSound) return false;
-    if (currentlyPlaying) {
+    if (nextPlay) {
+      await this.expoSound.playAsync();
+    } else {
       await this.expoSound.pauseAsync();
-      return false;
     }
-    await this.expoSound.playAsync();
-    return true;
+    return nextPlay;
   }
 
   async seekToSeconds(seconds) {
-    if (this.usingRntp) {
-      await rntp.seekTo(seconds);
+    const clamped = Math.max(0, Number(seconds) || 0);
+    if (this.usingRntp && rntp) {
+      await rntp.seekTo(clamped);
       return;
     }
     if (this.expoSound) {
-      await this.expoSound.setPositionAsync(Math.max(0, Math.round(seconds * 1000)));
+      await this.expoSound.setPositionAsync(Math.round(clamped * 1000));
     }
   }
 
   async getProgress() {
-    if (this.usingRntp) {
-      const progress = await rntp.getProgress();
-      const state = await rntp.getPlaybackState();
-      const { State } = rntpModule;
-      return {
-        isPlaying: state.state === State.Playing,
-        positionSec: progress.position || 0,
-        durationSec: progress.duration || 0,
-      };
-    }
-    if (this.expoSound) {
-      const status = await this.expoSound.getStatusAsync();
-      if (status.isLoaded) {
+    if (this.usingRntp && rntp && rntpModule) {
+      try {
+        const [progress, playbackState] = await Promise.all([
+          rntp.getProgress(),
+          rntp.getPlaybackState(),
+        ]);
+        const { State } = rntpModule;
+        const st = playbackState?.state;
+        const isBuffering = st === State.Buffering || st === State.Loading;
+        const isPlaying = st === State.Playing || (isBuffering && this.intendedPlaying);
+        const dur = Math.max(progress?.duration || 0, this.currentDurationSec || 0);
+        if (dur > 0) this.currentDurationSec = dur;
         return {
-          isPlaying: status.isPlaying,
-          positionSec: (status.positionMillis || 0) / 1000,
-          durationSec: (status.durationMillis || 0) / 1000,
+          isPlaying,
+          isBuffering,
+          positionSec: progress?.position || 0,
+          durationSec: dur,
+        };
+      } catch {
+        return {
+          isPlaying: this.intendedPlaying,
+          isBuffering: false,
+          positionSec: 0,
+          durationSec: this.currentDurationSec,
         };
       }
     }
-    return { isPlaying: false, positionSec: 0, durationSec: 0 };
+
+    if (this.expoSound) {
+      try {
+        const status = await this.expoSound.getStatusAsync();
+        if (status.isLoaded) {
+          const dur = (status.durationMillis || 0) / 1000 || this.currentDurationSec;
+          return {
+            isPlaying: Boolean(status.isPlaying || (status.isBuffering && this.intendedPlaying)),
+            isBuffering: Boolean(status.isBuffering && !status.isPlaying),
+            positionSec: (status.positionMillis || 0) / 1000,
+            durationSec: dur,
+          };
+        }
+      } catch {
+        // Ignore unloaded sound poll
+      }
+    }
+
+    return {
+      isPlaying: false,
+      isBuffering: false,
+      positionSec: 0,
+      durationSec: this.currentDurationSec,
+    };
   }
 
   async stop() {
-    if (this.usingRntp) {
-      await rntp.reset();
+    this.playToken += 1;
+    this.intendedPlaying = false;
+    if (this.usingRntp && rntp) {
+      await rntp.reset().catch(() => {});
     }
-    if (this.expoSound) {
-      await this.expoSound.unloadAsync();
-      this.expoSound = null;
-    }
+    await this.unloadExpoSound();
   }
 }
 

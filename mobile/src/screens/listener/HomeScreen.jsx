@@ -4,7 +4,6 @@ import {
   Alert,
   FlatList,
   Image,
-  Modal,
   RefreshControl,
   SafeAreaView,
   ScrollView,
@@ -15,37 +14,33 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
-import { playlistApi } from '../../api/playlistApi';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import { TrackRow } from '../../components/TrackRow';
 import { useAuth } from '../../context/AuthContext';
+import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
-import { COLORS, RADII } from '../../theme/colors';
 import { getCountryDisplayName } from '../../services/locationStore';
+import { COLORS, RADII } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
 
-export function HomeScreen() {
+export function HomeScreen({ navigation }) {
   const { isAdmin, setAdminPreviewListenerMode } = useAuth();
   const { location, setPickerVisible } = useLocation();
+  const { favorites, playlists, isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { currentTrack, recentTracks, playTrack } = usePlayer();
   const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
+
   const [topTracks, setTopTracks] = useState([]);
-  const [playlists, setPlaylists] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedTrackForPlaylist, setSelectedTrackForPlaylist] = useState(null);
 
   const loadData = useCallback(async () => {
     try {
-      const [locationTop10, myPlaylists] = await Promise.all([
-        musicApi.getFeatured(10, location),
-        playlistApi.getMyPlaylists(),
-      ]);
+      const locationTop10 = await musicApi.getFeatured(10, location);
       setTopTracks(locationTop10);
-      setPlaylists(myPlaylists);
     } catch {
-      Alert.alert('Load Error', 'Unable to load tracks right now.');
+      Alert.alert('Notice', 'Unable to load tracks right now.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -57,32 +52,53 @@ export function HomeScreen() {
     loadData();
   }, [loadData]);
 
-  const handleAddToPlaylist = async (playlistPublicId) => {
-    if (!selectedTrackForPlaylist) return;
-    try {
-      await playlistApi.addTrack(playlistPublicId, selectedTrackForPlaylist);
-      Alert.alert('Added', `"${selectedTrackForPlaylist.title}" added to playlist.`);
-      setSelectedTrackForPlaylist(null);
-      await loadData();
-    } catch (err) {
-      Alert.alert('Notice', err.response?.data?.message || err.message || 'Could not add track.');
-    }
-  };
-
   const renderHomeHeader = () => (
     <View style={styles.sectionsWrap}>
-      <View style={styles.glassCard}>
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleRow}>
-            <Ionicons name="time" size={18} color={COLORS.cyanAccent} />
-            <Text style={styles.sectionTitle}>Latest 10 Listened</Text>
+      <View style={styles.shortcutsRow}>
+        <TouchableOpacity
+          style={styles.shortcutTile}
+          onPress={() => navigation.navigate('Favorites')}
+          activeOpacity={0.78}
+        >
+          <View style={[styles.shortcutIcon, { backgroundColor: COLORS.favoriteMuted }]}>
+            <Ionicons name="heart" size={18} color={COLORS.favorite} />
           </View>
-          <Text style={styles.countBadge}>{recentTracks.length}/10</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.shortcutTitle}>Favorite Songs</Text>
+            <Text style={styles.shortcutSub}>
+              {favorites.length} {favorites.length === 1 ? 'track' : 'tracks'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.shortcutTile}
+          onPress={() => navigation.navigate('Playlists')}
+          activeOpacity={0.78}
+        >
+          <View style={[styles.shortcutIcon, { backgroundColor: COLORS.primaryMuted }]}>
+            <Ionicons name="albums" size={18} color={COLORS.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.shortcutTitle}>Playlists</Text>
+            <Text style={styles.shortcutSub}>
+              {playlists.length} {playlists.length === 1 ? 'list' : 'lists'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.sectionBlock}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Recently Played</Text>
+          {recentTracks.length > 0 && (
+            <Text style={styles.sectionMeta}>{recentTracks.length}/10</Text>
+          )}
         </View>
 
         {recentTracks.length === 0 ? (
           <Text style={styles.recentEmpty}>
-            Tap any song below or search — your latest 10 played tracks flow here automatically.
+            Songs you play will appear here for quick replay.
           </Text>
         ) : (
           <ScrollView
@@ -95,23 +111,21 @@ export function HomeScreen() {
               return (
                 <TouchableOpacity
                   key={`${item.id}-${idx}`}
-                  style={[styles.recentTile, active && styles.recentTileActive]}
+                  style={styles.recentTile}
                   onPress={() => playTrack(item, recentTracks)}
-                  activeOpacity={0.82}
+                  activeOpacity={0.8}
                 >
-                  <View style={styles.recentTileArtWrap}>
-                    {item.albumArtUrl ? (
-                      <Image source={{ uri: item.albumArtUrl }} style={styles.recentTileArt} />
-                    ) : (
-                      <View style={styles.recentTileArtFallback}>
-                        <Ionicons name="musical-notes" size={22} color={COLORS.primary} />
-                      </View>
-                    )}
-                    <View style={styles.recentIndexPill}>
-                      <Text style={styles.recentIndexText}>#{idx + 1}</Text>
+                  {item.albumArtUrl ? (
+                    <Image source={{ uri: item.albumArtUrl }} style={styles.recentTileArt} />
+                  ) : (
+                    <View style={styles.recentTileArtFallback}>
+                      <Ionicons name="musical-notes" size={24} color={COLORS.textMuted} />
                     </View>
-                  </View>
-                  <Text style={styles.recentTileTitle} numberOfLines={1}>
+                  )}
+                  <Text
+                    style={[styles.recentTileTitle, active && { color: COLORS.primary }]}
+                    numberOfLines={1}
+                  >
                     {item.title}
                   </Text>
                   <Text style={styles.recentTileSub} numberOfLines={1}>
@@ -126,35 +140,30 @@ export function HomeScreen() {
 
       <View style={styles.featuredHeader}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.sectionTitle}>
-            Top 10 in {location.state}
-          </Text>
+          <Text style={styles.sectionTitle}>Top 10 in {location.state}</Text>
           <Text style={styles.locationSub}>
-            {countryDisplay} • Full-length popular hits
+            {countryDisplay} • Full-length songs
           </Text>
         </View>
-        <TouchableOpacity
-          style={styles.refreshMiniBtn}
-          onPress={() => setPickerVisible(true)}
-        >
-          <Text style={styles.refreshMiniText}>Change</Text>
-        </TouchableOpacity>
+        {topTracks.length > 0 && (
+          <TouchableOpacity
+            style={styles.playTopBtn}
+            onPress={() => playTrack(topTracks[0], topTracks)}
+          >
+            <Ionicons name="play" size={14} color={COLORS.bg} />
+            <Text style={styles.playTopText}>Play All</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.auroraTop} />
-      <View style={styles.auroraBottom} />
-
       <View style={styles.header}>
         <View style={styles.brandLeft}>
-          <AirBeatsLogo size={42} />
-          <View>
-            <Text style={styles.greeting}>AirBeats</Text>
-            <Text style={styles.sub}>Life Flow Audio</Text>
-          </View>
+          <AirBeatsLogo size={34} />
+          <Text style={styles.greeting}>Home</Text>
         </View>
 
         <View style={styles.headerRight}>
@@ -169,9 +178,9 @@ export function HomeScreen() {
           <TouchableOpacity
             style={styles.locationBtn}
             onPress={() => setPickerVisible(true)}
-            activeOpacity={0.85}
+            activeOpacity={0.8}
           >
-            <Ionicons name="location" size={14} color={COLORS.primary} />
+            <Ionicons name="location-sharp" size={14} color={COLORS.primary} />
             <Text style={styles.locationBtnText} numberOfLines={1}>
               {location.state}, {countryDisplay}
             </Text>
@@ -208,64 +217,20 @@ export function HomeScreen() {
               track={item}
               rank={index + 1}
               isActive={currentTrack?.id === item.id}
+              isFavorite={isFavorite(item.id)}
               onPlay={(t) => playTrack(t, topTracks)}
-              onAddToPlaylist={(t) => setSelectedTrackForPlaylist(t)}
+              onToggleFavorite={toggleFavorite}
+              onAddToPlaylist={openAddToPlaylist}
             />
           )}
         />
       )}
-
-      <Modal visible={Boolean(selectedTrackForPlaylist)} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Add to Playlist</Text>
-            {playlists.length === 0 ? (
-              <Text style={styles.emptyText}>Create a playlist in the Library tab first.</Text>
-            ) : (
-              playlists.map((pl) => (
-                <TouchableOpacity
-                  key={pl.publicId}
-                  style={styles.playlistOption}
-                  onPress={() => handleAddToPlaylist(pl.publicId)}
-                >
-                  <Text style={styles.playlistName}>{pl.name}</Text>
-                  <Text style={styles.playlistCount}>{pl.trackCount} tracks</Text>
-                </TouchableOpacity>
-              ))
-            )}
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={() => setSelectedTrackForPlaylist(null)}
-            >
-              <Text style={styles.cancelText}>Close</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg, overflow: 'hidden' },
-  auroraTop: {
-    position: 'absolute',
-    top: -120,
-    left: -70,
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: COLORS.auroraEmerald,
-  },
-  auroraBottom: {
-    position: 'absolute',
-    bottom: 60,
-    right: -90,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: COLORS.auroraIndigo,
-  },
+  safe: { flex: 1, backgroundColor: COLORS.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -280,8 +245,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  greeting: { color: COLORS.text, fontSize: 21, fontWeight: '900', letterSpacing: -0.3 },
-  sub: { color: COLORS.primary, fontSize: 11, fontWeight: '700' },
+  greeting: { color: COLORS.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -292,170 +256,99 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.surfaceGlass,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceElevated,
+    borderColor: COLORS.borderSubtle,
     borderWidth: 1,
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: RADII.pill,
-    maxWidth: 196,
+    maxWidth: 200,
   },
   locationBtnText: {
     color: COLORS.text,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '600',
     flexShrink: 1,
   },
   adminReturnBtn: {
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    borderColor: COLORS.adminAccent,
-    borderWidth: 1,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: RADII.pill,
   },
-  adminReturnText: { color: COLORS.adminAccent, fontSize: 11.5, fontWeight: '700' },
+  adminReturnText: { color: COLORS.adminAccent, fontSize: 12, fontWeight: '600' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, paddingHorizontal: 24 },
   loadingHint: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center' },
-  list: { paddingHorizontal: 16, paddingBottom: 28 },
-  sectionsWrap: { gap: 16, marginBottom: 12 },
-  glassCard: {
-    backgroundColor: COLORS.surfaceGlass,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: RADII.card,
-    padding: 14,
-    gap: 12,
+  list: { paddingHorizontal: 12, paddingBottom: 24 },
+  sectionsWrap: { gap: 18, paddingTop: 6, marginBottom: 10, paddingHorizontal: 4 },
+  shortcutsRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
+  shortcutTile: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    padding: 12,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  shortcutIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shortcutTitle: { color: COLORS.text, fontSize: 13.5, fontWeight: '700' },
+  shortcutSub: { color: COLORS.textMuted, fontSize: 11.5, marginTop: 1 },
+  sectionBlock: { gap: 10 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  sectionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sectionTitle: { color: COLORS.text, fontSize: 16.5, fontWeight: '800' },
-  countBadge: {
-    color: COLORS.cyanAccent,
-    backgroundColor: 'rgba(34, 211, 238, 0.14)',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: RADII.pill,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  recentEmpty: {
-    color: COLORS.textMuted,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  recentCarousel: {
-    gap: 10,
-    paddingRight: 4,
-  },
-  recentTile: {
-    width: 136,
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.tile,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 10,
-  },
-  recentTileActive: {
-    borderColor: COLORS.borderActive,
-  },
-  recentTileArtWrap: {
-    position: 'relative',
-    marginBottom: 8,
-  },
+  sectionTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.2 },
+  sectionMeta: { color: COLORS.textSubtle, fontSize: 12, fontWeight: '600' },
+  recentEmpty: { color: COLORS.textSubtle, fontSize: 13 },
+  recentCarousel: { gap: 12 },
+  recentTile: { width: 124 },
   recentTileArt: {
-    width: '100%',
-    height: 92,
-    borderRadius: 12,
+    width: 124,
+    height: 124,
+    borderRadius: RADII.tile,
+    backgroundColor: COLORS.surface,
+    marginBottom: 6,
   },
   recentTileArtFallback: {
-    width: '100%',
-    height: 92,
-    borderRadius: 12,
-    backgroundColor: COLORS.surface,
+    width: 124,
+    height: 124,
+    borderRadius: RADII.tile,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 6,
   },
-  recentIndexPill: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    backgroundColor: 'rgba(8, 12, 20, 0.78)',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  recentIndexText: {
-    color: COLORS.text,
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  recentTileTitle: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  recentTileSub: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    marginTop: 2,
-  },
+  recentTileTitle: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
+  recentTileSub: { color: COLORS.textMuted, fontSize: 11.5, marginTop: 2 },
   featuredHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 2,
+    gap: 10,
   },
-  locationSub: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    marginTop: 2,
-  },
-  refreshMiniBtn: {
-    backgroundColor: COLORS.primaryGlow,
-    borderColor: COLORS.borderActive,
-    borderWidth: 1,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  refreshMiniText: {
-    color: COLORS.primary,
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  modalCard: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.card,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800', marginBottom: 12 },
-  emptyText: { color: COLORS.textMuted, fontSize: 14, marginBottom: 12 },
-  playlistOption: {
+  locationSub: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  playTopBtn: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: RADII.pill,
   },
-  playlistName: { color: COLORS.text, fontSize: 15, fontWeight: '600' },
-  playlistCount: { color: COLORS.textMuted, fontSize: 13 },
-  cancelBtn: { alignItems: 'center', paddingTop: 14 },
-  cancelText: { color: COLORS.primary, fontSize: 15, fontWeight: '700' },
+  playTopText: { color: COLORS.bg, fontSize: 12.5, fontWeight: '700' },
 });

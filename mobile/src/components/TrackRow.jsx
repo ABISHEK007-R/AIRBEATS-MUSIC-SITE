@@ -4,28 +4,35 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
-export function TrackRow({ track, isActive, rank, onPlay, onAddToPlaylist }) {
+export const TrackRow = React.memo(function TrackRow({
+  track,
+  isActive,
+  rank,
+  isFavorite,
+  onPlay,
+  onToggleFavorite,
+  onAddToPlaylist,
+  onRemove,
+}) {
   return (
     <TouchableOpacity
       style={[styles.row, isActive && styles.rowActive]}
       onPress={() => onPlay(track)}
-      activeOpacity={0.78}
+      activeOpacity={0.72}
     >
       {rank !== undefined && (
         <Text style={[styles.rank, isActive && { color: COLORS.primary }]}>
-          {rank}
+          {String(rank).padStart(2, '0')}
         </Text>
       )}
 
-      <View style={styles.artWrap}>
-        {track.albumArtUrl ? (
-          <Image source={{ uri: track.albumArtUrl }} style={styles.art} />
-        ) : (
-          <View style={styles.artPlaceholder}>
-            <Ionicons name="musical-notes" size={20} color={COLORS.primary} />
-          </View>
-        )}
-      </View>
+      {track.albumArtUrl ? (
+        <Image source={{ uri: track.albumArtUrl }} style={styles.art} />
+      ) : (
+        <View style={styles.artPlaceholder}>
+          <Ionicons name="musical-notes" size={18} color={COLORS.textMuted} />
+        </View>
+      )}
 
       <View style={styles.info}>
         <Text
@@ -34,136 +41,99 @@ export function TrackRow({ track, isActive, rank, onPlay, onAddToPlaylist }) {
         >
           {track.title}
         </Text>
-        <View style={styles.subRow}>
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {track.artistName} • {formatDurationMs(track.durationMs)}
-          </Text>
-          <View style={[styles.badge, styles.fullBadge]}>
-            <Text style={[styles.badgeText, styles.fullText]}>FULL</Text>
-          </View>
-        </View>
+        <Text style={styles.subtitle} numberOfLines={1}>
+          {track.artistName} • {formatDurationMs(track.durationMs)}
+        </Text>
       </View>
+
+      {onToggleFavorite && (
+        <TouchableOpacity
+          onPress={() => onToggleFavorite(track)}
+          style={styles.iconAction}
+          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+        >
+          <Ionicons
+            name={isFavorite ? 'heart' : 'heart-outline'}
+            size={20}
+            color={isFavorite ? COLORS.favorite : COLORS.textMuted}
+          />
+        </TouchableOpacity>
+      )}
 
       {onAddToPlaylist && (
         <TouchableOpacity
           onPress={() => onAddToPlaylist(track)}
-          style={styles.actionBtn}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={styles.iconAction}
+          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
         >
-          <Ionicons name="add-circle-outline" size={22} color={COLORS.textMuted} />
+          <Ionicons name="add-circle-outline" size={21} color={COLORS.textMuted} />
         </TouchableOpacity>
       )}
 
-      <View style={[styles.playPill, isActive && styles.playPillActive]}>
-        <Ionicons
-          name={isActive ? 'volume-high' : 'play'}
-          size={15}
-          color={isActive ? COLORS.bg : COLORS.text}
-        />
-      </View>
+      {onRemove && (
+        <TouchableOpacity
+          onPress={() => onRemove(track)}
+          style={styles.iconAction}
+          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+        >
+          <Ionicons name="remove-circle-outline" size={20} color={COLORS.textSubtle} />
+        </TouchableOpacity>
+      )}
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    borderRadius: RADII.tile,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
+    gap: 11,
   },
   rowActive: {
-    borderColor: COLORS.borderActive,
     backgroundColor: COLORS.surfaceElevated,
+    borderBottomColor: 'transparent',
   },
   rank: {
-    width: 22,
+    width: 24,
     color: COLORS.textSubtle,
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
-    marginRight: 6,
-  },
-  artWrap: {
-    marginRight: 12,
   },
   art: {
-    width: 50,
-    height: 50,
-    borderRadius: RADII.tile,
+    width: 48,
+    height: 48,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surface,
   },
   artPlaceholder: {
-    width: 50,
-    height: 50,
-    borderRadius: RADII.tile,
+    width: 48,
+    height: 48,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   info: {
     flex: 1,
-    marginRight: 8,
   },
   title: {
     color: COLORS.text,
     fontSize: 15,
-    fontWeight: '700',
-  },
-  subRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
+    fontWeight: '600',
   },
   subtitle: {
     color: COLORS.textMuted,
-    fontSize: 12,
-    flexShrink: 1,
+    fontSize: 12.5,
+    marginTop: 3,
   },
-  badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 6,
-  },
-  fullBadge: {
-    backgroundColor: COLORS.primaryGlow,
-  },
-  clipBadge: {
-    backgroundColor: 'rgba(34, 211, 238, 0.14)',
-  },
-  badgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  fullText: {
-    color: COLORS.primary,
-  },
-  clipText: {
-    color: COLORS.cyanAccent,
-  },
-  actionBtn: {
-    marginRight: 8,
-  },
-  playPill: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playPillActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
+  iconAction: {
+    padding: 4,
   },
 });

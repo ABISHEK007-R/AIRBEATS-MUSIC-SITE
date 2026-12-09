@@ -44,6 +44,18 @@ export const playlistApi = {
     return openCatalogService.createPlaylist(payload);
   },
 
+  async renamePlaylist(publicId, payload) {
+    if ((await hasBackendSession()) && !String(publicId).startsWith('local-')) {
+      try {
+        const { data } = await apiClient.put(`/playlists/${publicId}`, payload);
+        return data;
+      } catch {
+        // Fallback to local device playlist.
+      }
+    }
+    return openCatalogService.renamePlaylist(publicId, payload);
+  },
+
   async deletePlaylist(publicId) {
     if ((await hasBackendSession()) && !String(publicId).startsWith('local-')) {
       try {
@@ -53,7 +65,7 @@ export const playlistApi = {
         // Fallback to local device playlist.
       }
     }
-    openCatalogService.deletePlaylist(publicId);
+    return openCatalogService.deletePlaylist(publicId);
   },
 
   async addTrack(publicId, track) {
