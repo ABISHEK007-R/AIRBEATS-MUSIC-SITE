@@ -334,7 +334,7 @@ async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit =
   }
 }
 
-async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 20) {
+async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 40, page = 1) {
   try {
     const { data } = await safeExternalHttp.get('https://www.jiosaavn.com/api.php', {
       params: {
@@ -343,10 +343,11 @@ async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 20) {
         _marker: '0',
         cc: (countryCode || 'IN').toLowerCase(),
         includeMetaTags: '1',
-        n: Math.min(Math.max(limit, 1), 30),
+        p: Math.max(1, Number(page) || 1),
+        n: Math.min(Math.max(limit, 1), 40),
         q: query,
       },
-      timeout: 5000,
+      timeout: 5500,
     });
 
     const items = Array.isArray(data?.results) ? data.results : [];
@@ -397,10 +398,20 @@ async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 20) {
   }
 }
 
+async function fetchSaavnPages(query, countryCode = 'IN', { pages = 4, perPage = 40 } = {}) {
+  const count = Math.min(Math.max(pages, 1), 7);
+  const batch = [];
+  for (let p = 1; p <= count; p += 1) {
+    batch.push(fetchSaavnFullTracks(query, countryCode, perPage, p));
+  }
+  const results = await Promise.all(batch);
+  return results.flat();
+}
+
 async function fetchAudiusTracks(query, limit = 12) {
   try {
     const { data } = await safeExternalHttp.get('https://api.audius.co/v1/tracks/search', {
-      params: { query, app_name: 'AirBeats' },
+      params: { query, app_name: 'AirBeats', limit: Math.min(Math.max(limit, 1), 40) },
       timeout: 4500,
     });
     const items = Array.isArray(data?.data) ? data.data : [];
@@ -709,15 +720,16 @@ export const openCatalogService = {
   },
 
   /**
-   * Loads Top 10 songs for the selected location and refreshes ONLY once per
+   * Loads up to 300 top hit songs for the selected location and refreshes ONLY once per
    * location change (persisted cleanly across app launches) unless forceRefresh is true.
    */
-  async getLocationTop10(location = DEFAULT_LOCATION, { forceRefresh = false } = {}) {
+  async getLocationTopHits(location = DEFAULT_LOCATION, { forceRefresh = false, targetLimit = 300 } = {}) {
+    const cap = Math.min(300, Math.max(10, Number(targetLimit) || 300));
     if (!forceRefresh) {
       const persisted = await locationTop10Store.getForLocation(location);
       if (persisted && persisted.length > 0) {
         this.cacheTracks(persisted);
-        return persisted.slice(0, 10);
+        return persisted.slice(0, cap);
       }
     }
 
@@ -725,11 +737,20 @@ export const openCatalogService = {
     const countryName = getCountryDisplayName(location?.countryName || cc);
     const stateTag = location?.musicTag || `${location?.state || ''} hits`;
 
-    const [chartEntries, ytRegional, saavnStateHits, audiusPool] = await Promise.all([
-      fetchCountryChartTitles(cc, 10),
-      searchYouTubeVerified(`${location?.state || ''} ${countryName} ${stateTag} official song`, location, 6),
-      fetchSaavnFullTracks(stateTag, cc, 12),
-      fetchAudiusTracks(`${stateTag} ${countryName}`, 10),
+    const [
+      chartEntries,
+      ytRegional,
+      statePages,
+      countryHitsPages,
+      trendingPages,
+      audiusPool,
+    ] = await Promise.all([
+      fetchCountryChartTitles(cc, 24),
+      searchYouTubeVerified(`${location?.state || ''} ${countryName} ${stateTag} official song`, location, 12),
+      fetchSaavnPages(stateTag, cc, { pages: 4, perPage: 40 }),
+      fetchSaavnPages(`${countryName} top hits`, cc, { pages: 3, perPage: 40 }),
+      fetchSaavnPages(`${stateTag} melody romance party`, cc, { pages: 2, perPage: 40 }),
+      fetchAudiusTracks(`${stateTag} ${countryName}`, 30),
     ]);
 
     const chartQueries = [];
@@ -743,14 +764,14 @@ export const openCatalogService = {
     }
 
     const resolvedFromCharts = await Promise.all(
-      chartQueries.slice(0, 10).map((q) => fetchSaavnFullTracks(q, cc, 2))
+      chartQueries.slice(0, 16).map((q) => fetchSaavnFullTracks(q, cc, 2, 1))
     );
 
     const picked = [];
     const seen = new Set();
 
     const addUnique = (track) => {
-      if (!track || picked.length >= 10) return;
+      if (!track || picked.length >= cap) return;
       if (mediaSafety.hasUnoriginalModifier(track.title, '')) return;
       const baseKey = `${getBaseSongKey(track.title)}|${extractPrimaryArtist(track.artistName).toLowerCase()}`;
       if (seen.has(baseKey)) return;
@@ -759,20 +780,30 @@ export const openCatalogService = {
       picked.push(track);
     };
 
-    const maxLen = Math.max(saavnStateHits.length, resolvedFromCharts.length);
-    for (let i = 0; i < maxLen && picked.length < 10; i += 1) {
-      addUnique(saavnStateHits[i]);
-      addUnique(resolvedFromCharts[i]?.[0]);
+    // Interleave verified chart/YouTube hits with top regional state results first
+    const chartResolvedFlat = resolvedFromCharts.map((arr) => arr?.[0]).filter(Boolean);
+    const topBlendLen = Math.max(chartResolvedFlat.length, Math.min(40, statePages.length));
+    for (let i = 0; i < topBlendLen && picked.length < cap; i += 1) {
+      addUnique(chartResolvedFlat[i]);
+      addUnique(statePages[i]);
     }
 
-    for (const candidate of [...saavnStateHits, ...audiusPool]) {
-      if (picked.length >= 10) break;
+    // Fill remainder up to 300 ranked by popularity
+    const remainingPool = [...statePages, ...countryHitsPages, ...trendingPages, ...audiusPool].sort(
+      (a, b) => (b.popularityScore || 60) - (a.popularityScore || 60)
+    );
+    for (const candidate of remainingPool) {
+      if (picked.length >= cap) break;
       addUnique(candidate);
     }
 
-    const finalList = picked.length > 0 ? picked.slice(0, 10) : STARTER_TRACKS.slice(0, 10);
+    const finalList = picked.length > 0 ? picked.slice(0, cap) : STARTER_TRACKS.slice(0, cap);
     await locationTop10Store.saveForLocation(location, finalList);
     return finalList;
+  },
+
+  async getLocationTop10(location = DEFAULT_LOCATION, options = {}) {
+    return this.getLocationTopHits(location, { ...options, targetLimit: options.targetLimit || 300 });
   },
 
   async searchOpenProviders(query, limit = 20, location = DEFAULT_LOCATION) {
@@ -865,7 +896,8 @@ export const openCatalogService = {
     ).slice(0, limit);
   },
 
-  async searchAuthorSongs(authorName, subquery = '', location = DEFAULT_LOCATION, limit = 24) {
+  async searchAuthorSongs(authorName, subquery = '', location = DEFAULT_LOCATION, limit = 220) {
+    const cap = Math.min(250, Math.max(10, Number(limit) || 220));
     const cleanAuthor = mediaSafety.sanitizeText(authorName, 100, '');
     if (!cleanAuthor) return [];
     const cleanSub = mediaSafety.sanitizeText(subquery, 80, '');
@@ -877,10 +909,18 @@ export const openCatalogService = {
     if (cached && Date.now() - cached.ts < 300000) {
       catalog = cached.tracks;
     } else {
-      const [saavnTracks, ytTracks, audiusTracks] = await Promise.all([
-        fetchSaavnFullTracks(cleanAuthor, cc, 28),
-        searchYouTubeVerified(`${cleanAuthor} official audio`, location, 6),
-        fetchAudiusTracks(cleanAuthor, 8),
+      const [
+        saavnCorePages,
+        saavnHitsPages,
+        saavnBestPages,
+        ytTracks,
+        audiusTracks,
+      ] = await Promise.all([
+        fetchSaavnPages(cleanAuthor, cc, { pages: 5, perPage: 40 }),
+        fetchSaavnPages(`${cleanAuthor} hits`, cc, { pages: 2, perPage: 40 }),
+        fetchSaavnPages(`${cleanAuthor} melody songs`, cc, { pages: 2, perPage: 40 }),
+        searchYouTubeVerified(`${cleanAuthor} official audio`, location, 10),
+        fetchAudiusTracks(cleanAuthor, 28),
       ]);
 
       const authorWords = normalizeWords(cleanAuthor);
@@ -888,27 +928,43 @@ export const openCatalogService = {
       const seen = new Set();
 
       const tryPush = (t) => {
-        if (!t) return;
+        if (!t || unique.length >= 250) return;
+        if (mediaSafety.hasUnoriginalModifier(t.title, '')) return;
         const baseKey = `${getBaseSongKey(t.title)}|${extractPrimaryArtist(t.artistName).toLowerCase()}`;
         if (seen.has(baseKey)) return;
         seen.add(baseKey);
+        trackCache.set(t.id, t);
         unique.push(t);
       };
 
-      for (const t of saavnTracks) {
+      const allSaavn = [...saavnCorePages, ...saavnHitsPages, ...saavnBestPages];
+
+      // 1. Prioritize direct artist credit matches sorted by popularity
+      const directAuthorMatches = allSaavn
+        .filter((t) => {
+          const aLower = (t.artistName || '').toLowerCase();
+          return authorWords.length > 0 && authorWords.every((w) => aLower.includes(w));
+        })
+        .sort((a, b) => (b.popularityScore || 60) - (a.popularityScore || 60));
+      directAuthorMatches.forEach(tryPush);
+
+      // 2. Partial author matches and collaborations
+      for (const t of allSaavn) {
         const aLower = (t.artistName || '').toLowerCase();
         if (authorWords.some((w) => aLower.includes(w))) {
           tryPush(t);
         }
       }
-      for (const t of [...saavnTracks, ...audiusTracks]) {
+
+      // 3. Remaining matching pool + Audius + YouTube verified fills
+      for (const t of [...allSaavn, ...audiusTracks]) {
         tryPush(t);
       }
 
-      if (unique.length < 5 && ytTracks.length > 0) {
+      if (unique.length < 15 && ytTracks.length > 0) {
         const ytFollow = await Promise.all(
-          ytTracks.slice(0, 3).map((yt) =>
-            fetchSaavnFullTracks(`${yt.canonicalTitle} ${cleanAuthor}`, cc, 2)
+          ytTracks.slice(0, 6).map((yt) =>
+            fetchSaavnFullTracks(`${yt.canonicalTitle} ${cleanAuthor}`, cc, 4, 1)
           )
         );
         ytFollow.flat().forEach(tryPush);
@@ -919,7 +975,7 @@ export const openCatalogService = {
     }
 
     if (!cleanSub) {
-      return catalog.slice(0, limit);
+      return catalog.slice(0, cap);
     }
 
     const subLower = cleanSub.toLowerCase();
@@ -927,14 +983,15 @@ export const openCatalogService = {
       (t) =>
         (t.title || '').toLowerCase().includes(subLower) ||
         (t.albumName || '').toLowerCase().includes(subLower) ||
-        (t.genre || '').toLowerCase().includes(subLower)
+        (t.genre || '').toLowerCase().includes(subLower) ||
+        (t.artistName || '').toLowerCase().includes(subLower)
     );
 
-    if (localFiltered.length >= 3) {
-      return localFiltered.slice(0, limit);
+    if (localFiltered.length >= 12) {
+      return localFiltered.slice(0, cap);
     }
 
-    const deeper = await fetchSaavnFullTracks(`${cleanAuthor} ${cleanSub}`, cc, 12);
+    const deeper = await fetchSaavnFullTracks(`${cleanAuthor} ${cleanSub}`, cc, 32, 1);
     const seenIds = new Set(localFiltered.map((t) => String(t.id)));
     const combined = [...localFiltered];
     for (const t of deeper) {
@@ -943,7 +1000,7 @@ export const openCatalogService = {
         combined.push(t);
       }
     }
-    return combined.slice(0, limit);
+    return combined.slice(0, cap);
   },
 
   async findRelatedNextTrack(finishedTrack, excludedBaseKeys = new Set(), location = DEFAULT_LOCATION) {

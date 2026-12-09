@@ -6,6 +6,7 @@ export const SYNC_PACKET_TYPES = {
   JOIN_CHALLENGE: 'JOIN_CHALLENGE',
   JOIN_ACCEPT: 'JOIN_ACCEPT',
   JOIN_REJECT: 'JOIN_REJECT',
+  SYNC_PREFETCH: 'SYNC_PREFETCH',
   SYNC_PREPARE: 'SYNC_PREPARE',
   SYNC_PLAY: 'SYNC_PLAY',
   SYNC_PAUSE: 'SYNC_PAUSE',
@@ -20,6 +21,7 @@ export const SYNC_PACKET_TYPES = {
 const HOST_ONLY_COMMANDS = new Set([
   SYNC_PACKET_TYPES.JOIN_ACCEPT,
   SYNC_PACKET_TYPES.JOIN_REJECT,
+  SYNC_PACKET_TYPES.SYNC_PREFETCH,
   SYNC_PACKET_TYPES.SYNC_PREPARE,
   SYNC_PACKET_TYPES.SYNC_PLAY,
   SYNC_PACKET_TYPES.SYNC_PAUSE,
@@ -250,14 +252,31 @@ export class DriftCompensator {
   constructor() {
     this.clockOffsetMs = 0;
     this.rttMs = 0;
+    this.bestRttMs = Number.MAX_SAFE_INTEGER;
+    this.sampleCount = 0;
     this.lastCorrectionTs = 0;
   }
 
   updateClockSample(t1ClientSent, t2HostRecv, t3HostSent, t4ClientRecv) {
     const rtt = Math.max(0, t4ClientRecv - t1ClientSent - Math.max(0, t3HostSent - t2HostRecv));
     const offset = ((t2HostRecv - t1ClientSent) + (t3HostSent - t4ClientRecv)) / 2;
-    this.rttMs = this.rttMs === 0 ? rtt : Math.round(this.rttMs * 0.65 + rtt * 0.35);
-    this.clockOffsetMs = Math.round(this.clockOffsetMs * 0.6 + offset * 0.4);
+    this.sampleCount += 1;
+
+    if (this.sampleCount === 1) {
+      this.rttMs = rtt;
+      this.bestRttMs = rtt;
+      this.clockOffsetMs = Math.round(offset);
+    } else {
+      // Favor low-RTT samples (minimal radio queuing jitter) for sub-15ms skew lock
+      const isCleanSample = rtt <= this.bestRttMs + 25;
+      const weight = isCleanSample ? 0.55 : 0.12;
+      if (rtt < this.bestRttMs) {
+        this.bestRttMs = rtt;
+      }
+      this.rttMs = Math.round(this.rttMs * 0.6 + rtt * 0.4);
+      this.clockOffsetMs = Math.round(this.clockOffsetMs * (1 - weight) + offset * weight);
+    }
+
     return { rttMs: this.rttMs, clockOffsetMs: this.clockOffsetMs };
   }
 
@@ -266,30 +285,53 @@ export class DriftCompensator {
   }
 
   /**
-   * Computes whether a connected client drifted far enough to need a smooth catch-up seek.
+   * Computes a tight future start timestamp on Host so all peers pre-buffer & unpause together.
+   */
+  computeScheduledStartEpochMs(avgRttMs = this.rttMs) {
+    const leadMs = Math.min(680, Math.max(320, Math.round((avgRttMs || 40) * 0.6 + 340)));
+    return Date.now() + leadMs;
+  }
+
+  /**
+   * Computes whether a connected client drifted far enough to need a smooth catch-up seek
+   * or a seamless micro-rate nudge (avoiding audible seek glitches).
    */
   evaluateDrift({ anchorPositionMs, hostEpochMs, localPositionMs, isBuffering }) {
     if (isBuffering) {
-      return { shouldSeek: false, targetPositionSec: localPositionMs / 1000, driftMs: 0 };
+      return { shouldSeek: false, rateNudge: 1.0, targetPositionSec: localPositionMs / 1000, driftMs: 0 };
     }
     const elapsedSinceAnchor = Math.max(0, this.getEstimatedHostNowMs() - hostEpochMs);
     const expectedPosMs = anchorPositionMs + elapsedSinceAnchor;
     const driftMs = expectedPosMs - localPositionMs;
+    const absDrift = Math.abs(driftMs);
 
-    // 250ms deadband avoids micro-stuttering; cooldown avoids back-to-back seeks on slow Wi-Fi
-    const cooldownOk = Date.now() - this.lastCorrectionTs > 2200;
-    if (Math.abs(driftMs) >= 260 && cooldownOk) {
+    // >= 260ms drift -> smooth jump seek (with 1200ms cooldown)
+    const cooldownOk = Date.now() - this.lastCorrectionTs > 1200;
+    if (absDrift >= 260 && cooldownOk) {
       this.lastCorrectionTs = Date.now();
-      const leadMs = Math.min(250, Math.round(this.rttMs / 2));
+      const leadMs = Math.min(200, Math.round((this.rttMs || 30) / 2));
       return {
         shouldSeek: true,
+        rateNudge: 1.0,
         targetPositionSec: Math.max(0, (expectedPosMs + leadMs) / 1000),
+        driftMs: Math.round(driftMs),
+      };
+    }
+
+    // 55ms..260ms micro-drift -> subtle pitch-preserving speed nudge instead of seek stutter
+    if (absDrift >= 55) {
+      const rateNudge = driftMs > 0 ? 1.04 : 0.96;
+      return {
+        shouldSeek: false,
+        rateNudge,
+        targetPositionSec: expectedPosMs / 1000,
         driftMs: Math.round(driftMs),
       };
     }
 
     return {
       shouldSeek: false,
+      rateNudge: 1.0,
       targetPositionSec: expectedPosMs / 1000,
       driftMs: Math.round(driftMs),
     };
@@ -298,6 +340,8 @@ export class DriftCompensator {
   reset() {
     this.clockOffsetMs = 0;
     this.rttMs = 0;
+    this.bestRttMs = Number.MAX_SAFE_INTEGER;
+    this.sampleCount = 0;
     this.lastCorrectionTs = 0;
   }
 }

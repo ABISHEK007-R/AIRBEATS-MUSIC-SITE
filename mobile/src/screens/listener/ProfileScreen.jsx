@@ -147,7 +147,7 @@ export function ProfileScreen() {
             <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-length open audio • v1.0.6</Text>
+              <Text style={styles.meta}>Full-length open audio • v1.0.7</Text>
             </View>
           </View>
         </View>

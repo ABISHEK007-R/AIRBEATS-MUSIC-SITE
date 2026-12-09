@@ -5,7 +5,7 @@ import { openCatalogService } from '../services/openCatalogService';
 import { mediaSafety } from '../utils/mediaSafety';
 
 export const musicApi = {
-  async getFeatured(limit = 10, location = DEFAULT_LOCATION, options = {}) {
+  async getFeatured(limit = 300, location = DEFAULT_LOCATION, options = {}) {
     if (ENV.HAS_REMOTE_BACKEND) {
       try {
         const { data } = await apiClient.get('/tracks/featured', {
@@ -27,12 +27,12 @@ export const musicApi = {
         // Fallback immediately to open catalog sources.
       }
     }
-    return openCatalogService.getLocationTop10(location, options);
+    return openCatalogService.getLocationTopHits(location, { ...options, targetLimit: limit });
   },
 
   async search(query, limit = 20, location = DEFAULT_LOCATION) {
     const cleanQuery = mediaSafety.sanitizeText(query, 100, '');
-    if (!cleanQuery) return this.getFeatured(10, location);
+    if (!cleanQuery) return this.getFeatured(300, location);
 
     if (ENV.HAS_REMOTE_BACKEND) {
       try {
@@ -60,7 +60,7 @@ export const musicApi = {
     return openCatalogService.searchOpenProviders(cleanQuery, limit, location);
   },
 
-  async getAuthorTopSongs(authorName, subquery = '', location = DEFAULT_LOCATION, limit = 20) {
+  async getAuthorTopSongs(authorName, subquery = '', location = DEFAULT_LOCATION, limit = 220) {
     return openCatalogService.searchAuthorSongs(authorName, subquery, location, limit);
   },
 

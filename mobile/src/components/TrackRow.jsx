@@ -99,9 +99,9 @@ const styles = StyleSheet.create({
     borderBottomColor: 'transparent',
   },
   rank: {
-    width: 24,
+    minWidth: 30,
     color: COLORS.textSubtle,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
     textAlign: 'center',

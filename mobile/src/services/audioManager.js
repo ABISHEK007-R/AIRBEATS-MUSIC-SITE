@@ -50,10 +50,10 @@ class BackgroundAudioManager {
       try {
         await rntp.setupPlayer({
           autoHandleInterruptions: true,
-          minBuffer: 12,
-          maxBuffer: 45,
-          playBuffer: 1.0,
-          backBuffer: 8,
+          minBuffer: 8,
+          maxBuffer: 35,
+          playBuffer: 0.45,
+          backBuffer: 6,
         });
       } catch (setupErr) {
         // Ignore harmless "already initialized" across reloads
@@ -211,7 +211,7 @@ class BackgroundAudioManager {
     }
   }
 
-  async playWithExpoAv(trackMeta, token) {
+  async playWithExpoAv(trackMeta, token, { autoPlay = true, initialSeekSec = 0 } = {}) {
     await this.ensureExpoAudioMode();
     await this.unloadExpoSound();
     if (token !== this.playToken) return;
@@ -221,7 +221,11 @@ class BackgroundAudioManager {
 
     const { sound } = await Audio.Sound.createAsync(
       { uri: url, headers: STREAM_HEADERS },
-      { shouldPlay: true, progressUpdateIntervalMillis: 500 },
+      {
+        shouldPlay: autoPlay,
+        positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
+        progressUpdateIntervalMillis: 500,
+      },
       (status) => {
         if (token !== this.playToken || !status.isLoaded) return;
         const reportedDurSec = (status.durationMillis || durationMs || 0) / 1000;
@@ -250,22 +254,24 @@ class BackgroundAudioManager {
     }
 
     this.expoSound = sound;
-    this.intendedPlaying = true;
-    await sound.playAsync().catch(() => {});
+    this.intendedPlaying = Boolean(autoPlay);
+    if (autoPlay) {
+      await sound.playAsync().catch(() => {});
+    }
   }
 
-  async playTrack(trackMeta) {
+  async _loadTrackInternal(trackMeta, { autoPlay = true, initialSeekSec = 0 } = {}) {
     this.playToken += 1;
     const token = this.playToken;
     this.finishNotifiedForToken = 0;
     this.currentTrackMeta = trackMeta;
     this.currentDurationSec = trackMeta.durationMs ? trackMeta.durationMs / 1000 : 0;
-    this.intendedPlaying = true;
+    this.intendedPlaying = Boolean(autoPlay);
 
     const { id, title, artist, album, artwork, url, durationMs } = trackMeta;
     const rntpAvailable = await this.ensureRntpReady();
 
-    if (token !== this.playToken) return;
+    if (token !== this.playToken) return token;
 
     if (rntpAvailable) {
       await this.unloadExpoSound();
@@ -283,16 +289,55 @@ class BackgroundAudioManager {
             headers: STREAM_HEADERS,
           },
         ]);
-        if (token !== this.playToken) return;
-        await rntp.play();
-        return;
+        if (token !== this.playToken) return token;
+        if (initialSeekSec > 0.2) {
+          await rntp.seekTo(initialSeekSec).catch(() => {});
+        }
+        if (autoPlay) {
+          await rntp.play();
+        }
+        return token;
       } catch (err) {
-        console.warn('RNTP play failed, falling back cleanly to Expo AV:', err?.message);
+        console.warn('RNTP load failed, falling back cleanly to Expo AV:', err?.message);
       }
     }
 
-    if (token !== this.playToken) return;
-    await this.playWithExpoAv(trackMeta, token);
+    if (token !== this.playToken) return token;
+    await this.playWithExpoAv(trackMeta, token, { autoPlay, initialSeekSec });
+    return token;
+  }
+
+  async playTrack(trackMeta) {
+    return this._loadTrackInternal(trackMeta, { autoPlay: true, initialSeekSec: 0 });
+  }
+
+  async prepareTrack(trackMeta, { initialSeekSec = 0 } = {}) {
+    return this._loadTrackInternal(trackMeta, { autoPlay: false, initialSeekSec });
+  }
+
+  async resumePrepared(expectedToken = null) {
+    if (expectedToken !== null && expectedToken !== this.playToken) return false;
+    this.intendedPlaying = true;
+    if (this.usingRntp && rntp) {
+      await rntp.play().catch(() => {});
+      return true;
+    }
+    if (this.expoSound) {
+      await this.expoSound.playAsync().catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  async setPlaybackRate(rate = 1.0) {
+    const safeRate = Math.min(1.08, Math.max(0.92, Number(rate) || 1.0));
+    if (this.usingRntp && rntp && typeof rntp.setRate === 'function') {
+      await rntp.setRate(safeRate).catch(() => {});
+      return;
+    }
+    if (this.expoSound && typeof this.expoSound.setRateAsync === 'function') {
+      await this.expoSound.setRateAsync(safeRate, true).catch(() => {});
+    }
   }
 
   async togglePlayPause(currentlyPlaying) {

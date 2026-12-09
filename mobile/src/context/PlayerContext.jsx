@@ -55,11 +55,26 @@ export function PlayerProvider({ children }) {
   }, []);
 
   const prefetchedSmartNextRef = useRef({ forTrackId: null, nextTrack: null });
+  const syncScheduleTimerRef = useRef(null);
+
+  const clearSyncScheduleTimer = useCallback(() => {
+    if (syncScheduleTimerRef.current) {
+      clearTimeout(syncScheduleTimerRef.current);
+      syncScheduleTimerRef.current = null;
+    }
+  }, []);
 
   const prefetchNextTrack = useCallback((list, index, reqSeq) => {
     const candidate = list?.[index + 1];
     if (candidate?.playbackUrl) {
-      musicApi.getStreamAccess(candidate).catch(() => {});
+      musicApi
+        .getStreamAccess(candidate)
+        .then((res) => {
+          if (bluetoothSyncService.status === 'HOSTING' && res?.streamUrl) {
+            bluetoothSyncService.broadcastHostPrefetch({ ...candidate, playbackUrl: res.streamUrl });
+          }
+        })
+        .catch(() => {});
       return;
     }
 
@@ -76,17 +91,29 @@ export function PlayerProvider({ children }) {
         if (!languagesStrictlyMatch(current, related)) return;
         prefetchedSmartNextRef.current = { forTrackId: String(current.id), nextTrack: related };
         if (related.playbackUrl) {
-          musicApi.getStreamAccess(related).catch(() => {});
+          musicApi
+            .getStreamAccess(related)
+            .then((res) => {
+              if (bluetoothSyncService.status === 'HOSTING' && res?.streamUrl) {
+                bluetoothSyncService.broadcastHostPrefetch({ ...related, playbackUrl: res.streamUrl });
+              }
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {});
   }, []);
 
   const startTrackAtIndex = useCallback(
-    async (list, index, { fromRemoteSync = false, initialSeekSec = 0, shouldPlay = true } = {}) => {
+    async (
+      list,
+      index,
+      { fromRemoteSync = false, initialSeekSec = 0, shouldPlay = true, preparedDelayMs = 0 } = {}
+    ) => {
       const target = list[index];
       if (!target) return;
 
+      clearSyncScheduleTimer();
       playRequestSeqRef.current += 1;
       const reqSeq = playRequestSeqRef.current;
 
@@ -101,17 +128,29 @@ export function PlayerProvider({ children }) {
         isBuffering: true,
       });
 
-      if (!fromRemoteSync && bluetoothSyncService.status === 'HOSTING') {
-        bluetoothSyncService.broadcastHostTrackChange(target);
-      }
-
       try {
+        // Resolve stream URL FIRST so Host dispatch carries a ready CDN URL without client lookup delay
         const stream = await musicApi.getStreamAccess(target);
         if (reqSeq !== playRequestSeqRef.current) return;
 
         setGrantedQualityKbps(stream.grantedQualityKbps || 320);
 
-        await audioManager.playTrack({
+        const hasConnectedPeers =
+          !fromRemoteSync &&
+          bluetoothSyncService.status === 'HOSTING' &&
+          bluetoothSyncService.connectedPeers.size > 0;
+
+        let localWaitMs = preparedDelayMs;
+        if (hasConnectedPeers) {
+          const targetStartEpochMs = bluetoothSyncService.getScheduledStartEpochMs();
+          bluetoothSyncService.broadcastHostTrackChange(
+            { ...target, playbackUrl: stream.streamUrl },
+            targetStartEpochMs
+          );
+          localWaitMs = Math.max(0, targetStartEpochMs - Date.now());
+        }
+
+        const audioPayload = {
           id: target.id,
           title: target.title,
           artist: target.artistName,
@@ -119,16 +158,36 @@ export function PlayerProvider({ children }) {
           artwork: target.albumArtUrl,
           url: stream.streamUrl,
           durationMs: target.durationMs,
-        });
-        if (reqSeq !== playRequestSeqRef.current) return;
+        };
 
-        if (initialSeekSec > 0.5) {
-          lastSeekTsRef.current = Date.now();
-          await audioManager.seekToSeconds(initialSeekSec);
-        }
-        if (!shouldPlay) {
-          await audioManager.togglePlayPause(true);
-          setIsPlaying(false);
+        if (shouldPlay && localWaitMs > 45) {
+          // Pre-buffer paused while peers prepare, then resume simultaneously on the target timestamp
+          const wakeAtMs = Date.now() + localWaitMs;
+          const loadToken = await audioManager.prepareTrack(audioPayload, { initialSeekSec });
+          if (reqSeq !== playRequestSeqRef.current) return;
+
+          const remainingMs = wakeAtMs - Date.now();
+          if (remainingMs <= 12) {
+            await audioManager.resumePrepared(loadToken);
+          } else {
+            syncScheduleTimerRef.current = setTimeout(() => {
+              if (reqSeq === playRequestSeqRef.current) {
+                audioManager.resumePrepared(loadToken).catch(() => {});
+              }
+            }, remainingMs);
+          }
+        } else {
+          await audioManager.playTrack(audioPayload);
+          if (reqSeq !== playRequestSeqRef.current) return;
+
+          if (initialSeekSec > 0.5) {
+            lastSeekTsRef.current = Date.now();
+            await audioManager.seekToSeconds(initialSeekSec);
+          }
+          if (!shouldPlay) {
+            await audioManager.togglePlayPause(true);
+            setIsPlaying(false);
+          }
         }
 
         prefetchNextTrack(list, index, reqSeq);
@@ -145,7 +204,7 @@ export function PlayerProvider({ children }) {
         }
       }
     },
-    [prefetchNextTrack]
+    [clearSyncScheduleTimer, prefetchNextTrack]
   );
 
   startTrackAtIndexRef.current = startTrackAtIndex;
@@ -273,7 +332,21 @@ export function PlayerProvider({ children }) {
           shouldPlay: Boolean(playNow),
         });
       },
+      onSyncPrepareAndStart: async (track, seekSec, delayMs) => {
+        await startTrackAtIndexRef.current?.([track], 0, {
+          fromRemoteSync: true,
+          initialSeekSec: seekSec || 0,
+          shouldPlay: true,
+          preparedDelayMs: Math.max(0, Number(delayMs) || 0),
+        });
+      },
+      onSyncPrefetch: (track) => {
+        if (track?.playbackUrl) {
+          musicApi.getStreamAccess(track).catch(() => {});
+        }
+      },
       onSyncSetPlaying: async (shouldPlay) => {
+        if (!shouldPlay) clearSyncScheduleTimer();
         if (Boolean(shouldPlay) === Boolean(isPlayingRef.current)) return;
         const nextState = await audioManager.togglePlayPause(isPlayingRef.current);
         setIsPlaying(nextState);
@@ -283,8 +356,11 @@ export function PlayerProvider({ children }) {
         setProgressState((prev) => ({ ...prev, positionSec: seekSec }));
         await audioManager.seekToSeconds(seekSec);
       },
+      onSyncRateAdjust: async (rate) => {
+        await audioManager.setPlaybackRate(rate);
+      },
     });
-  }, []);
+  }, [clearSyncScheduleTimer]);
 
   useEffect(() => {
     audioManager.setCallbacks({

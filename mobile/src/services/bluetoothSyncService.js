@@ -49,6 +49,7 @@ class BluetoothSyncEngine {
     this.nativeSub = null;
     this.heartbeatTimer = null;
     this.clockPingTimer = null;
+    this.playbackScheduleTimer = null;
     this.uiListener = null;
     this.playerCallbacks = null;
     this.connectedPeers = new Map();
@@ -233,7 +234,7 @@ class BluetoothSyncEngine {
 
     this.heartbeatTimer = setInterval(() => {
       this.broadcastHostHeartbeat();
-    }, 1500);
+    }, 1000);
 
     this.emitUiSnapshot({ message: 'Host session active' });
     return creds;
@@ -312,7 +313,12 @@ class BluetoothSyncEngine {
         sessionId: creds.sessionId,
         sessionSecret: creds.sessionSecret,
         hostDeviceId: creds.hostDeviceId,
-        initialState: snapshot,
+        initialState: snapshot?.track
+          ? {
+              ...snapshot,
+              track: this.compactSyncTrack(snapshot.track),
+            }
+          : snapshot,
       },
     });
     await AirBeatsNative.sendPacketToPeer(address, acceptFrame);
@@ -341,23 +347,57 @@ class BluetoothSyncEngine {
     this.emitUiSnapshot({ message: `Disconnected ${peer?.name || 'device'}` });
   }
 
-  async broadcastHostTrackChange(track) {
-    if (this.status !== 'HOSTING' || !track || this.connectedPeers.size === 0) return;
-    this.lastActiveTrack = track;
-    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_PREPARE, {
-      track,
-      anchorPositionMs: 0,
-      hostEpochMs: Date.now(),
-      targetStartEpochMs: Date.now() + 900,
+  compactSyncTrack(track) {
+    if (!track) return null;
+    return {
+      id: track.id,
+      externalSource: track.externalSource || 'OPEN',
+      externalTrackId: track.externalTrackId || String(track.id),
+      title: track.title,
+      artistName: track.artistName,
+      albumName: track.albumName,
+      albumArtUrl: track.albumArtUrl || null,
+      playbackUrl: track.playbackUrl,
+      durationMs: track.durationMs || 0,
+      audioQualityKbps: track.audioQualityKbps || 320,
+    };
+  }
+
+  getScheduledStartEpochMs() {
+    const peers = Array.from(this.connectedPeers.values());
+    const maxRtt = peers.reduce((m, p) => Math.max(m, p.rttMs || 0), 40);
+    return this.drift.computeScheduledStartEpochMs(maxRtt);
+  }
+
+  async broadcastHostPrefetch(track) {
+    if (this.status !== 'HOSTING' || !track?.playbackUrl || this.connectedPeers.size === 0) return;
+    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_PREFETCH, {
+      track: this.compactSyncTrack(track),
     });
     await AirBeatsNative?.broadcastPacket?.(pkt).catch(() => {});
+  }
+
+  async broadcastHostTrackChange(track, targetStartEpochMs = null) {
+    if (this.status !== 'HOSTING' || !track || this.connectedPeers.size === 0) return null;
+    const leanTrack = this.compactSyncTrack(track);
+    this.lastActiveTrack = leanTrack;
+    const startAt = targetStartEpochMs || this.getScheduledStartEpochMs();
+    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_PREPARE, {
+      track: leanTrack,
+      anchorPositionMs: 0,
+      hostEpochMs: Date.now(),
+      targetStartEpochMs: startAt,
+    });
+    await AirBeatsNative?.broadcastPacket?.(pkt).catch(() => {});
+    return startAt;
   }
 
   async broadcastHostPlayState({ track, isPlaying, positionSec }) {
     if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
     const type = isPlaying ? SYNC_PACKET_TYPES.SYNC_PLAY : SYNC_PACKET_TYPES.SYNC_PAUSE;
+    const leanTrack = this.compactSyncTrack(track || this.lastActiveTrack);
     const pkt = this.security.signPacket(type, {
-      track: track || this.lastActiveTrack,
+      track: leanTrack,
       anchorPositionMs: Math.max(0, Math.round((positionSec || 0) * 1000)),
       hostEpochMs: Date.now(),
     });
@@ -379,7 +419,7 @@ class BluetoothSyncEngine {
     if (!snap?.track) return;
 
     const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_HEARTBEAT, {
-      track: snap.track,
+      track: this.compactSyncTrack(snap.track),
       isPlaying: snap.isPlaying,
       anchorPositionMs: Math.max(0, Math.round((snap.positionSec || 0) * 1000)),
       hostEpochMs: Date.now(),
@@ -467,13 +507,19 @@ class BluetoothSyncEngine {
             deviceId: raw.payload.hostDeviceId,
           });
 
-          this.clockPingTimer = setInterval(() => {
+          const sendPing = () => {
             if (this.status !== 'CONNECTED') return;
             const ping = this.security.signPacket(SYNC_PACKET_TYPES.CLOCK_PING, {
               t1: Date.now(),
             });
             AirBeatsNative?.sendPacketToPeer?.(evt.address, ping).catch(() => {});
-          }, 3000);
+          };
+
+          // Fast 4-sample NTP burst for immediate sub-15ms clock skew calibration
+          for (let i = 0; i < 4; i += 1) {
+            setTimeout(sendPing, i * 120);
+          }
+          this.clockPingTimer = setInterval(sendPing, 2500);
 
           const initial = raw.payload.initialState;
           if (initial?.track) {
@@ -589,9 +635,34 @@ class BluetoothSyncEngine {
 
     const localState = this.playerCallbacks?.getCurrentPlaybackState?.() || {};
 
+    if (pkt.type === SYNC_PACKET_TYPES.SYNC_PREFETCH && pkt.payload?.track) {
+      this.playerCallbacks?.onSyncPrefetch?.(pkt.payload.track);
+      return;
+    }
+
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_PREPARE && pkt.payload?.track) {
-      const targetSec = Math.max(0, (pkt.payload.anchorPositionMs || 0) / 1000);
-      await this.playerCallbacks?.onSyncPlayTrack?.(pkt.payload.track, targetSec, true);
+      if (this.playbackScheduleTimer) {
+        clearTimeout(this.playbackScheduleTimer);
+        this.playbackScheduleTimer = null;
+      }
+      const targetStartHostMs = pkt.payload.targetStartEpochMs;
+      const anchorSec = Math.max(0, (pkt.payload.anchorPositionMs || 0) / 1000);
+
+      if (targetStartHostMs && this.playerCallbacks?.onSyncPrepareAndStart) {
+        const localStartMs = targetStartHostMs - this.drift.clockOffsetMs;
+        const delayMs = localStartMs - Date.now();
+        if (delayMs > 45) {
+          // Pre-buffer paused immediately, then unpause on the exact target millisecond
+          await this.playerCallbacks.onSyncPrepareAndStart(pkt.payload.track, anchorSec, delayMs);
+        } else {
+          // Compensate elapsed lead if packet arrived late over slow Bluetooth link
+          const catchupSec = anchorSec + Math.max(0, -delayMs) / 1000 + Math.min(0.15, (this.drift.rttMs || 30) / 2000);
+          await this.playerCallbacks?.onSyncPlayTrack?.(pkt.payload.track, catchupSec, true);
+        }
+      } else {
+        await this.playerCallbacks?.onSyncPlayTrack?.(pkt.payload.track, anchorSec, true);
+      }
+
       const bufAck = this.security.signPacket(SYNC_PACKET_TYPES.BUFFER_STATUS, { isBuffering: false });
       AirBeatsNative?.sendPacketToPeer?.(hostAddress, bufAck).catch(() => {});
       return;
@@ -617,13 +688,19 @@ class BluetoothSyncEngine {
     }
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_PAUSE) {
+      if (this.playbackScheduleTimer) {
+        clearTimeout(this.playbackScheduleTimer);
+        this.playbackScheduleTimer = null;
+      }
+      await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
       await this.playerCallbacks?.onSyncSetPlaying?.(false);
       return;
     }
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_SEEK) {
       const targetSec = Math.max(0, (pkt.payload?.anchorPositionMs || 0) / 1000);
-      await this.playerCallbacks?.onSyncSeek?.(targetSec);
+      const rttLeadSec = Math.min(0.15, (this.drift.rttMs || 20) / 2000);
+      await this.playerCallbacks?.onSyncSeek?.(targetSec + rttLeadSec);
       return;
     }
 
@@ -656,8 +733,13 @@ class BluetoothSyncEngine {
           isBuffering: Boolean(localState.isBuffering),
         });
         if (evalRes.shouldSeek) {
+          await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
           await this.playerCallbacks?.onSyncSeek?.(evalRes.targetPositionSec);
+        } else {
+          await this.playerCallbacks?.onSyncRateAdjust?.(evalRes.rateNudge || 1.0);
         }
+      } else {
+        await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
       }
     }
   }
@@ -671,12 +753,17 @@ class BluetoothSyncEngine {
       clearInterval(this.clockPingTimer);
       this.clockPingTimer = null;
     }
+    if (this.playbackScheduleTimer) {
+      clearTimeout(this.playbackScheduleTimer);
+      this.playbackScheduleTimer = null;
+    }
     this.status = 'IDLE';
     this.connectedPeers.clear();
     this.pendingPeers.clear();
     this.failedPinAttempts.clear();
     this.security.reset();
     this.drift.reset();
+    await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
     await AirBeatsNative?.stopBluetoothSession?.().catch(() => {});
     this.emitUiSnapshot();
   }

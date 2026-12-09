@@ -21,7 +21,7 @@ export const locationTop10Store = {
   buildKey(location) {
     const cc = String(location?.countryCode || 'IN').toUpperCase();
     const state = String(location?.state || '').trim();
-    return `${cc}|${state}`;
+    return `v2|${cc}|${state}`;
   },
 
   async loadAll() {

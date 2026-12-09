@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -27,6 +27,8 @@ import {
 import { getCountryDisplayName } from '../../services/locationStore';
 import { COLORS, RADII } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
+
+const HOME_PAGE_CHUNK = 25;
 
 function getInitials(name) {
   return String(name || 'A')
@@ -67,7 +69,9 @@ export function HomeScreen({ navigation }) {
   const { currentTrack, recentTracks, playTrack } = usePlayer();
   const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
 
+  const flatListRef = useRef(null);
   const [topTracks, setTopTracks] = useState([]);
+  const [visibleCount, setVisibleCount] = useState(HOME_PAGE_CHUNK);
   const [famousAuthors, setFamousAuthors] = useState(() => getAuthorsForLocation(location));
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -82,8 +86,9 @@ export function HomeScreen({ navigation }) {
         .catch(() => {});
 
       try {
-        const locationTop10 = await musicApi.getFeatured(10, location, { forceRefresh });
-        setTopTracks(locationTop10);
+        const locationHits = await musicApi.getFeatured(300, location, { forceRefresh });
+        setTopTracks(locationHits);
+        setVisibleCount(HOME_PAGE_CHUNK);
       } catch {
         Alert.alert('Notice', 'Unable to load tracks right now.');
       } finally {
@@ -99,115 +104,192 @@ export function HomeScreen({ navigation }) {
     loadData({ forceRefresh: false });
   }, [loadData]);
 
-  const renderHomeHeader = () => (
-    <View style={styles.sectionsWrap}>
-      <View style={styles.sectionBlock}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Recently Played</Text>
-          {recentTracks.length > 0 && (
-            <Text style={styles.sectionMeta}>{recentTracks.length}/10</Text>
+  const visibleTracks = useMemo(
+    () => topTracks.slice(0, visibleCount),
+    [topTracks, visibleCount]
+  );
+
+  const hasMore = visibleCount < topTracks.length;
+
+  const handleLoadMore = useCallback(() => {
+    setVisibleCount((prev) => Math.min(topTracks.length, prev + HOME_PAGE_CHUNK));
+  }, [topTracks.length]);
+
+  const handlePlayRow = useCallback(
+    (track) => {
+      playTrack(track, topTracks);
+    },
+    [playTrack, topTracks]
+  );
+
+  const keyExtractor = useCallback((item, idx) => `${item.id}-${idx}`, []);
+
+  const renderTrackItem = useCallback(
+    ({ item, index }) => (
+      <TrackRow
+        track={item}
+        rank={index + 1}
+        isActive={currentTrack?.id === item.id}
+        isFavorite={isFavorite(item.id)}
+        onPlay={handlePlayRow}
+        onToggleFavorite={toggleFavorite}
+        onAddToPlaylist={openAddToPlaylist}
+      />
+    ),
+    [currentTrack?.id, isFavorite, handlePlayRow, toggleFavorite, openAddToPlaylist]
+  );
+
+  const jumpToAuthors = useCallback(() => {
+    flatListRef.current?.scrollToEnd({ animated: true });
+  }, []);
+
+  const renderHomeHeader = useMemo(
+    () => (
+      <View style={styles.sectionsWrap}>
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Recently Played</Text>
+            {recentTracks.length > 0 && (
+              <Text style={styles.sectionMeta}>{recentTracks.length}/10</Text>
+            )}
+          </View>
+
+          {recentTracks.length === 0 ? (
+            <Text style={styles.recentEmpty}>
+              Songs you play will appear here for quick replay.
+            </Text>
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.recentCarousel}
+            >
+              {recentTracks.map((item, idx) => {
+                const active = currentTrack?.id === item.id;
+                return (
+                  <TouchableOpacity
+                    key={`${item.id}-${idx}`}
+                    style={styles.recentTile}
+                    onPress={() => playTrack(item, recentTracks)}
+                    activeOpacity={0.8}
+                  >
+                    {item.albumArtUrl ? (
+                      <Image source={{ uri: item.albumArtUrl }} style={styles.recentTileArt} />
+                    ) : (
+                      <View style={styles.recentTileArtFallback}>
+                        <Ionicons name="musical-notes" size={24} color={COLORS.textMuted} />
+                      </View>
+                    )}
+                    <Text
+                      style={[styles.recentTileTitle, active && { color: COLORS.primary }]}
+                      numberOfLines={1}
+                    >
+                      {item.title}
+                    </Text>
+                    <Text style={styles.recentTileSub} numberOfLines={1}>
+                      {item.artistName} • {formatDurationMs(item.durationMs)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           )}
         </View>
 
-        {recentTracks.length === 0 ? (
-          <Text style={styles.recentEmpty}>
-            Songs you play will appear here for quick replay.
-          </Text>
-        ) : (
+        <View style={styles.featuredHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sectionTitle}>Top Hits in {location.state}</Text>
+            <Text style={styles.locationSub}>
+              {countryDisplay} • {topTracks.length} songs • Pull down to refresh
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+            <TouchableOpacity style={styles.authorsJumpBtn} onPress={jumpToAuthors}>
+              <Text style={styles.authorsJumpText}>Authors</Text>
+            </TouchableOpacity>
+            {topTracks.length > 0 && (
+              <TouchableOpacity
+                style={styles.playTopBtn}
+                onPress={() => playTrack(topTracks[0], topTracks)}
+              >
+                <Ionicons name="play" size={14} color={COLORS.bg} />
+                <Text style={styles.playTopText}>Play All</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </View>
+    ),
+    [
+      recentTracks,
+      currentTrack?.id,
+      location.state,
+      countryDisplay,
+      topTracks,
+      playTrack,
+      jumpToAuthors,
+    ]
+  );
+
+  const renderAuthorsFooter = useMemo(
+    () => (
+      <View>
+        {hasMore && (
+          <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore}>
+            <Text style={styles.loadMoreText}>
+              Load More Hits ({topTracks.length - visibleCount} remaining)
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        <View style={styles.authorsSection}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Famous Authors in {location.state}</Text>
+            <Text style={styles.sectionMeta}>{countryDisplay}</Text>
+          </View>
+
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.recentCarousel}
+            contentContainerStyle={styles.authorsCarousel}
           >
-            {recentTracks.map((item, idx) => {
-              const active = currentTrack?.id === item.id;
-              return (
-                <TouchableOpacity
-                  key={`${item.id}-${idx}`}
-                  style={styles.recentTile}
-                  onPress={() => playTrack(item, recentTracks)}
-                  activeOpacity={0.8}
-                >
-                  {item.albumArtUrl ? (
-                    <Image source={{ uri: item.albumArtUrl }} style={styles.recentTileArt} />
-                  ) : (
-                    <View style={styles.recentTileArtFallback}>
-                      <Ionicons name="musical-notes" size={24} color={COLORS.textMuted} />
-                    </View>
-                  )}
-                  <Text
-                    style={[styles.recentTileTitle, active && { color: COLORS.primary }]}
-                    numberOfLines={1}
-                  >
-                    {item.title}
-                  </Text>
-                  <Text style={styles.recentTileSub} numberOfLines={1}>
-                    {item.artistName} • {formatDurationMs(item.durationMs)}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+            {famousAuthors.map((author) => (
+              <TouchableOpacity
+                key={author.name}
+                style={styles.authorCard}
+                onPress={() =>
+                  navigation.navigate('AuthorProfile', {
+                    author: { ...author, location },
+                  })
+                }
+                activeOpacity={0.8}
+              >
+                <AuthorAvatar imageUrl={author.imageUrl} name={author.name} />
+                <Text style={styles.authorName} numberOfLines={1}>
+                  {author.name}
+                </Text>
+                <Text style={styles.authorRole} numberOfLines={1}>
+                  {author.role}
+                </Text>
+                <Text style={styles.authorBio} numberOfLines={2}>
+                  {author.bio}
+                </Text>
+              </TouchableOpacity>
+            ))}
           </ScrollView>
-        )}
-      </View>
-
-      <View style={styles.featuredHeader}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.sectionTitle}>Top 10 in {location.state}</Text>
-          <Text style={styles.locationSub}>
-            {countryDisplay} • Pull down to refresh manually
-          </Text>
         </View>
-        {topTracks.length > 0 && (
-          <TouchableOpacity
-            style={styles.playTopBtn}
-            onPress={() => playTrack(topTracks[0], topTracks)}
-          >
-            <Ionicons name="play" size={14} color={COLORS.bg} />
-            <Text style={styles.playTopText}>Play All</Text>
-          </TouchableOpacity>
-        )}
       </View>
-    </View>
-  );
-
-  const renderAuthorsFooter = () => (
-    <View style={styles.authorsSection}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Famous Authors in {location.state}</Text>
-        <Text style={styles.sectionMeta}>{countryDisplay}</Text>
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.authorsCarousel}
-      >
-        {famousAuthors.map((author) => (
-          <TouchableOpacity
-            key={author.name}
-            style={styles.authorCard}
-            onPress={() =>
-              navigation.navigate('AuthorProfile', {
-                author: { ...author, location },
-              })
-            }
-            activeOpacity={0.8}
-          >
-            <AuthorAvatar imageUrl={author.imageUrl} name={author.name} />
-            <Text style={styles.authorName} numberOfLines={1}>
-              {author.name}
-            </Text>
-            <Text style={styles.authorRole} numberOfLines={1}>
-              {author.role}
-            </Text>
-            <Text style={styles.authorBio} numberOfLines={2}>
-              {author.bio}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-    </View>
+    ),
+    [
+      hasMore,
+      handleLoadMore,
+      topTracks.length,
+      visibleCount,
+      location,
+      countryDisplay,
+      famousAuthors,
+      navigation,
+    ]
   );
 
   return (
@@ -245,16 +327,23 @@ export function HomeScreen({ navigation }) {
         <View style={styles.center}>
           <ActivityIndicator size="large" color={COLORS.primary} />
           <Text style={styles.loadingHint}>
-            Loading Top 10 for {location.state}, {countryDisplay}...
+            Loading Top Hits for {location.state}, {countryDisplay}...
           </Text>
         </View>
       ) : (
         <FlatList
-          data={topTracks}
-          keyExtractor={(item, idx) => `${item.id}-${idx}`}
+          ref={flatListRef}
+          data={visibleTracks}
+          keyExtractor={keyExtractor}
           contentContainerStyle={styles.list}
           ListHeaderComponent={renderHomeHeader}
           ListFooterComponent={renderAuthorsFooter}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews
+          onEndReachedThreshold={0.45}
+          onEndReached={hasMore ? handleLoadMore : undefined}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -265,17 +354,7 @@ export function HomeScreen({ navigation }) {
               tintColor={COLORS.primary}
             />
           }
-          renderItem={({ item, index }) => (
-            <TrackRow
-              track={item}
-              rank={index + 1}
-              isActive={currentTrack?.id === item.id}
-              isFavorite={isFavorite(item.id)}
-              onPlay={(t) => playTrack(t, topTracks)}
-              onToggleFavorite={toggleFavorite}
-              onAddToPlaylist={openAddToPlaylist}
-            />
-          )}
+          renderItem={renderTrackItem}
         />
       )}
     </SafeAreaView>
@@ -380,6 +459,30 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
   },
   playTopText: { color: COLORS.bg, fontSize: 12.5, fontWeight: '700' },
+  authorsJumpBtn: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderColor: COLORS.borderSubtle,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: RADII.pill,
+  },
+  authorsJumpText: { color: COLORS.text, fontSize: 12, fontWeight: '600' },
+  loadMoreBtn: {
+    marginTop: 14,
+    marginBottom: 4,
+    backgroundColor: COLORS.surfaceElevated,
+    borderColor: COLORS.borderSubtle,
+    borderWidth: 1,
+    borderRadius: RADII.pill,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  loadMoreText: {
+    color: COLORS.primary,
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
   authorsSection: {
     marginTop: 22,
     paddingHorizontal: 4,
