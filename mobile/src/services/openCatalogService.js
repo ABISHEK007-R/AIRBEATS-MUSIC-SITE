@@ -7,9 +7,11 @@ import {
 import { mediaSafety } from '../utils/mediaSafety';
 import { decryptSaavnMediaUrl } from '../utils/saavnCrypto';
 import {
+  areTitlesDuplicateOrVariant,
   detectTrackLanguage,
   inferTrackMood,
   languagesStrictlyMatch,
+  normalizeTitleForComparison,
 } from '../utils/trackIntelligence';
 import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
 import { locationTop10Store } from './locationTop10Store';
@@ -552,15 +554,30 @@ export const trackScoringPipeline = new ScoringPipeline()
     },
   });
 
-function isEligibleNextSong(candidate, finishedTrack, excludedBaseKeys) {
-  if (!candidate) return false;
+function isEligibleNextSong(candidate, finishedTrack, excludedTitlesOrKeys) {
+  if (!candidate || !finishedTrack) return false;
   if (String(candidate.id) === String(finishedTrack.id)) return false;
   if (finishedTrack.externalTrackId && candidate.externalTrackId === finishedTrack.externalTrackId) {
     return false;
   }
+
+  const excludedArr = excludedTitlesOrKeys instanceof Set
+    ? Array.from(excludedTitlesOrKeys)
+    : Array.isArray(excludedTitlesOrKeys)
+      ? excludedTitlesOrKeys
+      : [];
+
   const candBase = getBaseSongKey(candidate.title);
   const finBase = getBaseSongKey(finishedTrack.title);
-  if (candBase && (candBase === finBase || excludedBaseKeys.has(candBase))) {
+  if (candBase && finBase && candBase === finBase) {
+    return false;
+  }
+  const candNorm = normalizeTitleForComparison(candidate.title);
+  const finNorm = normalizeTitleForComparison(finishedTrack.title);
+  if (candNorm && finNorm && candNorm === finNorm) {
+    return false;
+  }
+  if (areTitlesDuplicateOrVariant(candidate.title, finishedTrack.title, excludedArr)) {
     return false;
   }
   if (mediaSafety.hasUnoriginalModifier(candidate.title, '')) {
@@ -578,15 +595,15 @@ function scoreRecommendation(candidate, finishedTrack) {
   const finArtist = extractPrimaryArtist(finishedTrack.artistName).toLowerCase();
   const candArtist = String(candidate.artistName || '').toLowerCase();
 
-  let score = candidate.popularityScore || 60;
+  let score = Math.min(40, Math.round((candidate.popularityScore || 60) / 2));
   if (finArtist && finArtist !== 'unknown artist' && candArtist.includes(finArtist)) {
-    score += 75;
-  }
-  if (finMood && candMood === finMood) {
-    score += 45;
+    score += 120;
   }
   if (finGenre && candGenre && (candGenre.includes(finGenre) || finGenre.includes(candGenre))) {
-    score += 35;
+    score += 65;
+  }
+  if (finMood && candMood === finMood) {
+    score += 55;
   }
   return score;
 }
@@ -599,21 +616,32 @@ export const recommendationRegistry = new RecommendationStrategyRegistry()
       const artist = extractPrimaryArtist(finishedTrack.artistName);
       const lang = detectTrackLanguage(finishedTrack);
       if (!artist || artist.toLowerCase() === 'unknown artist') return null;
-      const query = lang !== 'unknown' ? `${artist} ${lang}` : artist;
-      const cc = (location?.countryCode || 'IN').toUpperCase();
-      const tracks = await fetchSaavnFullTracks(query, cc, 18);
-      const eligible = tracks
-        .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
-        .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack));
-      if (eligible.length > 0) return eligible[0];
 
-      const authorList = await service.searchAuthorSongs(artist, '', location, 16);
-      return (
-        authorList
-          .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
-          .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack))[0] ||
-        null
-      );
+      const cc = (location?.countryCode || 'IN').toUpperCase();
+      const queries = lang !== 'unknown' ? [`${artist} ${lang}`, artist] : [artist];
+      const batches = await Promise.all([
+        fetchSaavnFullTracks(queries[0], cc, 24),
+        lang === 'english' ? fetchAudiusTracks(artist, 12) : Promise.resolve([]),
+        service.searchAuthorSongs(artist, '', location, 20),
+      ]);
+
+      const eligible = [];
+      const seenIds = new Set();
+      for (const track of batches.flat()) {
+        if (!track || seenIds.has(String(track.id))) continue;
+        seenIds.add(String(track.id));
+        const candArtist = String(track.artistName || '').toLowerCase();
+        const artistFirst = artist.toLowerCase();
+        if (!candArtist.includes(artistFirst)) continue;
+        if (isEligibleNextSong(track, finishedTrack, excludedBaseKeys)) {
+          eligible.push(track);
+        }
+      }
+
+      if (eligible.length === 0) return null;
+      return eligible.sort(
+        (a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack)
+      )[0];
     },
   })
   .registerStrategy({
@@ -621,31 +649,55 @@ export const recommendationRegistry = new RecommendationStrategyRegistry()
     priority: 80,
     findNext: async ({ finishedTrack, excludedBaseKeys, location }) => {
       const lang = detectTrackLanguage(finishedTrack);
+      if (lang === 'unknown') return null;
+
       const mood = inferTrackMood(finishedTrack);
-      const genre = mediaSafety.sanitizeText(finishedTrack.genre || '', 40, '');
-      const queryParts = [lang !== 'unknown' ? lang : '', mood !== 'Balanced' ? mood : '', genre, 'hits']
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-      if (!queryParts) return null;
+      const rawGenre = mediaSafety.sanitizeText(finishedTrack.genre || '', 40, '');
+      const cleanGenre =
+        rawGenre && !['official audio', 'official full audio'].includes(rawGenre.toLowerCase())
+          ? rawGenre
+          : '';
+      const moodTerm = mood !== 'Balanced' ? mood : '';
+
+      const primaryQuery = [lang, moodTerm, cleanGenre, 'songs'].filter(Boolean).join(' ').trim();
+      const fallbackQuery = [lang, moodTerm || 'melody', 'hits'].filter(Boolean).join(' ').trim();
 
       const cc = (location?.countryCode || 'IN').toUpperCase();
-      const tracks = await fetchSaavnFullTracks(queryParts, cc, 20);
-      const eligible = tracks
-        .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
-        .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack));
-      return eligible[0] || null;
+      const [saavnPrimary, saavnFallback, audiusEnglish] = await Promise.all([
+        fetchSaavnFullTracks(primaryQuery, cc, 24),
+        fallbackQuery !== primaryQuery ? fetchSaavnFullTracks(fallbackQuery, cc, 18) : Promise.resolve([]),
+        lang === 'english' ? fetchAudiusTracks(`${moodTerm} ${cleanGenre}`.trim() || 'pop', 14) : Promise.resolve([]),
+      ]);
+
+      const eligible = [...saavnPrimary, ...saavnFallback, ...audiusEnglish].filter((t) =>
+        isEligibleNextSong(t, finishedTrack, excludedBaseKeys)
+      );
+      if (eligible.length === 0) return null;
+
+      return eligible.sort(
+        (a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack)
+      )[0];
     },
   })
   .registerStrategy({
-    id: 'regional-same-language-fallback',
+    id: 'regional-same-language-genre-mood',
     priority: 40,
     findNext: async ({ finishedTrack, excludedBaseKeys, location, service }) => {
+      const lang = detectTrackLanguage(finishedTrack);
+      if (lang === 'unknown') return null;
       const regionalTop = await service.getLocationTop10(location);
+      const finMood = inferTrackMood(finishedTrack).toLowerCase();
+      const finGenre = String(finishedTrack.genre || '').toLowerCase();
+
+      const eligible = regionalTop.filter((t) => {
+        if (!isEligibleNextSong(t, finishedTrack, excludedBaseKeys)) return false;
+        const sameMood = inferTrackMood(t).toLowerCase() === finMood;
+        const candGenre = String(t.genre || '').toLowerCase();
+        const sameGenre = Boolean(finGenre && candGenre && (candGenre.includes(finGenre) || finGenre.includes(candGenre)));
+        return sameMood || sameGenre;
+      });
       return (
-        regionalTop
-          .filter((t) => isEligibleNextSong(t, finishedTrack, excludedBaseKeys))
-          .sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack))[0] ||
+        eligible.sort((a, b) => scoreRecommendation(b, finishedTrack) - scoreRecommendation(a, finishedTrack))[0] ||
         null
       );
     },

@@ -9,6 +9,8 @@ export function BluetoothSyncProvider({ children }) {
     credentials: {},
     connectedPeers: [],
     pendingPeers: [],
+    discoveredDevices: [],
+    isScanning: false,
     rttMs: 0,
     clockOffsetMs: 0,
     extraEvent: null,
@@ -28,6 +30,11 @@ export function BluetoothSyncProvider({ children }) {
   const rejectPeer = useCallback((addr) => bluetoothSyncService.rejectPendingPeer(addr), []);
   const kickPeer = useCallback((addr) => bluetoothSyncService.kickPeer(addr), []);
   const listPairedDevices = useCallback(() => bluetoothSyncService.listPairedDevices(), []);
+  const startDiscovery = useCallback(() => bluetoothSyncService.startDiscovery(), []);
+  const stopDiscovery = useCallback(() => bluetoothSyncService.stopDiscovery(), []);
+  const promptEnableBluetooth = useCallback(() => bluetoothSyncService.promptEnableBluetooth(), []);
+  const openLocationSettings = useCallback(() => bluetoothSyncService.openLocationSettings(), []);
+  const requestHostDiscoverable = useCallback((sec) => bluetoothSyncService.requestHostDiscoverable(sec), []);
   const getDeviceStatus = useCallback(() => bluetoothSyncService.getDeviceStatus(), []);
 
   const value = useMemo(
@@ -42,6 +49,11 @@ export function BluetoothSyncProvider({ children }) {
       rejectPeer,
       kickPeer,
       listPairedDevices,
+      startDiscovery,
+      stopDiscovery,
+      promptEnableBluetooth,
+      openLocationSettings,
+      requestHostDiscoverable,
       getDeviceStatus,
     }),
     [
@@ -53,6 +65,11 @@ export function BluetoothSyncProvider({ children }) {
       rejectPeer,
       kickPeer,
       listPairedDevices,
+      startDiscovery,
+      stopDiscovery,
+      promptEnableBluetooth,
+      openLocationSettings,
+      requestHostDiscoverable,
       getDeviceStatus,
     ]
   );

@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Modal,
   ScrollView,
   StyleSheet,
@@ -23,6 +24,8 @@ export function BluetoothSyncModal({ visible, onClose }) {
     credentials,
     connectedPeers,
     pendingPeers,
+    discoveredDevices,
+    isScanning,
     rttMs,
     extraEvent,
     startHosting,
@@ -32,39 +35,61 @@ export function BluetoothSyncModal({ visible, onClose }) {
     rejectPeer,
     kickPeer,
     listPairedDevices,
+    startDiscovery,
+    stopDiscovery,
+    promptEnableBluetooth,
+    openLocationSettings,
+    requestHostDiscoverable,
     getDeviceStatus,
   } = useBluetoothSync();
 
-  const [pairedDevices, setPairedDevices] = useState([]);
   const [selectedAddress, setSelectedAddress] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [loadingDevices, setLoadingDevices] = useState(false);
+  const [scanError, setScanError] = useState('');
   const [btStatus, setBtStatus] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const refreshDevices = async () => {
+  const runNearbyScan = useCallback(async () => {
     setLoadingDevices(true);
+    setScanError('');
     try {
       const info = await getDeviceStatus();
       setBtStatus(info);
-      if (info?.enabled) {
-        const list = await listPairedDevices();
-        setPairedDevices(list);
-      } else {
-        setPairedDevices([]);
+      if (!info?.enabled) {
+        return;
       }
+      await listPairedDevices().catch(() => {});
+      await startDiscovery();
     } catch (err) {
-      Alert.alert('Bluetooth', err.message || 'Unable to inspect paired devices.');
+      setScanError(err.message || 'Unable to scan nearby Bluetooth devices.');
     } finally {
       setLoadingDevices(false);
     }
-  };
+  }, [getDeviceStatus, listPairedDevices, startDiscovery]);
 
   useEffect(() => {
-    if (visible) {
-      refreshDevices();
+    if (!visible) {
+      stopDiscovery().catch(() => {});
+      return undefined;
     }
-  }, [visible]);
+    runNearbyScan();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && visible) {
+        runNearbyScan();
+      }
+    });
+    return () => {
+      sub.remove();
+      stopDiscovery().catch(() => {});
+    };
+  }, [visible, runNearbyScan, stopDiscovery]);
+
+  useEffect(() => {
+    if (visible && extraEvent?.btStateChanged) {
+      runNearbyScan();
+    }
+  }, [visible, extraEvent?.btStateChanged, runNearbyScan]);
 
   const handleHostStart = async () => {
     setBusy(true);
@@ -79,16 +104,38 @@ export function BluetoothSyncModal({ visible, onClose }) {
 
   const handleJoinHost = async () => {
     if (!selectedAddress) {
-      Alert.alert('Select Host', 'Tap a paired Bluetooth host device first.');
+      Alert.alert('Select Host', 'Tap a nearby or paired Bluetooth host device first.');
       return;
     }
+    const chosen = discoveredDevices.find((d) => d.address === selectedAddress);
+    let targetAddress = selectedAddress;
+
+    if (chosen && chosen.connectable === false) {
+      // Look for a Classic/Paired entry matching the same advertised AirBeats device name
+      const classicMatch = discoveredDevices.find(
+        (d) =>
+          d.connectable &&
+          d.address !== chosen.address &&
+          d.name.toLowerCase() === chosen.name.toLowerCase()
+      );
+      if (classicMatch) {
+        targetAddress = classicMatch.address;
+      } else {
+        Alert.alert(
+          'Make Host Visible',
+          `"${chosen.name}" was spotted over BLE. Tap "Make Host Visible" on the Host phone (or pair it once in Bluetooth Settings) and re-scan so Classic RFCOMM can connect.`
+        );
+        return;
+      }
+    }
+
     if (pinInput.trim().length < 4) {
       Alert.alert('Pairing PIN', 'Enter the 6-digit PIN shown on the Host device.');
       return;
     }
     setBusy(true);
     try {
-      await joinHost({ hostAddress: selectedAddress, pairingPin: pinInput.trim() });
+      await joinHost({ hostAddress: targetAddress, pairingPin: pinInput.trim() });
     } catch (err) {
       Alert.alert('Connection Failed', err.message || 'Make sure the Host started the session first.');
     } finally {
@@ -127,11 +174,43 @@ export function BluetoothSyncModal({ visible, onClose }) {
           {btStatus && !btStatus.enabled && (
             <View style={styles.alertBox}>
               <Ionicons name="bluetooth-outline" size={16} color={COLORS.danger} />
-              <Text style={styles.alertText}>
-                Bluetooth appears turned off. Enable Bluetooth and pair devices in Android Settings first.
-              </Text>
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={styles.alertText}>
+                  Bluetooth is turned off. Turn on Bluetooth to host or discover nearby devices.
+                </Text>
+                <TouchableOpacity
+                  style={styles.inlineActionBtn}
+                  onPress={() => promptEnableBluetooth().catch(() => {})}
+                >
+                  <Text style={styles.inlineActionText}>Turn On Bluetooth</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
+
+          {btStatus && btStatus.enabled && btStatus.locationEnabled === false && (
+            <View style={styles.alertBox}>
+              <Ionicons name="location-outline" size={16} color={COLORS.danger} />
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={styles.alertText}>
+                  Location is turned off. Android requires Location Services ON to discover nearby active Bluetooth devices.
+                </Text>
+                <TouchableOpacity
+                  style={styles.inlineActionBtn}
+                  onPress={() => openLocationSettings().catch(() => {})}
+                >
+                  <Text style={styles.inlineActionText}>Enable Location</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {scanError ? (
+            <View style={styles.alertBox}>
+              <Ionicons name="alert-circle-outline" size={16} color={COLORS.danger} />
+              <Text style={styles.alertText}>{scanError}</Text>
+            </View>
+          ) : null}
 
           {isHosting ? (
             <View style={styles.card}>
@@ -149,8 +228,15 @@ export function BluetoothSyncModal({ visible, onClose }) {
                 </View>
               </View>
               <Text style={styles.hint}>
-                Share this Pairing PIN with nearby paired phones. Play any song on this Host to stream & sync across approved devices.
+                Share this Pairing PIN with nearby phones. Play any song on this Host to stream & sync across approved devices.
               </Text>
+
+              <TouchableOpacity
+                style={styles.joinBtn}
+                onPress={() => requestHostDiscoverable(300).catch(() => {})}
+              >
+                <Text style={styles.joinBtnText}>Make Host Visible to Nearby Phones (5 min)</Text>
+              </TouchableOpacity>
 
               {pendingPeers.length > 0 && (
                 <View style={styles.subBlock}>
@@ -181,7 +267,7 @@ export function BluetoothSyncModal({ visible, onClose }) {
               <View style={styles.subBlock}>
                 <Text style={styles.subTitle}>Connected Listeners ({connectedPeers.length})</Text>
                 {connectedPeers.length === 0 ? (
-                  <Text style={styles.muted}>Waiting for paired devices to join...</Text>
+                  <Text style={styles.muted}>Waiting for nearby phones to join...</Text>
                 ) : (
                   connectedPeers.map((peer) => (
                     <View key={peer.address} style={styles.peerRow}>
@@ -224,7 +310,7 @@ export function BluetoothSyncModal({ visible, onClose }) {
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Host a Group Session</Text>
                 <Text style={styles.hint}>
-                  Create a secured Bluetooth RFCOMM session so friends’ phones play in sync with yours.
+                  Create a secured Bluetooth RFCOMM + BLE session so friends’ phones discover yours and play in sync.
                 </Text>
                 <TouchableOpacity
                   style={styles.primaryBtn}
@@ -244,22 +330,45 @@ export function BluetoothSyncModal({ visible, onClose }) {
 
               <View style={styles.card}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle}>Join a Paired Host</Text>
-                  <TouchableOpacity onPress={refreshDevices}>
-                    <Ionicons name="refresh" size={18} color={COLORS.primary} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={styles.cardTitle}>Nearby & Paired Devices</Text>
+                    {(loadingDevices || isScanning) && (
+                      <ActivityIndicator size="small" color={COLORS.primary} />
+                    )}
+                  </View>
+                  <TouchableOpacity
+                    style={styles.scanChip}
+                    onPress={isScanning ? () => stopDiscovery().catch(() => {}) : runNearbyScan}
+                  >
+                    <Ionicons
+                      name={isScanning ? 'stop-circle-outline' : 'scan-outline'}
+                      size={15}
+                      color={COLORS.primary}
+                    />
+                    <Text style={styles.scanChipText}>
+                      {isScanning ? 'Stop Scan' : 'Scan Nearby'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
 
-                {loadingDevices ? (
-                  <ActivityIndicator color={COLORS.primary} style={{ marginVertical: 14 }} />
-                ) : pairedDevices.length === 0 ? (
+                {discoveredDevices.length === 0 ? (
                   <Text style={styles.muted}>
-                    No paired Bluetooth devices found. Pair phones in Android Bluetooth Settings first.
+                    {isScanning
+                      ? 'Scanning nearby active Bluetooth & BLE devices...'
+                      : 'No active nearby or paired Bluetooth devices found yet. Ensure Bluetooth is ON and tap Scan Nearby.'}
                   </Text>
                 ) : (
                   <View style={styles.deviceList}>
-                    {pairedDevices.map((dev) => {
+                    {discoveredDevices.map((dev) => {
                       const active = selectedAddress === dev.address;
+                      const badgeText = dev.isAirBeatsHost
+                        ? 'AirBeats Host'
+                        : dev.paired
+                        ? 'Paired'
+                        : dev.transport === 'BLE'
+                        ? 'BLE Nearby'
+                        : 'Nearby Active';
+
                       return (
                         <TouchableOpacity
                           key={dev.address}
@@ -267,13 +376,23 @@ export function BluetoothSyncModal({ visible, onClose }) {
                           onPress={() => setSelectedAddress(dev.address)}
                         >
                           <Ionicons
-                            name="phone-portrait-outline"
+                            name={dev.isAirBeatsHost ? 'radio' : 'phone-portrait-outline'}
                             size={18}
-                            color={active ? COLORS.primary : COLORS.textMuted}
+                            color={active || dev.isAirBeatsHost ? COLORS.primary : COLORS.textMuted}
                           />
                           <View style={{ flex: 1 }}>
                             <Text style={styles.peerName}>{dev.name}</Text>
-                            <Text style={styles.peerSub}>{dev.address}</Text>
+                            <Text style={styles.peerSub}>
+                              {dev.address} • {dev.rssi} dBm
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.badgePill,
+                              dev.isAirBeatsHost && styles.badgeHost,
+                            ]}
+                          >
+                            <Text style={styles.badgeText}>{badgeText}</Text>
                           </View>
                           {active && (
                             <Ionicons name="checkmark-circle" size={18} color={COLORS.primary} />
@@ -345,13 +464,21 @@ const styles = StyleSheet.create({
   securityText: { flex: 1, color: COLORS.text, fontSize: 12, lineHeight: 17 },
   alertBox: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
     backgroundColor: 'rgba(239, 68, 68, 0.14)',
     padding: 12,
     borderRadius: RADII.tile,
   },
-  alertText: { flex: 1, color: '#FCA5A5', fontSize: 12.5 },
+  alertText: { flex: 1, color: '#FCA5A5', fontSize: 12.5, lineHeight: 17 },
+  inlineActionBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.xs,
+  },
+  inlineActionText: { color: COLORS.bg, fontSize: 12, fontWeight: '700' },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: RADII.card,
@@ -362,6 +489,16 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: COLORS.text, fontSize: 16.5, fontWeight: '700' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  scanChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primaryMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  scanChipText: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
   hint: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
   muted: { color: COLORS.textSubtle, fontSize: 12.5 },
   credsBox: {
@@ -386,6 +523,16 @@ const styles = StyleSheet.create({
   },
   peerName: { color: COLORS.text, fontSize: 14, fontWeight: '600' },
   peerSub: { color: COLORS.textMuted, fontSize: 11.5 },
+  badgePill: {
+    backgroundColor: COLORS.surfaceElevated,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.xs,
+  },
+  badgeHost: {
+    backgroundColor: COLORS.primaryMuted,
+  },
+  badgeText: { color: COLORS.text, fontSize: 10.5, fontWeight: '700' },
   approveBtn: {
     backgroundColor: COLORS.primary,
     paddingHorizontal: 11,
@@ -442,8 +589,9 @@ const styles = StyleSheet.create({
     borderRadius: RADII.tile,
     paddingVertical: 12,
     alignItems: 'center',
+    paddingHorizontal: 10,
   },
-  joinBtnText: { color: COLORS.primary, fontWeight: '700', fontSize: 14.5 },
+  joinBtnText: { color: COLORS.primary, fontWeight: '700', fontSize: 14 },
   stopBtn: {
     backgroundColor: 'rgba(239, 68, 68, 0.16)',
     borderRadius: RADII.tile,
@@ -452,3 +600,4 @@ const styles = StyleSheet.create({
   },
   stopText: { color: COLORS.danger, fontWeight: '700', fontSize: 14 },
 });
+

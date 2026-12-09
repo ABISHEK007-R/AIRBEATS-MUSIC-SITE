@@ -177,7 +177,7 @@ export function SearchScreen({ navigation }) {
               track={item}
               isActive={currentTrack?.id === item.id}
               isFavorite={isFavorite(item.id)}
-              onPlay={(t) => playTrack(t, results)}
+              onPlay={(t) => playTrack(t, [t], { source: 'search' })}
               onToggleFavorite={toggleFavorite}
               onAddToPlaylist={openAddToPlaylist}
             />

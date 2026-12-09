@@ -6,7 +6,12 @@ import { audioManager } from '../services/audioManager';
 import { bluetoothSyncService } from '../services/bluetoothSyncService';
 import { listeningHistoryStore } from '../services/listeningHistoryStore';
 import { extractPrimaryArtist, getBaseSongKey } from '../services/openCatalogService';
-import { inferTrackMood, languagesStrictlyMatch } from '../utils/trackIntelligence';
+import { mediaSafety } from '../utils/mediaSafety';
+import {
+  areTitlesDuplicateOrVariant,
+  inferTrackMood,
+  languagesStrictlyMatch,
+} from '../utils/trackIntelligence';
 
 const PlayerContext = createContext(null);
 const PlayerProgressContext = createContext({ positionSec: 0, durationSec: 0, isBuffering: false });
@@ -49,11 +54,32 @@ export function PlayerProvider({ children }) {
     listeningHistoryStore.load().then(setRecentTracks).catch(() => {});
   }, []);
 
-  const prefetchNextTrack = useCallback((list, index) => {
+  const prefetchedSmartNextRef = useRef({ forTrackId: null, nextTrack: null });
+
+  const prefetchNextTrack = useCallback((list, index, reqSeq) => {
     const candidate = list?.[index + 1];
     if (candidate?.playbackUrl) {
       musicApi.getStreamAccess(candidate).catch(() => {});
+      return;
     }
+
+    const current = list?.[index];
+    if (!current || bluetoothSyncService.status === 'CONNECTED') return;
+
+    const recentTitles = recentTracksRef.current.map((t) => t.title).filter(Boolean);
+    const excluded = new Set([current.title, getBaseSongKey(current.title), ...recentTitles].filter(Boolean));
+    musicApi
+      .findRelatedNextTrack(current, excluded, locationRef.current)
+      .then((related) => {
+        if (!related || reqSeq !== playRequestSeqRef.current) return;
+        if (areTitlesDuplicateOrVariant(related.title, current.title, recentTitles)) return;
+        if (!languagesStrictlyMatch(current, related)) return;
+        prefetchedSmartNextRef.current = { forTrackId: String(current.id), nextTrack: related };
+        if (related.playbackUrl) {
+          musicApi.getStreamAccess(related).catch(() => {});
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const startTrackAtIndex = useCallback(
@@ -105,7 +131,7 @@ export function PlayerProvider({ children }) {
           setIsPlaying(false);
         }
 
-        prefetchNextTrack(list, index);
+        prefetchNextTrack(list, index, reqSeq);
 
         const updatedHistory = await listeningHistoryStore.record(target);
         setRecentTracks([...updatedHistory]);
@@ -142,24 +168,31 @@ export function PlayerProvider({ children }) {
     const finishedBase = getBaseSongKey(finishedTrack.title);
     const finishedArtist = extractPrimaryArtist(finishedTrack.artistName).toLowerCase();
     const finishedMood = inferTrackMood(finishedTrack).toLowerCase();
+    const finishedGenre = String(finishedTrack.genre || '').toLowerCase();
+    const recentTitles = recentTracksRef.current.map((t) => t.title).filter(Boolean);
     const recentBaseSet = new Set(recentTracksRef.current.map((t) => getBaseSongKey(t.title)));
 
-    // 1. Scan remaining queue strictly keeping the same language & excluding same-song remixes/covers
+    // 1. Scan remaining queue strictly keeping the exact same language & excluding duplicate titles/remixes
     const remaining = q
       .map((item, idx) => ({ item, idx }))
       .filter(({ item, idx }) => {
         if (idx <= finishedIdx) return false;
-        const base = getBaseSongKey(item.title);
-        if (finishedBase && base === finishedBase) return false;
+        if (areTitlesDuplicateOrVariant(item.title, finishedTrack.title, recentTitles)) return false;
+        if (mediaSafety.hasUnoriginalModifier(item.title, '')) return false;
         return languagesStrictlyMatch(finishedTrack, item);
       });
 
     const rankedRemaining = remaining
       .map(({ item, idx }) => {
-        let s = item.popularityScore || 50;
-        if (finishedArtist && (item.artistName || '').toLowerCase().includes(finishedArtist)) s += 70;
-        if (inferTrackMood(item).toLowerCase() === finishedMood) s += 40;
-        if (item.genre && finishedTrack.genre && item.genre === finishedTrack.genre) s += 30;
+        let s = Math.min(40, Math.round((item.popularityScore || 50) / 2));
+        if (finishedArtist && finishedArtist !== 'unknown artist' && (item.artistName || '').toLowerCase().includes(finishedArtist)) {
+          s += 120;
+        }
+        const candGenre = String(item.genre || '').toLowerCase();
+        if (finishedGenre && candGenre && (candGenre.includes(finishedGenre) || finishedGenre.includes(candGenre))) {
+          s += 65;
+        }
+        if (inferTrackMood(item).toLowerCase() === finishedMood) s += 55;
         return { item, idx, score: s };
       })
       .sort((a, b) => b.score - a.score);
@@ -169,15 +202,33 @@ export function PlayerProvider({ children }) {
       return;
     }
 
-    // 2. Fetch closely related song strictly matching language, genre & mood via OCP registry
+    // 2. Check pre-resolved smart auto-next track for instant transition
+    const pre = prefetchedSmartNextRef.current;
+    if (
+      pre?.forTrackId === String(finishedTrack.id) &&
+      pre?.nextTrack &&
+      !areTitlesDuplicateOrVariant(pre.nextTrack.title, finishedTrack.title, recentTitles) &&
+      languagesStrictlyMatch(finishedTrack, pre.nextTrack)
+    ) {
+      prefetchedSmartNextRef.current = { forTrackId: null, nextTrack: null };
+      const nextQueue = [...q, pre.nextTrack];
+      await startTrackAtIndexRef.current?.(nextQueue, nextQueue.length - 1);
+      return;
+    }
+
+    // 3. Fetch closely related song strictly matching exact same language -> 1. Same Artist, 2. Genre & Mood
     try {
-      const excluded = new Set([finishedBase, ...recentBaseSet].filter(Boolean));
+      const excluded = new Set([finishedTrack.title, finishedBase, ...recentTitles, ...recentBaseSet].filter(Boolean));
       const related = await musicApi.findRelatedNextTrack(
         finishedTrack,
         excluded,
         locationRef.current
       );
-      if (related) {
+      if (
+        related &&
+        !areTitlesDuplicateOrVariant(related.title, finishedTrack.title, recentTitles) &&
+        languagesStrictlyMatch(finishedTrack, related)
+      ) {
         const nextQueue = [...q, related];
         await startTrackAtIndexRef.current?.(nextQueue, nextQueue.length - 1);
         return;

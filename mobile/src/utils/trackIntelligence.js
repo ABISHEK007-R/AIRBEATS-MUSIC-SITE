@@ -67,12 +67,83 @@ export function inferTrackMood(track) {
   return 'Balanced';
 }
 
+const LANGUAGE_AND_VERSION_SUFFIXES =
+  /\b(tamil|telugu|hindi|malayalam|kannada|punjabi|bengali|marathi|english|korean|japanese|spanish|french|portuguese|version|part\s*\d+|pt\s*\d+|vol\s*\d+|theme|bgm|ost|soundtrack|reprise|unplugged|acoustic|male|female|duet|live|radio\s*edit|slowed|reverb|lofi|lo-fi|remix|mashup|instrumental|karaoke|cover)\b/gi;
+
+export function normalizeTitleForComparison(title) {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\s+[-|:]\s+.*$/g, ' ')
+    .replace(/\b(feat|ft)\.?\s+.*$/gi, ' ')
+    .replace(/\bfrom\s+["']?[^"']+["']?/gi, ' ')
+    .replace(LANGUAGE_AND_VERSION_SUFFIXES, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getTitleTokens(norm) {
+  return String(norm || '')
+    .split(/\s+/)
+    .filter((w) => w.length > 1);
+}
+
+/**
+ * Returns true if candidateTitle appears to be the same song, another language dub,
+ * or a theme/part/version variant of referenceTitle or any excluded title.
+ */
+export function areTitlesDuplicateOrVariant(candidateTitle, referenceTitle, extraExcluded = []) {
+  const candNorm = normalizeTitleForComparison(candidateTitle);
+  if (!candNorm) return false;
+
+  const refs = [referenceTitle, ...(Array.isArray(extraExcluded) ? extraExcluded : [])]
+    .map((t) => normalizeTitleForComparison(t))
+    .filter(Boolean);
+
+  for (const refNorm of refs) {
+    if (candNorm === refNorm) return true;
+
+    const shorter = candNorm.length <= refNorm.length ? candNorm : refNorm;
+    const longer = candNorm.length <= refNorm.length ? refNorm : candNorm;
+    if (shorter.length >= 4) {
+      const paddedLonger = ` ${longer} `;
+      if (paddedLonger.includes(` ${shorter} `)) {
+        return true;
+      }
+    }
+
+    const candTokens = getTitleTokens(candNorm);
+    const refTokens = getTitleTokens(refNorm);
+    if (candTokens.length > 0 && refTokens.length > 0) {
+      const refSet = new Set(refTokens);
+      const shared = candTokens.filter((w) => refSet.has(w)).length;
+      const minLen = Math.min(candTokens.length, refTokens.length);
+      if (minLen >= 1 && shared === minLen && (candTokens.length === 1 || minLen >= 2 || shared / Math.max(candTokens.length, refTokens.length) >= 0.6)) {
+        return true;
+      }
+      if (minLen >= 2 && shared / minLen >= 0.75) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function languagesStrictlyMatch(sourceTrack, candidateTrack) {
   const sourceLang = detectTrackLanguage(sourceTrack);
   const candLang = detectTrackLanguage(candidateTrack);
 
   if (sourceLang === 'unknown' || candLang === 'unknown') {
-    return sourceLang === candLang;
+    if (sourceLang !== 'unknown' || candLang !== 'unknown') {
+      return false;
+    }
+    // Both unknown: only allow if same primary artist so unrelated tracks never mix
+    const sArtist = String(sourceTrack?.artistName || '').split(/[,&]/)[0].trim().toLowerCase();
+    const cArtist = String(candidateTrack?.artistName || '').split(/[,&]/)[0].trim().toLowerCase();
+    return Boolean(sArtist && sArtist !== 'unknown artist' && cArtist.includes(sArtist));
   }
   return sourceLang === candLang;
 }
+

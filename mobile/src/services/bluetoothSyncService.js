@@ -10,16 +10,31 @@ const { AirBeatsNative } = NativeModules;
 
 export async function requestBluetoothPermissions() {
   if (Platform.OS !== 'android') return false;
-  if (Platform.Version < 31) return true;
 
   try {
+    if (Platform.Version >= 31) {
+      const perms = [
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE,
+      ];
+      if (PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION) {
+        perms.push(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
+      }
+      const res = await PermissionsAndroid.requestMultiple(perms);
+      return (
+        res[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] === PermissionsAndroid.RESULTS.GRANTED &&
+        res[PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN] === PermissionsAndroid.RESULTS.GRANTED
+      );
+    }
+
     const res = await PermissionsAndroid.requestMultiple([
-      PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
-      PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
-      PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE,
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
     ]);
     return (
-      res[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] === PermissionsAndroid.RESULTS.GRANTED
+      res[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED ||
+      res[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED
     );
   } catch {
     return false;
@@ -38,6 +53,8 @@ class BluetoothSyncEngine {
     this.playerCallbacks = null;
     this.connectedPeers = new Map();
     this.pendingPeers = new Map();
+    this.discoveredDevices = new Map();
+    this.isScanning = false;
     this.lastActiveTrack = null;
     this.status = 'IDLE'; // IDLE | HOSTING | CONNECTING | CONNECTED
     this.failedPinAttempts = new Map();
@@ -57,6 +74,18 @@ class BluetoothSyncEngine {
     this.playerCallbacks = callbacks;
   }
 
+  getSortedDiscoveredDevices() {
+    return Array.from(this.discoveredDevices.values()).sort((a, b) => {
+      if (Boolean(a.isAirBeatsHost) !== Boolean(b.isAirBeatsHost)) {
+        return a.isAirBeatsHost ? -1 : 1;
+      }
+      if (Boolean(a.paired) !== Boolean(b.paired)) {
+        return a.paired ? -1 : 1;
+      }
+      return (b.rssi || -100) - (a.rssi || -100);
+    });
+  }
+
   emitUiSnapshot(extraEvent = null) {
     if (!this.uiListener) return;
     this.uiListener({
@@ -64,6 +93,8 @@ class BluetoothSyncEngine {
       credentials: this.security.getSessionCredentials(),
       connectedPeers: Array.from(this.connectedPeers.values()),
       pendingPeers: Array.from(this.pendingPeers.values()),
+      discoveredDevices: this.getSortedDiscoveredDevices(),
+      isScanning: this.isScanning,
       rttMs: this.drift.rttMs,
       clockOffsetMs: this.drift.clockOffsetMs,
       extraEvent,
@@ -79,18 +110,106 @@ class BluetoothSyncEngine {
 
   async getDeviceStatus() {
     if (!AirBeatsNative?.getBluetoothState) {
-      return { available: false, enabled: false, permissionGranted: false, deviceName: 'Unsupported' };
+      return {
+        available: false,
+        enabled: false,
+        locationEnabled: true,
+        permissionGranted: false,
+        deviceName: 'Unsupported',
+      };
     }
     return AirBeatsNative.getBluetoothState();
+  }
+
+  async promptEnableBluetooth() {
+    if (AirBeatsNative?.promptEnableBluetooth) {
+      return AirBeatsNative.promptEnableBluetooth();
+    }
+    return false;
+  }
+
+  async openLocationSettings() {
+    if (AirBeatsNative?.openLocationSettings) {
+      return AirBeatsNative.openLocationSettings();
+    }
+    return false;
+  }
+
+  async requestHostDiscoverable(seconds = 300) {
+    if (AirBeatsNative?.requestHostDiscoverable) {
+      return AirBeatsNative.requestHostDiscoverable(seconds);
+    }
+    return false;
   }
 
   async listPairedDevices() {
     if (!AirBeatsNative?.getPairedDevices) return [];
     const ok = await requestBluetoothPermissions();
     if (!ok) {
-      throw new Error('Bluetooth permission denied. Allow Nearby Devices permission in Android Settings.');
+      throw new Error('Bluetooth permission denied. Allow Nearby Devices & Location permissions in Android Settings.');
     }
-    return AirBeatsNative.getPairedDevices();
+    const list = await AirBeatsNative.getPairedDevices();
+    for (const dev of list || []) {
+      if (dev?.address) {
+        this.upsertDiscoveredDevice({
+          address: dev.address,
+          name: dev.name,
+          rssi: -40,
+          paired: true,
+          transport: 'PAIRED',
+          isAirBeatsHost: false,
+          connectable: true,
+        });
+      }
+    }
+    this.emitUiSnapshot();
+    return list;
+  }
+
+  async startDiscovery() {
+    if (!AirBeatsNative?.startBluetoothDiscovery) {
+      return this.listPairedDevices();
+    }
+    this.ensureNativeListener();
+    const ok = await requestBluetoothPermissions();
+    if (!ok) {
+      throw new Error('Nearby Devices and Location permissions are required to scan active Bluetooth devices.');
+    }
+    this.isScanning = true;
+    this.emitUiSnapshot();
+    try {
+      await AirBeatsNative.startBluetoothDiscovery();
+    } catch (err) {
+      this.isScanning = false;
+      this.emitUiSnapshot();
+      throw err;
+    }
+    return this.getSortedDiscoveredDevices();
+  }
+
+  async stopDiscovery() {
+    this.isScanning = false;
+    if (AirBeatsNative?.stopBluetoothDiscovery) {
+      await AirBeatsNative.stopBluetoothDiscovery().catch(() => {});
+    }
+    this.emitUiSnapshot();
+  }
+
+  upsertDiscoveredDevice(raw) {
+    if (!raw?.address) return;
+    const prev = this.discoveredDevices.get(raw.address);
+    const cleanName = mediaSafety.sanitizeText(raw.name || prev?.name || 'Bluetooth Device', 48, 'Bluetooth Device');
+    const merged = {
+      address: raw.address,
+      name: cleanName,
+      rssi: typeof raw.rssi === 'number' ? raw.rssi : prev?.rssi ?? -70,
+      paired: Boolean(raw.paired || prev?.paired),
+      connectable: Boolean(raw.connectable || prev?.connectable || raw.paired),
+      isAirBeatsHost: Boolean(raw.isAirBeatsHost || prev?.isAirBeatsHost),
+      transport: prev?.transport === 'CLASSIC' ? 'CLASSIC' : raw.transport || prev?.transport || 'NEARBY',
+      lastSeenMs: Date.now(),
+    };
+    this.discoveredDevices.set(raw.address, merged);
   }
 
   async startHosting() {
@@ -99,7 +218,7 @@ class BluetoothSyncEngine {
     }
     const granted = await requestBluetoothPermissions();
     if (!granted) {
-      throw new Error('Bluetooth permissions are required to host a synced session.');
+      throw new Error('Bluetooth and Location permissions are required to host a synced session.');
     }
 
     await this.stopSession();
@@ -108,6 +227,9 @@ class BluetoothSyncEngine {
     const creds = this.security.createHostSession();
     this.status = 'HOSTING';
     await AirBeatsNative.startBluetoothHost();
+
+    // Request system Bluetooth discoverability so nearby un-paired peers can see this Host directly
+    AirBeatsNative?.requestHostDiscoverable?.(300).catch(() => {});
 
     this.heartbeatTimer = setInterval(() => {
       this.broadcastHostHeartbeat();
@@ -126,6 +248,7 @@ class BluetoothSyncEngine {
       throw new Error('Bluetooth permission is required to join a session.');
     }
 
+    await this.stopDiscovery();
     await this.stopSession();
     this.ensureNativeListener();
 
@@ -266,6 +389,46 @@ class BluetoothSyncEngine {
 
   async handleNativeEvent(evt) {
     if (!evt?.type) return;
+
+    if (evt.type === 'device_discovered') {
+      try {
+        const parsed = typeof evt.payload === 'string' ? JSON.parse(evt.payload) : evt;
+        this.upsertDiscoveredDevice({
+          address: parsed?.address || evt.address,
+          name: parsed?.name || evt.name,
+          rssi: parsed?.rssi,
+          paired: parsed?.paired,
+          transport: parsed?.transport,
+          isAirBeatsHost: parsed?.isAirBeatsHost,
+          connectable: parsed?.connectable,
+        });
+        this.emitUiSnapshot();
+      } catch {
+        // Ignore malformed scan frames
+      }
+      return;
+    }
+
+    if (evt.type === 'discovery_started') {
+      this.isScanning = true;
+      this.emitUiSnapshot();
+      return;
+    }
+
+    if (evt.type === 'discovery_finished') {
+      this.isScanning = false;
+      this.emitUiSnapshot();
+      return;
+    }
+
+    if (evt.type === 'bt_state_changed') {
+      if (evt.payload === 'OFF') {
+        this.isScanning = false;
+        this.discoveredDevices.clear();
+      }
+      this.emitUiSnapshot({ btStateChanged: evt.payload });
+      return;
+    }
 
     if (evt.type === 'peer_disconnected') {
       if (this.status === 'HOSTING') {

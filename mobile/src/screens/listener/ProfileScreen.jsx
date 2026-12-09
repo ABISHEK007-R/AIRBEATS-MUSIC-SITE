@@ -147,7 +147,7 @@ export function ProfileScreen() {
             <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-length open audio • v1.0.5</Text>
+              <Text style={styles.meta}>Full-length open audio • v1.0.6</Text>
             </View>
           </View>
         </View>
@@ -256,6 +256,16 @@ export function ProfileScreen() {
           <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
           <Text style={styles.shieldItem}>• Executable & script extensions blocked</Text>
           <Text style={styles.shieldItem}>• HMAC-SHA256 signed Bluetooth sync frames</Text>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="information-circle" size={20} color={COLORS.primary} />
+            <Text style={styles.cardHeading}>Educational Notice</Text>
+          </View>
+          <Text style={[styles.shieldItem, { color: COLORS.text, fontWeight: '600' }]}>
+            Disclaimer: AirBeats is created for educational purposes only.
+          </Text>
         </View>
 
         {isAdmin ? (
