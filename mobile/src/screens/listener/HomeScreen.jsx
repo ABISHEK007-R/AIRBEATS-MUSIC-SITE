@@ -19,7 +19,7 @@ import { usePlayer } from '../../context/PlayerContext';
 import { COLORS } from '../../theme/colors';
 
 export function HomeScreen() {
-  const { user, isPremium, isAdmin, setAdminPreviewListenerMode } = useAuth();
+  const { isAdmin, setAdminPreviewListenerMode } = useAuth();
   const { currentTrack, playTrack } = usePlayer();
   const [tracks, setTracks] = useState([]);
   const [playlists, setPlaylists] = useState([]);
@@ -35,7 +35,7 @@ export function HomeScreen() {
       ]);
       setTracks(featured);
       setPlaylists(myPlaylists);
-    } catch (err) {
+    } catch {
       Alert.alert('Load Error', 'Unable to load tracks right now.');
     } finally {
       setLoading(false);
@@ -50,11 +50,12 @@ export function HomeScreen() {
   const handleAddToPlaylist = async (playlistPublicId) => {
     if (!selectedTrackForPlaylist) return;
     try {
-      await playlistApi.addTrack(playlistPublicId, selectedTrackForPlaylist.id);
+      await playlistApi.addTrack(playlistPublicId, selectedTrackForPlaylist);
       Alert.alert('Added', `"${selectedTrackForPlaylist.title}" added to playlist.`);
       setSelectedTrackForPlaylist(null);
+      await loadData();
     } catch (err) {
-      Alert.alert('Notice', err.response?.data?.message || 'Could not add track.');
+      Alert.alert('Notice', err.response?.data?.message || err.message || 'Could not add track.');
     }
   };
 
@@ -62,10 +63,8 @@ export function HomeScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.greeting}>Welcome back, {user?.displayName || user?.username}</Text>
-          <Text style={styles.sub}>
-            {isPremium ? 'AirBeats Premium • 320 kbps Ad-Free' : 'AirBeats Free • 128 kbps'}
-          </Text>
+          <Text style={styles.greeting}>AirBeats</Text>
+          <Text style={styles.sub}>Open Hi-Fi Streaming • 320 kbps Ad-Free</Text>
         </View>
         {isAdmin && (
           <TouchableOpacity
@@ -149,7 +148,7 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
   },
-  greeting: { color: COLORS.text, fontSize: 20, fontWeight: '800' },
+  greeting: { color: COLORS.text, fontSize: 24, fontWeight: '800' },
   sub: { color: COLORS.primary, fontSize: 12, fontWeight: '600', marginTop: 2 },
   adminReturnBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.15)',

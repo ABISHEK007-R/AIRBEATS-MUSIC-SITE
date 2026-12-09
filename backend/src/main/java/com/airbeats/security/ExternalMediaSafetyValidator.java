@@ -1,0 +1,190 @@
+package com.airbeats.security;
+
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Validates and sanitizes all third-party/external track metadata, stream URLs,
+ * and artwork URLs as untrusted input to prevent XSS, SSRF, untrusted redirects,
+ * and executable payload downloads.
+ */
+@Component
+public class ExternalMediaSafetyValidator {
+
+    private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]*>");
+    private static final Pattern SCRIPT_PROTOCOL_PATTERN =
+            Pattern.compile("(?i)(javascript:|vbscript:|data:|onerror\\s*=|onload\\s*=|onclick\\s*=)");
+    private static final Pattern CONTROL_CHARS_PATTERN =
+            Pattern.compile("[\\u0000-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]");
+    private static final Pattern IPV4_PATTERN = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
+
+    private static final Set<String> BLOCKED_EXTENSIONS = Set.of(
+            ".exe", ".msi", ".bat", ".cmd", ".sh", ".ps1", ".vbs", ".apk", ".aab",
+            ".ipa", ".dll", ".so", ".dylib", ".jar", ".class", ".js", ".mjs", ".cjs",
+            ".html", ".htm", ".xhtml", ".svg", ".php", ".py", ".rb", ".pl",
+            ".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".dmg", ".pkg"
+    );
+
+    private static final Set<String> ALLOWED_AUDIO_EXTENSIONS = Set.of(
+            ".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac"
+    );
+
+    private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of(
+            ".jpg", ".jpeg", ".png", ".webp"
+    );
+
+    private static final List<String> TRUSTED_AUDIO_HOST_SUFFIXES = List.of(
+            "audio-ssl.itunes.apple.com",
+            ".dzcdn.net",
+            "p.scdn.co",
+            "www.soundhelix.com"
+    );
+
+    private static final List<String> TRUSTED_ARTWORK_HOST_SUFFIXES = List.of(
+            ".mzstatic.com",
+            ".dzcdn.net",
+            "i.scdn.co"
+    );
+
+    public String sanitizeText(String raw, int maxLen, String fallback) {
+        if (!StringUtils.hasText(raw)) {
+            return fallback;
+        }
+        String cleaned = CONTROL_CHARS_PATTERN.matcher(raw).replaceAll(" ");
+        cleaned = HTML_TAG_PATTERN.matcher(cleaned).replaceAll("");
+        cleaned = SCRIPT_PROTOCOL_PATTERN.matcher(cleaned).replaceAll("");
+        cleaned = cleaned.replaceAll("\\s+", " ").trim();
+        if (cleaned.isEmpty()) {
+            return fallback;
+        }
+        return cleaned.length() <= maxLen ? cleaned : cleaned.substring(0, maxLen).trim();
+    }
+
+    public String validateTrustedAudioUrl(String rawUrl) {
+        URI uri = parseSafeHttpsUri(rawUrl);
+        if (uri == null) {
+            return null;
+        }
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        if (!matchesTrustedHost(host, TRUSTED_AUDIO_HOST_SUFFIXES)) {
+            return null;
+        }
+        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        if (hasBlockedExtension(path)) {
+            return null;
+        }
+        // Spotify preview URLs (p.scdn.co/mp3-preview/...) omit an extension; others use safe audio extensions.
+        boolean isSpotifyPreview = "p.scdn.co".equals(host) && path.startsWith("/mp3-preview/");
+        if (!isSpotifyPreview && !hasAllowedExtension(path, ALLOWED_AUDIO_EXTENSIONS)) {
+            return null;
+        }
+        return uri.toString();
+    }
+
+    public String validateTrustedArtworkUrl(String rawUrl) {
+        URI uri = parseSafeHttpsUri(rawUrl);
+        if (uri == null) {
+            return null;
+        }
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        if (!matchesTrustedHost(host, TRUSTED_ARTWORK_HOST_SUFFIXES)) {
+            return null;
+        }
+        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        if (hasBlockedExtension(path)) {
+            return null;
+        }
+        boolean isSpotifyImage = "i.scdn.co".equals(host) && path.startsWith("/image/");
+        if (!isSpotifyImage && !hasAllowedExtension(path, ALLOWED_IMAGE_EXTENSIONS)) {
+            return null;
+        }
+        return uri.toString();
+    }
+
+    private URI parseSafeHttpsUri(String rawUrl) {
+        if (!StringUtils.hasText(rawUrl) || rawUrl.length() > 512) {
+            return null;
+        }
+        String trimmed = CONTROL_CHARS_PATTERN.matcher(rawUrl.trim()).replaceAll("");
+        if (SCRIPT_PROTOCOL_PATTERN.matcher(trimmed).find()) {
+            return null;
+        }
+        try {
+            URI uri = new URI(trimmed);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                return null;
+            }
+            if (uri.getRawUserInfo() != null || uri.getPort() != -1) {
+                return null;
+            }
+            String host = uri.getHost();
+            if (!StringUtils.hasText(host)) {
+                return null;
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            if ("localhost".equals(lowerHost)
+                    || lowerHost.endsWith(".local")
+                    || lowerHost.endsWith(".internal")
+                    || IPV4_PATTERN.matcher(lowerHost).matches()
+                    || lowerHost.contains(":")) {
+                return null;
+            }
+            // Reject literal IP resolution attempts if host looks numeric
+            if (Character.isDigit(lowerHost.charAt(0)) && isIpLiteral(lowerHost)) {
+                return null;
+            }
+            return uri;
+        } catch (URISyntaxException ex) {
+            return null;
+        }
+    }
+
+    private boolean isIpLiteral(String host) {
+        try {
+            byte[] addr = InetAddress.getByName(host).getAddress();
+            return addr != null && host.replace(".", "").chars().allMatch(Character::isDigit);
+        } catch (Exception ex) {
+            return true;
+        }
+    }
+
+    private boolean matchesTrustedHost(String host, List<String> allowedPatterns) {
+        for (String pattern : allowedPatterns) {
+            if (pattern.startsWith(".")) {
+                String root = pattern.substring(1);
+                if (host.equals(root) || host.endsWith(pattern)) {
+                    return true;
+                }
+            } else if (host.equals(pattern)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasBlockedExtension(String lowerPath) {
+        for (String ext : BLOCKED_EXTENSIONS) {
+            if (lowerPath.endsWith(ext)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasAllowedExtension(String lowerPath, Set<String> allowed) {
+        for (String ext : allowed) {
+            if (lowerPath.endsWith(ext)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

@@ -33,7 +33,7 @@ export function NowPlayingModal() {
           </TouchableOpacity>
           <View style={styles.qualityPill}>
             <Text style={styles.qualityText}>
-              {grantedQualityKbps === 320 ? '320 KBPS HI-FI' : '128 KBPS STANDARD'}
+              {grantedQualityKbps} KBPS OPEN HI-FI
             </Text>
           </View>
           <View style={{ width: 28 }} />

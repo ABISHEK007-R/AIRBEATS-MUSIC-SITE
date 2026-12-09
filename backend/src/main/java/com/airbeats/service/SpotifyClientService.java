@@ -3,6 +3,7 @@ package com.airbeats.service;
 import com.airbeats.entity.ExternalSource;
 import com.airbeats.entity.Track;
 import com.airbeats.repository.TrackRepository;
+import com.airbeats.security.ExternalMediaSafetyValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,7 @@ public class SpotifyClientService {
     private final WebClient authWebClient;
     private final WebClient apiWebClient;
     private final TrackRepository trackRepository;
+    private final ExternalMediaSafetyValidator safetyValidator;
     private final String clientId;
     private final String clientSecret;
 
@@ -44,11 +46,13 @@ public class SpotifyClientService {
             @Qualifier("spotifyAuthWebClient") WebClient authWebClient,
             @Qualifier("spotifyApiWebClient") WebClient apiWebClient,
             TrackRepository trackRepository,
+            ExternalMediaSafetyValidator safetyValidator,
             @Value("${app.spotify.client-id:}") String clientId,
             @Value("${app.spotify.client-secret:}") String clientSecret) {
         this.authWebClient = authWebClient;
         this.apiWebClient = apiWebClient;
         this.trackRepository = trackRepository;
+        this.safetyValidator = safetyValidator;
         this.clientId = clientId;
         this.clientSecret = clientSecret;
     }
@@ -84,39 +88,48 @@ public class SpotifyClientService {
             JsonNode items = response.path("tracks").path("items");
             List<Track> synced = new ArrayList<>();
             for (JsonNode item : items) {
-                synced.add(upsertSpotifyTrack(item));
+                Track saved = upsertSpotifyTrack(item);
+                if (saved != null) {
+                    synced.add(saved);
+                }
             }
             return synced;
         } catch (Exception ex) {
-            log.warn("Spotify search failed, falling back to Oracle local catalog: {}", ex.getMessage());
+            log.warn("Spotify search failed, falling back to open music providers: {}", ex.getMessage());
             return List.of();
         }
     }
 
     private Track upsertSpotifyTrack(JsonNode item) {
-        String spotifyId = item.path("id").asText();
+        String spotifyId = safetyValidator.sanitizeText(item.path("id").asText(null), 128, null);
+        if (spotifyId == null) {
+            return null;
+        }
+
         Track track = trackRepository
                 .findByExternalSourceAndExternalTrackId(ExternalSource.SPOTIFY, spotifyId)
                 .orElseGet(Track::new);
 
         track.setExternalSource(ExternalSource.SPOTIFY);
         track.setExternalTrackId(spotifyId);
-        track.setTitle(truncate(item.path("name").asText("Unknown Title"), 255));
-        track.setArtistName(truncate(extractArtists(item.path("artists")), 255));
-        track.setAlbumName(truncate(item.path("album").path("name").asText(null), 255));
-        track.setAlbumArtUrl(truncate(extractAlbumArt(item.path("album").path("images")), 512));
+        track.setTitle(safetyValidator.sanitizeText(item.path("name").asText(null), 200, "Unknown Title"));
+        track.setArtistName(safetyValidator.sanitizeText(extractArtists(item.path("artists")), 200, "Unknown Artist"));
+        track.setAlbumName(safetyValidator.sanitizeText(item.path("album").path("name").asText(null), 200, null));
+        track.setAlbumArtUrl(safetyValidator.validateTrustedArtworkUrl(extractAlbumArt(item.path("album").path("images"))));
 
-        String previewUrl = item.path("preview_url").isNull() ? null : item.path("preview_url").asText(null);
-        track.setPreviewUrl(truncate(previewUrl, 512));
-        if (track.getStreamUrl() == null && previewUrl != null) {
-            track.setStreamUrl(truncate(previewUrl, 512));
+        String rawPreview = item.path("preview_url").isNull() ? null : item.path("preview_url").asText(null);
+        String safePreview = safetyValidator.validateTrustedAudioUrl(rawPreview);
+        track.setPreviewUrl(safePreview);
+        if (track.getStreamUrl() == null && safePreview != null) {
+            track.setStreamUrl(safePreview);
         }
 
         int durationMs = Math.max(1000, item.path("duration_ms").asInt(30000));
         track.setDurationMs(durationMs);
         track.setExplicitContent(item.path("explicit").asBoolean(false));
         track.setPopularityScore(item.path("popularity").asInt(50));
-        track.setIsrc(truncate(item.path("external_ids").path("isrc").asText(null), 32));
+        track.setPremiumOnly(false);
+        track.setIsrc(safetyValidator.sanitizeText(item.path("external_ids").path("isrc").asText(null), 32, null));
 
         return trackRepository.save(track);
     }
@@ -162,9 +175,12 @@ public class SpotifyClientService {
         }
         List<String> names = new ArrayList<>();
         for (JsonNode artist : artistsNode) {
-            names.add(artist.path("name").asText());
+            String name = artist.path("name").asText(null);
+            if (name != null) {
+                names.add(name);
+            }
         }
-        return String.join(", ", names);
+        return names.isEmpty() ? "Unknown Artist" : String.join(", ", names);
     }
 
     private String extractAlbumArt(JsonNode imagesNode) {
@@ -172,12 +188,5 @@ public class SpotifyClientService {
             return null;
         }
         return imagesNode.get(0).path("url").asText(null);
-    }
-
-    private String truncate(String value, int maxLen) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= maxLen ? value : value.substring(0, maxLen);
     }
 }

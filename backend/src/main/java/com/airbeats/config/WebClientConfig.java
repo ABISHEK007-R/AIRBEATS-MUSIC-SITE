@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.netty.http.client.HttpClient;
 
@@ -13,27 +14,48 @@ import java.time.Duration;
 @Configuration
 public class WebClientConfig {
 
+    // 1 MB cap on external JSON responses to mitigate oversized payload DoS.
+    private static final int MAX_IN_MEMORY_BYTES = 1024 * 1024;
+
     @Bean(name = "spotifyAuthWebClient")
     public WebClient spotifyAuthWebClient(
             @Value("${app.spotify.token-url:https://accounts.spotify.com/api/token}") String tokenUrl) {
-        return WebClient.builder()
-                .baseUrl(tokenUrl)
-                .clientConnector(new ReactorClientHttpConnector(buildHttpClient()))
-                .build();
+        return buildSafeWebClient(tokenUrl);
     }
 
     @Bean(name = "spotifyApiWebClient")
     public WebClient spotifyApiWebClient(
             @Value("${app.spotify.api-base-url:https://api.spotify.com/v1}") String apiBaseUrl) {
+        return buildSafeWebClient(apiBaseUrl);
+    }
+
+    @Bean(name = "itunesWebClient")
+    public WebClient itunesWebClient() {
+        return buildSafeWebClient("https://itunes.apple.com");
+    }
+
+    @Bean(name = "deezerWebClient")
+    public WebClient deezerWebClient() {
+        return buildSafeWebClient("https://api.deezer.com");
+    }
+
+    private WebClient buildSafeWebClient(String baseUrl) {
+        ExchangeStrategies strategies = ExchangeStrategies.builder()
+                .codecs(cfg -> cfg.defaultCodecs().maxInMemorySize(MAX_IN_MEMORY_BYTES))
+                .build();
+
         return WebClient.builder()
-                .baseUrl(apiBaseUrl)
+                .baseUrl(baseUrl)
+                .exchangeStrategies(strategies)
                 .clientConnector(new ReactorClientHttpConnector(buildHttpClient()))
                 .build();
     }
 
     private HttpClient buildHttpClient() {
         return HttpClient.create()
+                // Block untrusted HTTP redirect chains from external APIs.
+                .followRedirect(false)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 4000)
-                .responseTimeout(Duration.ofSeconds(6));
+                .responseTimeout(Duration.ofSeconds(5));
     }
 }

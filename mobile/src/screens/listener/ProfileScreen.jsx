@@ -4,156 +4,119 @@ import {
   Alert,
   Modal,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS } from '../../theme/colors';
 
 export function ProfileScreen() {
-  const {
-    user,
-    isPremium,
-    isAdmin,
-    isGuest,
-    logout,
-    upgradeGuestAccount,
-    setAdminPreviewListenerMode,
-  } = useAuth();
-
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
-  const [username, setUsername] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
+  const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSaveAccount = async () => {
-    if (!username.trim() || !displayName.trim() || !email.trim() || !password) {
-      Alert.alert('Missing Details', 'Please complete all fields to save your account.');
+  const handleAdminSignIn = async () => {
+    if (!identifier.trim() || !password) {
+      Alert.alert('Missing Details', 'Enter administrator credentials.');
       return;
     }
-    setSaving(true);
+    setSubmitting(true);
     try {
-      await upgradeGuestAccount({
-        username: username.trim(),
-        displayName: displayName.trim(),
-        email: email.trim(),
-        password,
-      });
-      setUpgradeOpen(false);
-      Alert.alert('Account Saved', 'Your guest session has been converted to a permanent account.');
+      await login(identifier.trim(), password);
+      setAdminModalOpen(false);
+      setIdentifier('');
+      setPassword('');
     } catch (err) {
-      const fieldErrors = err.response?.data?.fieldErrors;
-      const firstFieldError = fieldErrors ? Object.values(fieldErrors)[0] : null;
-      Alert.alert('Error', firstFieldError || err.response?.data?.message || 'Unable to save account.');
+      Alert.alert('Sign In Failed', err.response?.data?.message || 'Unable to authenticate.');
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   };
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.container}>
-        <Text style={styles.title}>Account</Text>
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.title}>Settings</Text>
 
         <View style={styles.card}>
-          <Text style={styles.name}>{user?.displayName}</Text>
-          <Text style={styles.meta}>
-            @{user?.username} • {isGuest ? 'Temporary Guest Session' : user?.email}
-          </Text>
+          <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
+          <Text style={styles.meta}>Open Streaming • No Login or Paywalls</Text>
           <View style={styles.badgeRow}>
-            <View style={[styles.badge, isGuest && styles.guestBadge]}>
-              <Text style={[styles.badgeText, isGuest && styles.guestBadgeText]}>
-                {isAdmin
-                  ? 'ADMIN'
-                  : isGuest
-                  ? 'GUEST LISTENER'
-                  : isPremium
-                  ? 'PREMIUM_USER'
-                  : 'STANDARD USER'}
-              </Text>
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>320 KBPS UNLOCKED</Text>
             </View>
           </View>
         </View>
 
-        {isGuest && (
-          <View style={styles.guestNoticeCard}>
-            <Text style={styles.noticeTitle}>Keep your playlists everywhere</Text>
-            <Text style={styles.noticeBody}>
-              Create a permanent account to preserve your playlists across devices or upgrade to
-              320 kbps Premium.
-            </Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={() => setUpgradeOpen(true)}>
-              <Text style={styles.saveBtnText}>Save Progress & Create Account</Text>
-            </TouchableOpacity>
+        <View style={styles.card}>
+          <View style={styles.shieldHeader}>
+            <Ionicons name="shield-checkmark" size={20} color={COLORS.primary} />
+            <Text style={styles.cardHeading}>External Media Security</Text>
           </View>
-        )}
+          <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
+          <Text style={styles.shieldItem}>• Executable & script file extensions blocked</Text>
+          <Text style={styles.shieldItem}>• Metadata sanitized against XSS & injection</Text>
+          <Text style={styles.shieldItem}>• Redirect chains & oversized payloads blocked</Text>
+        </View>
 
-        {isAdmin && (
+        {isAdmin ? (
+          <>
+            <TouchableOpacity
+              style={styles.adminBtn}
+              onPress={() => setAdminPreviewListenerMode(false)}
+            >
+              <Text style={styles.adminBtnText}>Return to Admin Console</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
+              <Text style={styles.logoutText}>Sign Out of Admin</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
           <TouchableOpacity
-            style={styles.adminBtn}
-            onPress={() => setAdminPreviewListenerMode(false)}
+            style={styles.operatorBtn}
+            onPress={() => setAdminModalOpen(true)}
           >
-            <Text style={styles.adminBtnText}>Return to Admin Console</Text>
+            <Text style={styles.operatorBtnText}>Operator / Admin Sign-In (Optional)</Text>
           </TouchableOpacity>
         )}
+      </ScrollView>
 
-        <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
-          <Text style={styles.logoutText}>
-            {isGuest ? 'Sign In to Existing Account' : 'Sign Out'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <Modal visible={upgradeOpen} transparent animationType="slide">
+      <Modal visible={adminModalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Create Permanent Account</Text>
+            <Text style={styles.modalTitle}>Admin Sign-In</Text>
             <TextInput
               style={styles.input}
-              placeholder="Username (letters, numbers, _)"
+              placeholder="Admin email or username"
               placeholderTextColor={COLORS.textSubtle}
               autoCapitalize="none"
-              value={username}
-              onChangeText={setUsername}
+              value={identifier}
+              onChangeText={setIdentifier}
             />
             <TextInput
               style={styles.input}
-              placeholder="Display Name"
-              placeholderTextColor={COLORS.textSubtle}
-              value={displayName}
-              onChangeText={setDisplayName}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Email Address"
-              placeholderTextColor={COLORS.textSubtle}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Password (10+ chars, upper, lower, digit, symbol)"
+              placeholder="Password"
               placeholderTextColor={COLORS.textSubtle}
               secureTextEntry
               value={password}
               onChangeText={setPassword}
             />
             <View style={styles.modalActions}>
-              <TouchableOpacity onPress={() => setUpgradeOpen(false)} disabled={saving}>
+              <TouchableOpacity onPress={() => setAdminModalOpen(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.confirmBtn} onPress={handleSaveAccount} disabled={saving}>
-                {saving ? (
+              <TouchableOpacity style={styles.confirmBtn} onPress={handleAdminSignIn} disabled={submitting}>
+                {submitting ? (
                   <ActivityIndicator color={COLORS.bg} />
                 ) : (
-                  <Text style={styles.confirmBtnText}>Save Account</Text>
+                  <Text style={styles.confirmBtnText}>Sign In</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -166,7 +129,7 @@ export function ProfileScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  container: { flex: 1, padding: 16, gap: 16 },
+  container: { padding: 16, gap: 16 },
   title: { color: COLORS.text, fontSize: 24, fontWeight: '800' },
   card: {
     backgroundColor: COLORS.surface,
@@ -187,30 +150,19 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
   },
-  guestBadge: {
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
-    borderColor: COLORS.premiumGold,
-  },
   badgeText: { color: COLORS.primary, fontSize: 11, fontWeight: '800' },
-  guestBadgeText: { color: COLORS.premiumGold },
-  guestNoticeCard: {
-    backgroundColor: COLORS.surfaceElevated,
+  shieldHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  cardHeading: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
+  shieldItem: { color: COLORS.textMuted, fontSize: 13 },
+  operatorBtn: {
+    backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-  },
-  noticeTitle: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
-  noticeBody: { color: COLORS.textMuted, fontSize: 13 },
-  saveBtn: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 999,
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 4,
   },
-  saveBtnText: { color: COLORS.bg, fontWeight: '800', fontSize: 14 },
+  operatorBtnText: { color: COLORS.textMuted, fontWeight: '600', fontSize: 14 },
   adminBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.15)',
     borderColor: COLORS.adminAccent,
@@ -262,7 +214,7 @@ const styles = StyleSheet.create({
   },
   cancelText: { color: COLORS.textMuted, fontWeight: '600' },
   confirmBtn: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.adminAccent,
     borderRadius: 999,
     paddingHorizontal: 20,
     paddingVertical: 10,

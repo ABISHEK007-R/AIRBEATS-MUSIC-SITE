@@ -5,8 +5,6 @@ import { COLORS } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
 export function TrackRow({ track, isActive, onPlay, onAddToPlaylist }) {
-  const locked = track.premiumOnly && !track.streamable;
-
   return (
     <TouchableOpacity
       style={[styles.row, isActive && styles.rowActive]}
@@ -24,19 +22,12 @@ export function TrackRow({ track, isActive, onPlay, onAddToPlaylist }) {
       </View>
 
       <View style={styles.info}>
-        <View style={styles.titleRow}>
-          <Text
-            style={[styles.title, isActive && { color: COLORS.primary }]}
-            numberOfLines={1}
-          >
-            {track.title}
-          </Text>
-          {track.premiumOnly && (
-            <View style={[styles.badge, locked ? styles.badgeLocked : styles.badgePremium]}>
-              <Text style={styles.badgeText}>{locked ? 'PREMIUM' : 'HI-FI'}</Text>
-            </View>
-          )}
-        </View>
+        <Text
+          style={[styles.title, isActive && { color: COLORS.primary }]}
+          numberOfLines={1}
+        >
+          {track.title}
+        </Text>
         <Text style={styles.subtitle} numberOfLines={1}>
           {track.artistName} • {formatDurationMs(track.durationMs)}
         </Text>
@@ -53,9 +44,9 @@ export function TrackRow({ track, isActive, onPlay, onAddToPlaylist }) {
       )}
 
       <Ionicons
-        name={locked ? 'lock-closed' : isActive ? 'volume-high' : 'play-circle'}
+        name={isActive ? 'volume-high' : 'play-circle'}
         size={24}
-        color={locked ? COLORS.premiumGold : isActive ? COLORS.primary : COLORS.text}
+        color={isActive ? COLORS.primary : COLORS.text}
       />
     </TouchableOpacity>
   );
@@ -96,38 +87,15 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 8,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   title: {
     color: COLORS.text,
     fontSize: 15,
     fontWeight: '600',
-    flexShrink: 1,
   },
   subtitle: {
     color: COLORS.textMuted,
     fontSize: 12,
     marginTop: 3,
-  },
-  badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  badgeLocked: {
-    backgroundColor: 'rgba(245, 158, 11, 0.2)',
-  },
-  badgePremium: {
-    backgroundColor: 'rgba(29, 185, 84, 0.2)',
-  },
-  badgeText: {
-    color: COLORS.premiumGold,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
   },
   actionBtn: {
     marginRight: 10,

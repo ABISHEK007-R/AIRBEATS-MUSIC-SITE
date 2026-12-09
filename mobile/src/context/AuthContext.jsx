@@ -1,39 +1,36 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { registerSessionExpiredHandler } from '../api/apiClient';
 import { authApi } from '../api/authApi';
-import { guestFallbackStore } from '../services/guestFallbackStore';
 import { secureTokenStorage } from '../services/secureTokenStorage';
 
 const AuthContext = createContext(null);
 
-const OFFLINE_GUEST_USER = {
-  publicId: 'offline-guest',
-  username: 'guest_listener',
-  email: 'Guest Session (Local Preview)',
-  displayName: 'Guest Listener',
+const OPEN_LISTENER_PROFILE = {
+  publicId: 'open-listener',
+  username: 'airbeats_listener',
+  email: 'Open Access • No Sign-In Required',
+  displayName: 'AirBeats Listener',
   roles: ['ROLE_USER'],
   primaryRole: 'ROLE_USER',
-  premium: false,
+  premium: true,
   admin: false,
   guest: true,
 };
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(OPEN_LISTENER_PROFILE);
   const [isHydrating, setIsHydrating] = useState(true);
   const [adminPreviewListenerMode, setAdminPreviewListenerMode] = useState(false);
 
-  const clearSession = useCallback(async () => {
-    guestFallbackStore.setOfflineGuestActive(false);
+  const resetToOpenListener = useCallback(async () => {
     await secureTokenStorage.clearTokens();
-    setUser(null);
+    setUser(OPEN_LISTENER_PROFILE);
     setAdminPreviewListenerMode(false);
   }, []);
 
   useEffect(() => {
     registerSessionExpiredHandler(() => {
-      guestFallbackStore.setOfflineGuestActive(false);
-      setUser(null);
+      setUser(OPEN_LISTENER_PROFILE);
       setAdminPreviewListenerMode(false);
     });
 
@@ -42,110 +39,53 @@ export function AuthProvider({ children }) {
         const token = await secureTokenStorage.getAccessToken();
         if (token) {
           const profile = await authApi.me();
-          setUser(profile);
+          setUser({ ...profile, premium: true });
+        } else {
+          setUser(OPEN_LISTENER_PROFILE);
         }
       } catch {
-        await clearSession();
+        await resetToOpenListener();
       } finally {
         setIsHydrating(false);
       }
     })();
-  }, [clearSession]);
+  }, [resetToOpenListener]);
 
   const login = useCallback(async (identifier, password) => {
-    guestFallbackStore.setOfflineGuestActive(false);
     const data = await authApi.login({ identifier, password });
     await secureTokenStorage.saveTokens(data.accessToken, data.refreshToken);
-    setUser(data.user);
+    const nextUser = { ...data.user, premium: true };
+    setUser(nextUser);
     setAdminPreviewListenerMode(false);
-    return data.user;
-  }, []);
-
-  const register = useCallback(async (payload) => {
-    guestFallbackStore.setOfflineGuestActive(false);
-    const data = await authApi.register(payload);
-    await secureTokenStorage.saveTokens(data.accessToken, data.refreshToken);
-    setUser(data.user);
-    setAdminPreviewListenerMode(false);
-    return data.user;
-  }, []);
-
-  const continueAsGuest = useCallback(async () => {
-    try {
-      const data = await authApi.continueAsGuest();
-      guestFallbackStore.setOfflineGuestActive(false);
-      await secureTokenStorage.saveTokens(data.accessToken, data.refreshToken);
-      setUser(data.user);
-      setAdminPreviewListenerMode(false);
-      return data.user;
-    } catch (err) {
-      // If the backend server is not yet reachable (e.g. standalone APK testing),
-      // seamlessly start an offline-capable guest session instead of blocking entry.
-      if (!err.response) {
-        await secureTokenStorage.clearTokens();
-        guestFallbackStore.setOfflineGuestActive(true);
-        setUser(OFFLINE_GUEST_USER);
-        setAdminPreviewListenerMode(false);
-        return OFFLINE_GUEST_USER;
-      }
-      throw err;
-    }
-  }, []);
-
-  const upgradeGuestAccount = useCallback(async (payload) => {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      return register(payload);
-    }
-    const data = await authApi.upgradeGuest(payload);
-    await secureTokenStorage.saveTokens(data.accessToken, data.refreshToken);
-    setUser(data.user);
-    return data.user;
-  }, [register]);
-
-  const refreshProfile = useCallback(async () => {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      return OFFLINE_GUEST_USER;
-    }
-    const profile = await authApi.me();
-    setUser(profile);
-    return profile;
+    return nextUser;
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      if (!guestFallbackStore.isOfflineGuestActive()) {
-        const refreshToken = await secureTokenStorage.getRefreshToken();
-        if (refreshToken) {
-          await authApi.logout(refreshToken);
-        }
+      const refreshToken = await secureTokenStorage.getRefreshToken();
+      if (refreshToken) {
+        await authApi.logout(refreshToken);
       }
     } catch {
-      // Clear local secure storage even if network call fails.
+      // Clear local session cleanly even when offline.
     } finally {
-      await clearSession();
+      await resetToOpenListener();
     }
-  }, [clearSession]);
+  }, [resetToOpenListener]);
 
   const isAdmin = Boolean(user?.admin || user?.roles?.includes('ROLE_ADMIN'));
-  const isPremium = Boolean(user?.premium || user?.roles?.includes('ROLE_PREMIUM_USER') || isAdmin);
-  const isGuest = Boolean(user?.guest);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         isHydrating,
-        isAuthenticated: Boolean(user),
+        isAuthenticated: true,
         isAdmin,
-        isPremium,
-        isGuest,
+        isPremium: true,
         adminPreviewListenerMode,
         setAdminPreviewListenerMode,
         login,
-        register,
-        continueAsGuest,
-        upgradeGuestAccount,
-        refreshProfile,
         logout,
       }}
     >

@@ -20,11 +20,9 @@ public record TrackResponse(
         boolean adFree,
         int popularityScore
 ) {
-    public static TrackResponse from(Track track, boolean userIsPremium) {
-        boolean canStream = !track.isPremiumOnly() || userIsPremium;
-        String resolvedUrl = canStream
-                ? (track.getStreamUrl() != null ? track.getStreamUrl() : track.getPreviewUrl())
-                : null;
+    public static TrackResponse from(Track track, boolean unlocked) {
+        String resolvedUrl = track.getStreamUrl() != null ? track.getStreamUrl() : track.getPreviewUrl();
+        boolean canStream = resolvedUrl != null;
 
         return new TrackResponse(
                 track.getId(),
@@ -38,10 +36,10 @@ public record TrackResponse(
                 track.getDurationMs(),
                 track.getGenre(),
                 track.isExplicitContent(),
-                track.isPremiumOnly(),
+                false,
                 canStream,
-                userIsPremium ? 320 : 128,
-                userIsPremium,
+                320,
+                true,
                 track.getPopularityScore()
         );
     }

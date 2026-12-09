@@ -1,52 +1,83 @@
 import { apiClient } from './apiClient';
-import { guestFallbackStore } from '../services/guestFallbackStore';
+import { openCatalogService } from '../services/openCatalogService';
+import { secureTokenStorage } from '../services/secureTokenStorage';
+
+async function hasBackendSession() {
+  const token = await secureTokenStorage.getAccessToken();
+  return Boolean(token);
+}
 
 export const playlistApi = {
   async getMyPlaylists() {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      return guestFallbackStore.getPlaylists();
+    if (await hasBackendSession()) {
+      try {
+        const { data } = await apiClient.get('/playlists/me');
+        return data;
+      } catch {
+        // Fallback to local device playlists seamlessly.
+      }
     }
-    const { data } = await apiClient.get('/playlists/me');
-    return data;
+    return openCatalogService.getPlaylists();
   },
 
   async getPlaylist(publicId) {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      return guestFallbackStore.getPlaylist(publicId);
+    if ((await hasBackendSession()) && !String(publicId).startsWith('local-')) {
+      try {
+        const { data } = await apiClient.get(`/playlists/${publicId}`);
+        return data;
+      } catch {
+        // Fallback to local device playlist.
+      }
     }
-    const { data } = await apiClient.get(`/playlists/${publicId}`);
-    return data;
+    return openCatalogService.getPlaylist(publicId);
   },
 
   async createPlaylist(payload) {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      return guestFallbackStore.createPlaylist(payload);
+    if (await hasBackendSession()) {
+      try {
+        const { data } = await apiClient.post('/playlists', payload);
+        return data;
+      } catch {
+        // Fallback to local device playlist.
+      }
     }
-    const { data } = await apiClient.post('/playlists', payload);
-    return data;
+    return openCatalogService.createPlaylist(payload);
   },
 
   async deletePlaylist(publicId) {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      guestFallbackStore.deletePlaylist(publicId);
-      return;
+    if ((await hasBackendSession()) && !String(publicId).startsWith('local-')) {
+      try {
+        await apiClient.delete(`/playlists/${publicId}`);
+        return;
+      } catch {
+        // Fallback to local device playlist.
+      }
     }
-    await apiClient.delete(`/playlists/${publicId}`);
+    openCatalogService.deletePlaylist(publicId);
   },
 
-  async addTrack(publicId, trackId) {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      return guestFallbackStore.addTrack(publicId, trackId);
+  async addTrack(publicId, track) {
+    const trackId = typeof track === 'object' ? track.id : track;
+    if ((await hasBackendSession()) && !String(publicId).startsWith('local-')) {
+      try {
+        const { data } = await apiClient.post(`/playlists/${publicId}/tracks`, { trackId });
+        return data;
+      } catch {
+        // Fallback to local device playlist.
+      }
     }
-    const { data } = await apiClient.post(`/playlists/${publicId}/tracks`, { trackId });
-    return data;
+    return openCatalogService.addTrack(publicId, track);
   },
 
   async removeTrack(publicId, trackId) {
-    if (guestFallbackStore.isOfflineGuestActive()) {
-      return guestFallbackStore.removeTrack(publicId, trackId);
+    if ((await hasBackendSession()) && !String(publicId).startsWith('local-')) {
+      try {
+        const { data } = await apiClient.delete(`/playlists/${publicId}/tracks/${trackId}`);
+        return data;
+      } catch {
+        // Fallback to local device playlist.
+      }
     }
-    const { data } = await apiClient.delete(`/playlists/${publicId}/tracks/${trackId}`);
-    return data;
+    return openCatalogService.removeTrack(publicId, trackId);
   },
 };
