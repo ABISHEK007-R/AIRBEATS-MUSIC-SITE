@@ -1,12 +1,12 @@
 import React, { useCallback } from 'react';
 import {
   FlatList,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
@@ -30,7 +30,7 @@ export function FavoritesScreen({ navigation }) {
   }, [favorites, playTrack]);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Favorite Songs</Text>

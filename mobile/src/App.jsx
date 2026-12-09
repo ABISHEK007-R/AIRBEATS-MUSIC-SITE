@@ -8,6 +8,7 @@ import { PlayerProvider } from './context/PlayerContext';
 import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { LocationPickerModal } from './components/LocationPickerModal';
 import { RootNavigator } from './navigation/RootNavigator';
+import { COLORS } from './theme/colors';
 
 export default function App() {
   return (
@@ -16,7 +17,7 @@ export default function App() {
         <LocationProvider>
           <LibraryProvider>
             <PlayerProvider>
-              <StatusBar style="light" />
+              <StatusBar style="light" backgroundColor={COLORS.bg} translucent={false} />
               <RootNavigator />
               <LocationPickerModal />
               <AddToPlaylistModal />

@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,16 +9,18 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
 import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { extractPrimaryArtist } from '../../services/openCatalogService';
 import { getCountryDisplayName } from '../../services/locationStore';
 import { COLORS, RADII } from '../../theme/colors';
 
-export function SearchScreen() {
+export function SearchScreen({ navigation }) {
   const { location, setPickerVisible } = useLocation();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { currentTrack, playTrack } = usePlayer();
@@ -29,14 +30,17 @@ export function SearchScreen() {
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
 
-  const quickTags = [
-    location.musicTag,
-    'Electronic',
-    'Ambient',
-    'Indie',
-    'Chill',
-    'Acoustic',
-  ];
+  const quickTags = useMemo(
+    () => [
+      location.musicTag,
+      'Electronic',
+      'Ambient',
+      'Indie',
+      'Chill',
+      'Acoustic',
+    ],
+    [location.musicTag]
+  );
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -48,20 +52,28 @@ export function SearchScreen() {
     const handle = setTimeout(async () => {
       setSearching(true);
       try {
-        const data = await musicApi.search(trimmed, 20, location);
+        const data = await musicApi.search(trimmed, 22, location);
         setResults(data);
       } catch {
         setResults([]);
       } finally {
         setSearching(false);
       }
-    }, 350);
+    }, 300);
 
     return () => clearTimeout(handle);
   }, [query, location]);
 
+  // Surface a matching author shortcut when query aligns closely with a result's artist
+  const matchedAuthorName = useMemo(() => {
+    const trimmed = query.trim().toLowerCase();
+    if (!trimmed || results.length === 0) return null;
+    const hit = results.find((t) => (t.artistName || '').toLowerCase().includes(trimmed));
+    return hit ? extractPrimaryArtist(hit.artistName) : null;
+  }, [query, results]);
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <View style={styles.topRow}>
           <Text style={styles.title}>Search</Text>
@@ -81,7 +93,7 @@ export function SearchScreen() {
           <Ionicons name="search" size={18} color={COLORS.textMuted} />
           <TextInput
             style={styles.input}
-            placeholder="Songs, artists, or albums..."
+            placeholder="Search songs, artists, or albums..."
             placeholderTextColor={COLORS.textSubtle}
             value={query}
             onChangeText={setQuery}
@@ -123,13 +135,40 @@ export function SearchScreen() {
           data={results}
           keyExtractor={(item, idx) => `${item.id}-${idx}`}
           contentContainerStyle={styles.list}
+          ListHeaderComponent={
+            matchedAuthorName ? (
+              <TouchableOpacity
+                style={styles.authorBanner}
+                onPress={() =>
+                  navigation.navigate('AuthorProfile', {
+                    author: {
+                      name: matchedAuthorName,
+                      role: 'Artist',
+                      imageUrl: results.find((r) => r.albumArtUrl)?.albumArtUrl || null,
+                      location,
+                    },
+                  })
+                }
+                activeOpacity={0.8}
+              >
+                <View style={styles.authorBadge}>
+                  <Ionicons name="person" size={16} color={COLORS.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.authorBannerTitle}>{matchedAuthorName}</Text>
+                  <Text style={styles.authorBannerSub}>View artist songs & search profile</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            ) : null
+          }
           ListEmptyComponent={
             <View style={styles.emptyBox}>
               <Ionicons name="musical-notes-outline" size={30} color={COLORS.textSubtle} />
               <Text style={styles.empty}>
                 {query.trim()
                   ? 'No matching full-length songs found. Try another title or artist.'
-                  : `Find official full-length songs in ${location.state}, ${countryDisplay}.`}
+                  : `Search songs or authors in ${location.state}, ${countryDisplay}.`}
               </Text>
             </View>
           }
@@ -151,7 +190,7 @@ export function SearchScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  header: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 10 },
+  header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 10 },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -202,6 +241,27 @@ const styles = StyleSheet.create({
   tagTextActive: { color: COLORS.primary },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   list: { paddingHorizontal: 12, paddingBottom: 24 },
+  authorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.borderSubtle,
+    borderWidth: 1,
+    borderRadius: RADII.tile,
+    padding: 11,
+    marginBottom: 8,
+    gap: 10,
+  },
+  authorBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.primaryMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  authorBannerTitle: { color: COLORS.text, fontSize: 14.5, fontWeight: '700' },
+  authorBannerSub: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
   emptyBox: {
     marginTop: 52,
     paddingHorizontal: 28,

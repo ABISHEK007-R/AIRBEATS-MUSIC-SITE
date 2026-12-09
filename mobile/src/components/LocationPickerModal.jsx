@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import {
   Modal,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocation } from '../context/LocationContext';
 import { COUNTRIES_AND_STATES } from '../services/locationStore';
@@ -42,7 +42,7 @@ export function LocationPickerModal() {
       onShow={() => setDraftCountryCode(location.countryCode)}
     >
       <View style={styles.overlay}>
-        <SafeAreaView style={styles.sheet}>
+        <SafeAreaView style={styles.sheet} edges={['bottom', 'left', 'right']}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>

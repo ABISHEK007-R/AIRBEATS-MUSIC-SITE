@@ -3,13 +3,13 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { adminApi } from '../../api/adminApi';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS } from '../../theme/colors';
@@ -37,7 +37,7 @@ export function AdminDashboardScreen() {
   }, [loadMetrics]);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <ScrollView
         contentContainerStyle={styles.container}
         refreshControl={

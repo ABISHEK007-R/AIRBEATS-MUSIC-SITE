@@ -70,9 +70,14 @@ public class PlaylistService {
         User owner = userRepository.findById(principal.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
+        String normalizedName = request.name().trim();
+        if (playlistRepository.existsByOwnerIdAndNameIgnoreCase(owner.getId(), normalizedName)) {
+            throw new DuplicateResourceException("A playlist with this name already exists.");
+        }
+
         Playlist playlist = new Playlist();
         playlist.setOwner(owner);
-        playlist.setName(request.name().trim());
+        playlist.setName(normalizedName);
         playlist.setDescription(request.description() != null ? request.description().trim() : null);
         playlist.setCoverImageUrl(request.coverImageUrl());
         playlist.setPublicVisible(Boolean.TRUE.equals(request.publicVisible()));
@@ -86,7 +91,12 @@ public class PlaylistService {
         Playlist playlist = findOwnedPlaylistOrThrow(publicId, principal.getId());
 
         if (request.name() != null && !request.name().isBlank()) {
-            playlist.setName(request.name().trim());
+            String normalizedName = request.name().trim();
+            if (playlistRepository.existsByOwnerIdAndNameIgnoreCaseAndPublicIdNot(
+                    principal.getId(), normalizedName, publicId)) {
+                throw new DuplicateResourceException("A playlist with this name already exists.");
+            }
+            playlist.setName(normalizedName);
         }
         if (request.description() != null) {
             playlist.setDescription(request.description().trim());

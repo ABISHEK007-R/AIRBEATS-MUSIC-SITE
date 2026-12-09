@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import { useAuth } from '../../context/AuthContext';
@@ -42,7 +42,7 @@ export function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.title}>Settings</Text>
 
@@ -51,7 +51,7 @@ export function ProfileScreen() {
             <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-length open audio streaming • v1.0.3</Text>
+              <Text style={styles.meta}>Full-length open audio streaming • v1.0.4</Text>
             </View>
           </View>
         </View>

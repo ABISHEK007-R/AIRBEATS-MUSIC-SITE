@@ -4,13 +4,13 @@ import {
   Alert,
   FlatList,
   Modal,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { playlistApi } from '../../api/playlistApi';
 import { TrackRow } from '../../components/TrackRow';
@@ -61,8 +61,8 @@ export function PlaylistDetailScreen({ route, navigation }) {
       });
       setPlaylist(updated);
       setRenameOpen(false);
-    } catch {
-      Alert.alert('Notice', 'Unable to rename playlist.');
+    } catch (err) {
+      Alert.alert('Notice', err.response?.data?.message || err.message || 'Unable to rename playlist.');
     }
   };
 
@@ -91,7 +91,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.center}>
+      <SafeAreaView style={styles.center} edges={['left', 'right']}>
         <ActivityIndicator color={COLORS.primary} />
       </SafeAreaView>
     );
@@ -100,7 +100,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
   const tracks = (playlist?.tracks || []).map((item) => item.track);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{playlist?.name}</Text>

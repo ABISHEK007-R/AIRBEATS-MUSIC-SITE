@@ -50,10 +50,10 @@ class BackgroundAudioManager {
       try {
         await rntp.setupPlayer({
           autoHandleInterruptions: true,
-          minBuffer: 15,
-          maxBuffer: 50,
-          playBuffer: 2.5,
-          backBuffer: 10,
+          minBuffer: 12,
+          maxBuffer: 45,
+          playBuffer: 1.0,
+          backBuffer: 8,
         });
       } catch (setupErr) {
         // Ignore harmless "already initialized" across reloads
@@ -321,10 +321,16 @@ class BackgroundAudioManager {
     const clamped = Math.max(0, Number(seconds) || 0);
     if (this.usingRntp && rntp) {
       await rntp.seekTo(clamped);
+      if (this.intendedPlaying) {
+        rntp.play().catch(() => {});
+      }
       return;
     }
     if (this.expoSound) {
-      await this.expoSound.setPositionAsync(Math.round(clamped * 1000));
+      await this.expoSound.setStatusAsync({
+        positionMillis: Math.round(clamped * 1000),
+        shouldPlay: this.intendedPlaying,
+      });
     }
   }
 

@@ -3,7 +3,6 @@ import {
   Alert,
   Image,
   Modal,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLibrary } from '../context/LibraryContext';
 import { COLORS, RADII } from '../theme/colors';
@@ -62,7 +62,7 @@ export function AddToPlaylistModal() {
   return (
     <Modal visible={Boolean(addTargetTrack)} transparent animationType="slide">
       <View style={styles.overlay}>
-        <SafeAreaView style={styles.sheet}>
+        <SafeAreaView style={styles.sheet} edges={['bottom', 'left', 'right']}>
           <View style={styles.handle} />
 
           <View style={styles.header}>

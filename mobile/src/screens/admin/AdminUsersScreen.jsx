@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { adminApi } from '../../api/adminApi';
 import { COLORS } from '../../theme/colors';
 
@@ -50,7 +50,7 @@ export function AdminUsersScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <Text style={styles.title}>User & Tier Management</Text>
       {loading ? (
         <ActivityIndicator color={COLORS.adminAccent} style={{ marginTop: 40 }} />

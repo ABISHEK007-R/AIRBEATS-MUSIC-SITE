@@ -159,7 +159,18 @@ export const playlistStore = {
 
   async create({ name, description }) {
     await this.load();
-    const cleanName = mediaSafety.sanitizeText(name, 120, 'New Playlist');
+    const cleanName = mediaSafety.sanitizeText(name, 120, '');
+    if (!cleanName) {
+      throw new Error('Please enter a playlist name.');
+    }
+    const normalizedKey = cleanName.trim().toLowerCase();
+    const duplicate = memoryPlaylists.some(
+      (pl) => pl.name.trim().toLowerCase() === normalizedKey
+    );
+    if (duplicate) {
+      throw new Error('A playlist with this name already exists. Please choose a unique name.');
+    }
+
     const created = normalizePlaylist({
       publicId: `local-pl-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       name: cleanName,
@@ -175,9 +186,22 @@ export const playlistStore = {
     await this.load();
     const target = memoryPlaylists.find((pl) => pl.publicId === publicId);
     if (!target) throw new Error('Playlist not found.');
+
+    const cleanName = mediaSafety.sanitizeText(name, 120, target.name);
+    if (!cleanName) {
+      throw new Error('Please enter a playlist name.');
+    }
+    const normalizedKey = cleanName.trim().toLowerCase();
+    const duplicate = memoryPlaylists.some(
+      (pl) => pl.publicId !== publicId && pl.name.trim().toLowerCase() === normalizedKey
+    );
+    if (duplicate) {
+      throw new Error('A playlist with this name already exists. Please choose a unique name.');
+    }
+
     const updated = {
       ...target,
-      name: mediaSafety.sanitizeText(name, 120, target.name),
+      name: cleanName,
       description:
         description === undefined
           ? target.description

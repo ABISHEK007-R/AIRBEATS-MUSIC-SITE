@@ -5,13 +5,13 @@ import {
   FlatList,
   Image,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
@@ -20,6 +20,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
+import {
+  getAuthorsForLocation,
+  loadFamousAuthorsWithPortraits,
+} from '../../services/famousAuthorsCatalog';
 import { getCountryDisplayName } from '../../services/locationStore';
 import { COLORS, RADII } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
@@ -32,13 +36,19 @@ export function HomeScreen({ navigation }) {
   const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
 
   const [topTracks, setTopTracks] = useState([]);
+  const [famousAuthors, setFamousAuthors] = useState(() => getAuthorsForLocation(location));
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
-      const locationTop10 = await musicApi.getFeatured(10, location);
+      setFamousAuthors(getAuthorsForLocation(location));
+      const [locationTop10, authorsWithPhotos] = await Promise.all([
+        musicApi.getFeatured(10, location),
+        loadFamousAuthorsWithPortraits(location),
+      ]);
       setTopTracks(locationTop10);
+      setFamousAuthors(authorsWithPhotos);
     } catch {
       Alert.alert('Notice', 'Unable to load tracks right now.');
     } finally {
@@ -158,8 +168,53 @@ export function HomeScreen({ navigation }) {
     </View>
   );
 
+  const renderAuthorsFooter = () => (
+    <View style={styles.authorsSection}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Famous Authors in {location.state}</Text>
+        <Text style={styles.sectionMeta}>{countryDisplay}</Text>
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.authorsCarousel}
+      >
+        {famousAuthors.map((author) => (
+          <TouchableOpacity
+            key={author.name}
+            style={styles.authorCard}
+            onPress={() =>
+              navigation.navigate('AuthorProfile', {
+                author: { ...author, location },
+              })
+            }
+            activeOpacity={0.8}
+          >
+            {author.imageUrl ? (
+              <Image source={{ uri: author.imageUrl }} style={styles.authorAvatar} />
+            ) : (
+              <View style={styles.authorAvatarFallback}>
+                <Ionicons name="person" size={28} color={COLORS.textMuted} />
+              </View>
+            )}
+            <Text style={styles.authorName} numberOfLines={1}>
+              {author.name}
+            </Text>
+            <Text style={styles.authorRole} numberOfLines={1}>
+              {author.role}
+            </Text>
+            <Text style={styles.authorBio} numberOfLines={2}>
+              {author.bio}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
+  );
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <View style={styles.brandLeft}>
           <AirBeatsLogo size={34} />
@@ -202,6 +257,7 @@ export function HomeScreen({ navigation }) {
           keyExtractor={(item, idx) => `${item.id}-${idx}`}
           contentContainerStyle={styles.list}
           ListHeaderComponent={renderHomeHeader}
+          ListFooterComponent={renderAuthorsFooter}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -236,7 +292,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 8,
     paddingBottom: 10,
     gap: 8,
   },
@@ -351,4 +407,41 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
   },
   playTopText: { color: COLORS.bg, fontSize: 12.5, fontWeight: '700' },
+  authorsSection: {
+    marginTop: 22,
+    paddingHorizontal: 4,
+    gap: 12,
+  },
+  authorsCarousel: {
+    gap: 12,
+    paddingBottom: 6,
+  },
+  authorCard: {
+    width: 158,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.borderSubtle,
+    borderWidth: 1,
+    borderRadius: RADII.card,
+    padding: 12,
+    gap: 4,
+  },
+  authorAvatar: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: COLORS.surfaceElevated,
+    marginBottom: 6,
+  },
+  authorAvatarFallback: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  authorName: { color: COLORS.text, fontSize: 14.5, fontWeight: '700' },
+  authorRole: { color: COLORS.primary, fontSize: 11.5, fontWeight: '600' },
+  authorBio: { color: COLORS.textMuted, fontSize: 11.5, lineHeight: 16, marginTop: 2 },
 });

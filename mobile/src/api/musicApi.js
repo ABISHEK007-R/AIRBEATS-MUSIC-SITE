@@ -1,28 +1,31 @@
+import { ENV } from '../config/env';
 import { apiClient } from './apiClient';
-import { openCatalogService } from '../services/openCatalogService';
 import { DEFAULT_LOCATION } from '../services/locationStore';
+import { openCatalogService } from '../services/openCatalogService';
 import { mediaSafety } from '../utils/mediaSafety';
 
 export const musicApi = {
   async getFeatured(limit = 10, location = DEFAULT_LOCATION) {
-    try {
-      const { data } = await apiClient.get('/tracks/featured', {
-        params: {
-          limit,
-          country: location?.countryCode,
-          state: location?.state,
-        },
-        timeout: 4500,
-      });
-      const safe = (Array.isArray(data) ? data : [])
-        .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
-        .filter(Boolean);
-      if (safe.length > 0) {
-        openCatalogService.cacheTracks(safe);
-        return safe;
+    if (ENV.HAS_REMOTE_BACKEND) {
+      try {
+        const { data } = await apiClient.get('/tracks/featured', {
+          params: {
+            limit,
+            country: location?.countryCode,
+            state: location?.state,
+          },
+          timeout: 3000,
+        });
+        const safe = (Array.isArray(data) ? data : [])
+          .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
+          .filter(Boolean);
+        if (safe.length > 0) {
+          openCatalogService.cacheTracks(safe);
+          return safe;
+        }
+      } catch {
+        // Fallback immediately to open catalog sources.
       }
-    } catch {
-      // Fallback to direct location-aware Top 10 open sources when backend is offline.
     }
     return openCatalogService.getLocationTop10(location);
   },
@@ -31,28 +34,38 @@ export const musicApi = {
     const cleanQuery = mediaSafety.sanitizeText(query, 100, '');
     if (!cleanQuery) return this.getFeatured(10, location);
 
-    try {
-      const { data } = await apiClient.get('/tracks/search', {
-        params: {
-          q: cleanQuery,
-          limit,
-          country: location?.countryCode,
-          state: location?.state,
-        },
-        timeout: 6500,
-      });
-      const safe = (Array.isArray(data) ? data : [])
-        .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
-        .filter(Boolean);
-      if (safe.length > 0) {
-        openCatalogService.cacheTracks(safe);
-        return safe;
+    if (ENV.HAS_REMOTE_BACKEND) {
+      try {
+        const { data } = await apiClient.get('/tracks/search', {
+          params: {
+            q: cleanQuery,
+            limit,
+            country: location?.countryCode,
+            state: location?.state,
+          },
+          timeout: 3500,
+        });
+        const safe = (Array.isArray(data) ? data : [])
+          .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
+          .filter(Boolean);
+        if (safe.length > 0) {
+          openCatalogService.cacheTracks(safe);
+          return safe;
+        }
+      } catch {
+        // Fallback immediately to open catalog search.
       }
-    } catch {
-      // Fall back to direct validated ringtone-free search when backend is offline.
     }
 
     return openCatalogService.searchOpenProviders(cleanQuery, limit, location);
+  },
+
+  async getAuthorTopSongs(authorName, subquery = '', location = DEFAULT_LOCATION, limit = 20) {
+    return openCatalogService.searchAuthorSongs(authorName, subquery, location, limit);
+  },
+
+  async findRelatedNextTrack(finishedTrack, excludedKeys = new Set(), location = DEFAULT_LOCATION) {
+    return openCatalogService.findRelatedNextTrack(finishedTrack, excludedKeys, location);
   },
 
   async getStreamAccess(track) {
@@ -64,7 +77,7 @@ export const musicApi = {
           title: track.title,
           artistName: track.artistName,
           streamUrl: verified,
-          grantedQualityKbps: 320,
+          grantedQualityKbps: track.audioQualityKbps || 320,
           adFree: true,
           premiumOnly: false,
         };
@@ -73,7 +86,7 @@ export const musicApi = {
 
     const { data } = await apiClient.get(`/tracks/${track.id}/stream`, {
       params: { quality: 320 },
-      timeout: 7000,
+      timeout: 5000,
     });
     const safeUrl = mediaSafety.validateTrustedAudioUrl(data?.streamUrl);
     if (!safeUrl) {

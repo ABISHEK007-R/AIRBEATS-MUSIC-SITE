@@ -4,13 +4,13 @@ import {
   FlatList,
   Image,
   Modal,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLibrary } from '../../context/LibraryContext';
 import { COLORS, RADII } from '../../theme/colors';
@@ -42,7 +42,7 @@ export function LibraryScreen({ navigation }) {
   }, [name, description, createPlaylist]);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Playlists</Text>

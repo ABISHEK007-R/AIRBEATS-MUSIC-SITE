@@ -13,4 +13,8 @@ public interface PlaylistRepository extends JpaRepository<Playlist, Long> {
     List<Playlist> findByOwnerIdOrderByUpdatedAtDesc(Long ownerId);
 
     List<Playlist> findByPublicVisibleTrueOrderByUpdatedAtDesc();
+
+    boolean existsByOwnerIdAndNameIgnoreCase(Long ownerId, String name);
+
+    boolean existsByOwnerIdAndNameIgnoreCaseAndPublicIdNot(Long ownerId, String name, String publicId);
 }

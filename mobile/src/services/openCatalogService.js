@@ -5,7 +5,13 @@ import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
 import { playlistStore } from './playlistStore';
 
 const locationTop10Cache = new Map();
+const searchResultCache = new Map();
+const authorCatalogCache = new Map();
+const resolvedStreamUrlCache = new Map();
+
 const LOCATION_CACHE_TTL_MS = 180000;
+const SEARCH_CACHE_TTL_MS = 120000;
+const STREAM_CACHE_TTL_MS = 25 * 60 * 1000;
 
 const STARTER_TRACKS = [
   {
@@ -103,7 +109,7 @@ const STARTER_TRACKS = [
 const trackCache = new Map(STARTER_TRACKS.map((t) => [t.id, t]));
 
 const safeExternalHttp = axios.create({
-  timeout: 6500,
+  timeout: 5500,
   maxContentLength: 2500000,
   maxBodyLength: 2500000,
   maxRedirects: 0,
@@ -125,6 +131,27 @@ function normalizeWords(text) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter((w) => w.length > 1);
+}
+
+/**
+ * Strips version/movie/remix parentheticals so alternate versions of the same song
+ * are detected cleanly and never auto-played back-to-back.
+ */
+export function getBaseSongKey(title) {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\s+-\s+.*$/g, ' ')
+    .replace(/\b(feat|ft)\.?\s+.*$/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractPrimaryArtist(artistName) {
+  const first = String(artistName || '').split(/[,&]/)[0] || '';
+  return first.trim();
 }
 
 function parseYouTubeDurationMs(lengthStr) {
@@ -188,7 +215,6 @@ function scoreYouTubeCandidate(cand, query, location) {
   const queryWords = normalizeWords(qLower);
 
   let score = 0;
-
   if (cleanTitleLower === qLower) score += 140;
   else if (cleanTitleLower.startsWith(qLower) || titleLower.includes(qLower)) score += 90;
 
@@ -198,7 +224,6 @@ function scoreYouTubeCandidate(cand, query, location) {
     score += Math.round((hits / queryWords.length) * 80);
   }
 
-  // Originality signals (official artist / label / official upload)
   if (cand.isVerifiedArtist) score += 75;
   else if (cand.isVerifiedChannel) score += 45;
 
@@ -209,17 +234,14 @@ function scoreYouTubeCandidate(cand, query, location) {
   if (/\b(official\s*audio|official\s*music\s*video)\b/i.test(titleLower)) score += 50;
   else if (/\b(official\s*video|official\s*lyric|full\s*song|lyrical)\b/i.test(titleLower)) score += 35;
 
-  // Strongly penalize covers, remixes, slowed/sped-up edits, karaoke, 8D, live bootlegs unless requested
   if (mediaSafety.hasUnoriginalModifier(rawTitle, query)) {
     score -= 130;
   }
 
-  // Standard full-song length check (1m50s to 6m20s)
   if (cand.durationMs >= 110000 && cand.durationMs <= 380000) {
     score += 25;
   }
 
-  // Popularity weight (log scale on YouTube view count)
   score += Math.min(68, Math.round(Math.log10(Math.max(10, cand.viewsCount || 10)) * 7));
 
   const countryName = getCountryDisplayName(location?.countryName || location?.countryCode).toLowerCase();
@@ -246,7 +268,7 @@ async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit =
         },
         query,
       },
-      { timeout: 5500 }
+      { timeout: 4500 }
     );
 
     const sections =
@@ -295,7 +317,7 @@ async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit =
   }
 }
 
-async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 15) {
+async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 20) {
   try {
     const { data } = await safeExternalHttp.get('https://www.jiosaavn.com/api.php', {
       params: {
@@ -304,10 +326,10 @@ async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 15) {
         _marker: '0',
         cc: (countryCode || 'IN').toLowerCase(),
         includeMetaTags: '1',
-        n: Math.min(Math.max(limit, 1), 25),
+        n: Math.min(Math.max(limit, 1), 30),
         q: query,
       },
-      timeout: 6000,
+      timeout: 5000,
     });
 
     const items = Array.isArray(data?.results) ? data.results : [];
@@ -358,7 +380,7 @@ async function fetchAudiusTracks(query, limit = 12) {
   try {
     const { data } = await safeExternalHttp.get('https://api.audius.co/v1/tracks/search', {
       params: { query, app_name: 'AirBeats' },
-      timeout: 5500,
+      timeout: 4500,
     });
     const items = Array.isArray(data?.data) ? data.data : [];
     const results = [];
@@ -405,7 +427,7 @@ async function fetchCountryChartTitles(countryCode = 'IN', limit = 14) {
     const cc = (countryCode || 'IN').toLowerCase();
     const { data } = await safeExternalHttp.get(
       `https://itunes.apple.com/${cc}/rss/topsongs/limit=${Math.min(limit + 4, 25)}/json`,
-      { timeout: 5500 }
+      { timeout: 4500 }
     );
     const entries = Array.isArray(data?.feed?.entry) ? data.feed.entry : [];
     const list = [];
@@ -433,14 +455,15 @@ function scoreResolvedTrack(track, query, ytCandidates = [], location = DEFAULT_
   else if (titleLower.startsWith(qLower)) score += 90;
   else if (titleLower.includes(qLower)) score += 65;
 
-  if (artistLower.includes(qLower)) score += 45;
+  // Give strong author/artist match priority when searching an author name
+  if (artistLower === qLower) score += 120;
+  else if (artistLower.includes(qLower)) score += 85;
 
   if (queryWords.length > 0) {
     const hits = queryWords.filter((w) => combined.includes(w)).length;
     score += Math.round((hits / queryWords.length) * 65);
   }
 
-  // Match against top YouTube verified original results
   for (let i = 0; i < Math.min(3, ytCandidates.length); i += 1) {
     const yt = ytCandidates[i];
     const ytTitleWords = normalizeWords(yt.canonicalTitle);
@@ -453,21 +476,16 @@ function scoreResolvedTrack(track, query, ytCandidates = [], location = DEFAULT_
       ytArtistWords.some((w) => artistLower.includes(w) || titleLower.includes(w));
 
     if (titleMatched && artistMatched) {
-      const ytBonus = (3 - i) * 45 + (yt.isVerifiedArtist ? 40 : 15);
-      score += ytBonus;
+      score += (3 - i) * 45 + (yt.isVerifiedArtist ? 40 : 15);
       break;
     }
   }
 
-  // Prefer official full-length high-bitrate CDN over fan uploads unless fan upload matches better
   if (track.externalSource === 'SAAVN') score += 45;
-
-  // Strongly penalize covers, remixes, slowed/reverb, karaoke unless user asked for them
   if (mediaSafety.hasUnoriginalModifier(track.title, query)) {
     score -= 110;
   }
 
-  // Regional language / culture flavor alignment
   const tagWords = normalizeWords(location?.musicTag || '');
   if (tagWords.some((w) => combined.includes(w) || (track.genre || '').toLowerCase().includes(w))) {
     score += 18;
@@ -495,11 +513,10 @@ export const openCatalogService = {
       }
     }
 
-    // Discover official Country chart titles + regional YouTube verified hits in parallel
     const [chartEntries, ytRegional, saavnStateHits, audiusPool] = await Promise.all([
       fetchCountryChartTitles(cc, 10),
       searchYouTubeVerified(`${location?.state || ''} ${countryName} ${stateTag} official song`, location, 6),
-      fetchSaavnFullTracks(stateTag, cc, 10),
+      fetchSaavnFullTracks(stateTag, cc, 12),
       fetchAudiusTracks(`${stateTag} ${countryName}`, 10),
     ]);
 
@@ -523,9 +540,9 @@ export const openCatalogService = {
     const addUnique = (track) => {
       if (!track || picked.length >= 10) return;
       if (mediaSafety.hasUnoriginalModifier(track.title, '')) return;
-      const key = `${track.title.toLowerCase()}|${track.artistName.toLowerCase()}`;
-      if (seen.has(key)) return;
-      seen.add(key);
+      const baseKey = `${getBaseSongKey(track.title)}|${extractPrimaryArtist(track.artistName).toLowerCase()}`;
+      if (seen.has(baseKey)) return;
+      seen.add(baseKey);
       trackCache.set(track.id, track);
       picked.push(track);
     };
@@ -551,41 +568,51 @@ export const openCatalogService = {
     if (!cleanQuery) return this.getLocationTop10(location);
 
     const cc = (location?.countryCode || 'IN').toUpperCase();
-
-    // Step 1: Search YouTube FIRST and rank candidates by popularity + originality
-    const ytVerified = await searchYouTubeVerified(cleanQuery, location, 8);
-    const primaryYt = ytVerified[0];
-    const secondaryYt = ytVerified[1];
-
-    const searchQueries = [cleanQuery];
-    if (primaryYt) {
-      const canonicalQuery = `${primaryYt.canonicalTitle} ${primaryYt.canonicalArtist}`.trim();
-      if (canonicalQuery && canonicalQuery.toLowerCase() !== cleanQuery.toLowerCase()) {
-        searchQueries.push(canonicalQuery);
-      }
-    }
-    if (secondaryYt) {
-      const altQuery = `${secondaryYt.canonicalTitle} ${secondaryYt.canonicalArtist}`.trim();
-      if (altQuery && !searchQueries.some((q) => q.toLowerCase() === altQuery.toLowerCase())) {
-        searchQueries.push(altQuery);
-      }
+    const cacheKey = `${cc}|${cleanQuery.toLowerCase()}`;
+    const cached = searchResultCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < SEARCH_CACHE_TTL_MS) {
+      return cached.tracks.slice(0, limit);
     }
 
-    // Step 2: Resolve verified FULL-LENGTH audio streams (ZERO 30-second previews)
-    const saavnBatches = await Promise.all(
-      searchQueries.map((q) => fetchSaavnFullTracks(q, cc, 12))
-    );
-    const audiusTracks = await fetchAudiusTracks(searchQueries[searchQueries.length > 1 ? 1 : 0], 12);
+    // Launch YouTube, JioSaavn, and Audius concurrently for fast search & author top songs
+    const [ytVerified, saavnDirect, audiusDirect] = await Promise.all([
+      searchYouTubeVerified(cleanQuery, location, 8),
+      fetchSaavnFullTracks(cleanQuery, cc, 22),
+      fetchAudiusTracks(cleanQuery, 12),
+    ]);
+
+    const extraQueries = [];
+    for (let i = 0; i < Math.min(2, ytVerified.length); i += 1) {
+      const cq = `${ytVerified[i].canonicalTitle} ${ytVerified[i].canonicalArtist}`.trim();
+      if (
+        cq &&
+        cq.toLowerCase() !== cleanQuery.toLowerCase() &&
+        !extraQueries.some((q) => q.toLowerCase() === cq.toLowerCase())
+      ) {
+        extraQueries.push(cq);
+      }
+    }
+
+    // If initial query returned few results (e.g., author spelling variant), add top-songs query
+    if (saavnDirect.length < 4 && extraQueries.length === 0) {
+      extraQueries.push(`${cleanQuery} top songs`);
+    }
+
+    const extraBatches =
+      extraQueries.length > 0
+        ? await Promise.all(extraQueries.map((q) => fetchSaavnFullTracks(q, cc, 8)))
+        : [];
 
     const merged = [];
     const seen = new Set();
 
-    for (const track of [...saavnBatches.flat(), ...audiusTracks]) {
-      const key = `${track.title.toLowerCase()}|${track.artistName.toLowerCase()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+    for (const track of [...saavnDirect, ...extraBatches.flat(), ...audiusDirect]) {
+      const baseKey = `${getBaseSongKey(track.title)}|${extractPrimaryArtist(track.artistName).toLowerCase()}`;
+      if (seen.has(baseKey)) continue;
+      seen.add(baseKey);
 
       let enriched = track;
+      const primaryYt = ytVerified[0];
       if (primaryYt) {
         const ytTitleWords = normalizeWords(primaryYt.canonicalTitle);
         const tLower = track.title.toLowerCase();
@@ -604,13 +631,13 @@ export const openCatalogService = {
     }
 
     if (merged.length > 0) {
-      return merged
-        .sort(
-          (a, b) =>
-            scoreResolvedTrack(b, cleanQuery, ytVerified, location) -
-            scoreResolvedTrack(a, cleanQuery, ytVerified, location)
-        )
-        .slice(0, limit);
+      const sorted = merged.sort(
+        (a, b) =>
+          scoreResolvedTrack(b, cleanQuery, ytVerified, location) -
+          scoreResolvedTrack(a, cleanQuery, ytVerified, location)
+      );
+      searchResultCache.set(cacheKey, { ts: Date.now(), tracks: sorted });
+      return sorted.slice(0, limit);
     }
 
     const q = cleanQuery.toLowerCase();
@@ -623,17 +650,144 @@ export const openCatalogService = {
     ).slice(0, limit);
   },
 
+  async searchAuthorSongs(authorName, subquery = '', location = DEFAULT_LOCATION, limit = 24) {
+    const cleanAuthor = mediaSafety.sanitizeText(authorName, 100, '');
+    if (!cleanAuthor) return [];
+    const cleanSub = mediaSafety.sanitizeText(subquery, 80, '');
+    const cc = (location?.countryCode || 'IN').toUpperCase();
+    const cacheKey = `${cc}|${cleanAuthor.toLowerCase()}`;
+
+    let catalog = null;
+    const cached = authorCatalogCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 300000) {
+      catalog = cached.tracks;
+    } else {
+      const [saavnTracks, ytTracks, audiusTracks] = await Promise.all([
+        fetchSaavnFullTracks(cleanAuthor, cc, 28),
+        searchYouTubeVerified(`${cleanAuthor} official audio`, location, 6),
+        fetchAudiusTracks(cleanAuthor, 8),
+      ]);
+
+      const authorWords = normalizeWords(cleanAuthor);
+      const unique = [];
+      const seen = new Set();
+
+      const tryPush = (t) => {
+        if (!t) return;
+        const baseKey = `${getBaseSongKey(t.title)}|${extractPrimaryArtist(t.artistName).toLowerCase()}`;
+        if (seen.has(baseKey)) return;
+        seen.add(baseKey);
+        unique.push(t);
+      };
+
+      // Prioritize tracks actually by or featuring this author
+      for (const t of saavnTracks) {
+        const aLower = (t.artistName || '').toLowerCase();
+        if (authorWords.some((w) => aLower.includes(w))) {
+          tryPush(t);
+        }
+      }
+      for (const t of [...saavnTracks, ...audiusTracks]) {
+        tryPush(t);
+      }
+
+      if (unique.length < 5 && ytTracks.length > 0) {
+        const ytFollow = await Promise.all(
+          ytTracks.slice(0, 3).map((yt) =>
+            fetchSaavnFullTracks(`${yt.canonicalTitle} ${cleanAuthor}`, cc, 2)
+          )
+        );
+        ytFollow.flat().forEach(tryPush);
+      }
+
+      catalog = unique;
+      authorCatalogCache.set(cacheKey, { ts: Date.now(), tracks: catalog });
+    }
+
+    if (!cleanSub) {
+      return catalog.slice(0, limit);
+    }
+
+    const subLower = cleanSub.toLowerCase();
+    const localFiltered = catalog.filter(
+      (t) =>
+        (t.title || '').toLowerCase().includes(subLower) ||
+        (t.albumName || '').toLowerCase().includes(subLower) ||
+        (t.genre || '').toLowerCase().includes(subLower)
+    );
+
+    if (localFiltered.length >= 3) {
+      return localFiltered.slice(0, limit);
+    }
+
+    // Fetch deeper author + song query when local top catalog doesn't cover the user's filter
+    const deeper = await fetchSaavnFullTracks(`${cleanAuthor} ${cleanSub}`, cc, 12);
+    const seenIds = new Set(localFiltered.map((t) => String(t.id)));
+    const combined = [...localFiltered];
+    for (const t of deeper) {
+      if (!seenIds.has(String(t.id))) {
+        seenIds.add(String(t.id));
+        combined.push(t);
+      }
+    }
+    return combined.slice(0, limit);
+  },
+
+  async findRelatedNextTrack(finishedTrack, excludedBaseKeys = new Set(), location = DEFAULT_LOCATION) {
+    if (!finishedTrack) return null;
+    const finishedBase = getBaseSongKey(finishedTrack.title);
+    const artist = extractPrimaryArtist(finishedTrack.artistName);
+
+    const isEligible = (cand) => {
+      if (!cand) return false;
+      if (String(cand.id) === String(finishedTrack.id)) return false;
+      if (finishedTrack.externalTrackId && cand.externalTrackId === finishedTrack.externalTrackId) {
+        return false;
+      }
+      const base = getBaseSongKey(cand.title);
+      if (base && (base === finishedBase || excludedBaseKeys.has(base))) {
+        return false;
+      }
+      if (mediaSafety.hasUnoriginalModifier(cand.title, '')) {
+        return false;
+      }
+      return true;
+    };
+
+    // 1. Prioritize another different song by the same author
+    if (artist && artist.toLowerCase() !== 'unknown artist') {
+      const artistSongs = await this.searchAuthorSongs(artist, '', location, 16);
+      const match = artistSongs.find(isEligible);
+      if (match) return match;
+    }
+
+    // 2. Fallback to same genre or current location Top 10 different song
+    if (finishedTrack.genre) {
+      const genreSongs = await this.searchOpenProviders(finishedTrack.genre, 10, location);
+      const match = genreSongs.find(isEligible);
+      if (match) return match;
+    }
+
+    const regionalTop = await this.getLocationTop10(location);
+    return regionalTop.find(isEligible) || null;
+  },
+
   async verifyStreamUrl(rawUrl) {
     const safeInitial = mediaSafety.validateTrustedAudioUrl(rawUrl);
     if (!safeInitial) return null;
 
+    const cached = resolvedStreamUrlCache.get(safeInitial);
+    if (cached && Date.now() - cached.ts < STREAM_CACHE_TTL_MS) {
+      return cached.url;
+    }
+
     if (!safeInitial.includes('api.audius.co/v1/tracks/')) {
+      resolvedStreamUrlCache.set(safeInitial, { ts: Date.now(), url: safeInitial });
       return safeInitial;
     }
 
-    // Resolve single-hop redirect safely when HEAD succeeds, but never break valid Audius streams if Cloudflare rejects HEAD.
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 4000);
     try {
       const res = await fetch(safeInitial, {
         method: 'HEAD',
@@ -643,11 +797,14 @@ export const openCatalogService = {
         const resolvedUrl = mediaSafety.validateTrustedAudioUrl(res.url || safeInitial);
         const contentType = res.headers?.get('content-type');
         if (resolvedUrl && (!contentType || mediaSafety.isValidAudioContentType(contentType))) {
+          resolvedStreamUrlCache.set(safeInitial, { ts: Date.now(), url: resolvedUrl });
           return resolvedUrl;
         }
       }
+      resolvedStreamUrlCache.set(safeInitial, { ts: Date.now(), url: safeInitial });
       return safeInitial;
     } catch {
+      resolvedStreamUrlCache.set(safeInitial, { ts: Date.now(), url: safeInitial });
       return safeInitial;
     } finally {
       clearTimeout(timer);

@@ -4,12 +4,12 @@ import {
   Image,
   Modal,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
@@ -47,7 +47,7 @@ export function NowPlayingModal() {
 
   return (
     <Modal visible={nowPlayingOpen} animationType="slide" presentationStyle="fullScreen">
-      <SafeAreaView style={styles.root}>
+      <SafeAreaView style={styles.root} edges={['top', 'bottom', 'left', 'right']}>
         <View style={styles.header}>
           <TouchableOpacity style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
             <Ionicons name="chevron-down" size={24} color={COLORS.text} />

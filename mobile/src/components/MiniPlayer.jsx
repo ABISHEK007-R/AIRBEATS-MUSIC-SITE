@@ -10,6 +10,7 @@ export function MiniPlayer() {
     currentTrack,
     isPlaying,
     togglePlayPause,
+    skipPrevious,
     skipNext,
     setNowPlayingOpen,
   } = usePlayer();
@@ -52,13 +53,23 @@ export function MiniPlayer() {
                 e.stopPropagation();
                 toggleFavorite(currentTrack);
               }}
-              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             >
               <Ionicons
                 name={liked ? 'heart' : 'heart-outline'}
-                size={20}
+                size={19}
                 color={liked ? COLORS.favorite : COLORS.textMuted}
               />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={(e) => {
+                e.stopPropagation();
+                skipPrevious();
+              }}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+            >
+              <Ionicons name="play-skip-back" size={19} color={COLORS.text} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -80,7 +91,7 @@ export function MiniPlayer() {
                 e.stopPropagation();
                 skipNext();
               }}
-              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             >
               <Ionicons name="play-skip-forward" size={19} color={COLORS.text} />
             </TouchableOpacity>
@@ -113,7 +124,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 9,
-    gap: 11,
+    gap: 10,
   },
   art: {
     width: 40,
@@ -133,18 +144,18 @@ const styles = StyleSheet.create({
   },
   title: {
     color: COLORS.text,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '600',
   },
   artist: {
     color: COLORS.textMuted,
-    fontSize: 12,
+    fontSize: 11.5,
     marginTop: 2,
   },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 11,
   },
   playBtn: {
     width: 34,

@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import {
   Animated,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../components/AirBeatsLogo';
 import { COLORS, RADII } from '../theme/colors';
@@ -31,7 +31,7 @@ export function WelcomeScreen({ onEnter }) {
   }, [fadeAnim, slideAnim]);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
       <Animated.View
         style={[
           styles.content,
