@@ -1,0 +1,80 @@
+# ============================================================================
+# AirBeats Root .gitignore
+# Covers Java/Maven, Node/React/Vite, Oracle/DB, IDEs, Secrets, and Scratch
+# ============================================================================
+
+# --- Experiments / Scratch / Temporary Files ---
+experiments/
+rough-work/
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# --- Environment & Secrets (NEVER commit credentials) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+wallet*/
+tnsnames.ora
+sqlnet.ora
+ewallet.p12
+cwallet.sso
+
+# --- Java / Maven / Spring Boot ---
+target/
+!.mvn/wrapper/maven-wrapper.jar
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+hs_err_pid*
+replay_pid*
+.apt_generated/
+.factorypath
+
+# --- Gradle (if used) ---
+.gradle/
+build/
+.build/
+
+# --- Node.js / React / Vite ---
+node_modules/
+dist/
+dist-ssr/
+.vite/
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+coverage/
+
+# --- IDEs & Editors ---
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.metadata/
+*.sublime-workspace
+*.sublime-project
+
+# --- OS & Logs ---
+.DS_Store
+Thumbs.db
+desktop.ini
+logs/
+*.log
