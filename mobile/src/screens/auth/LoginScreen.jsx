@@ -16,10 +16,11 @@ import { useAuth } from '../../context/AuthContext';
 import { COLORS } from '../../theme/colors';
 
 export function LoginScreen({ navigation }) {
-  const { login } = useAuth();
+  const { login, continueAsGuest } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [enteringGuest, setEnteringGuest] = useState(false);
 
   const handleLogin = async () => {
     if (!identifier.trim() || !password) {
@@ -37,6 +38,18 @@ export function LoginScreen({ navigation }) {
     }
   };
 
+  const handleGuestEntry = async () => {
+    setEnteringGuest(true);
+    try {
+      await continueAsGuest();
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Unable to start guest session right now.';
+      Alert.alert('Guest Access', msg);
+    } finally {
+      setEnteringGuest(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView
@@ -50,6 +63,28 @@ export function LoginScreen({ navigation }) {
         </View>
 
         <View style={styles.form}>
+          <TouchableOpacity
+            style={styles.guestBtn}
+            onPress={handleGuestEntry}
+            disabled={enteringGuest || submitting}
+            activeOpacity={0.85}
+          >
+            {enteringGuest ? (
+              <ActivityIndicator color={COLORS.primary} />
+            ) : (
+              <>
+                <Ionicons name="flash" size={18} color={COLORS.primary} />
+                <Text style={styles.guestBtnText}>Continue as Guest</Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.dividerRow}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerLabel}>OR SIGN IN</Text>
+            <View style={styles.dividerLine} />
+          </View>
+
           <TextInput
             style={styles.input}
             placeholder="Email or username"
@@ -78,7 +113,7 @@ export function LoginScreen({ navigation }) {
           <TouchableOpacity
             style={styles.primaryBtn}
             onPress={handleLogin}
-            disabled={submitting}
+            disabled={submitting || enteringGuest}
           >
             {submitting ? (
               <ActivityIndicator color={COLORS.bg} />
@@ -102,10 +137,30 @@ export function LoginScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   container: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
-  brand: { alignItems: 'center', marginBottom: 36 },
+  brand: { alignItems: 'center', marginBottom: 28 },
   logo: { color: COLORS.text, fontSize: 32, fontWeight: '800', marginTop: 10 },
   tagline: { color: COLORS.textMuted, fontSize: 14, marginTop: 4 },
-  form: { gap: 14 },
+  form: { gap: 13 },
+  guestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(29, 185, 84, 0.14)',
+    borderColor: COLORS.primary,
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingVertical: 14,
+  },
+  guestBtnText: { color: COLORS.primary, fontSize: 15, fontWeight: '800' },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginVertical: 4,
+  },
+  dividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  dividerLabel: { color: COLORS.textSubtle, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 },
   input: {
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
@@ -123,9 +178,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingVertical: 15,
     alignItems: 'center',
-    marginTop: 6,
+    marginTop: 4,
   },
   primaryBtnText: { color: COLORS.bg, fontSize: 16, fontWeight: '800' },
-  secondaryBtn: { alignItems: 'center', paddingVertical: 12 },
+  secondaryBtn: { alignItems: 'center', paddingVertical: 10 },
   secondaryBtnText: { color: COLORS.textMuted, fontSize: 14, fontWeight: '600' },
 });

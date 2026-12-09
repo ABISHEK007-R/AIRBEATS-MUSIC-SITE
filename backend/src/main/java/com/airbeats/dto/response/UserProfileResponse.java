@@ -16,6 +16,7 @@ public record UserProfileResponse(
         String primaryRole,
         boolean premium,
         boolean admin,
+        boolean guest,
         OffsetDateTime createdAt
 ) {
     public static UserProfileResponse from(User user) {
@@ -39,6 +40,7 @@ public record UserProfileResponse(
                 primaryRole,
                 isPremium,
                 isAdmin,
+                user.isGuest(),
                 user.getCreatedAt()
         );
     }

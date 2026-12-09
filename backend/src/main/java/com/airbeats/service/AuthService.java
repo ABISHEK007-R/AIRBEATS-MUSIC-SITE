@@ -27,6 +27,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 
 @Service
 public class AuthService {
@@ -287,6 +288,78 @@ public class AuthService {
         );
 
         return new MessageResponse("Your password has been reset successfully. Please sign in.");
+    }
+
+    @Transactional
+    public AuthResponse continueAsGuest(String userAgent, String ipAddress) {
+        Role standardRole = roleRepository.findByName(RoleName.ROLE_USER)
+                .orElseThrow(() -> new IllegalStateException("Base role ROLE_USER is not seeded."));
+
+        String shortToken = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        String randomSecret = jwtTokenProvider.generateOpaqueRefreshToken();
+
+        User guestUser = new User();
+        guestUser.setUsername("guest_" + shortToken);
+        guestUser.setEmail("guest_" + UUID.randomUUID() + "@guest.airbeats.local");
+        guestUser.setDisplayName("Guest Listener");
+        guestUser.setPasswordHash(passwordEncoder.encode(randomSecret));
+        guestUser.setActive(true);
+        guestUser.setGuest(true);
+        guestUser.getRoles().add(standardRole);
+
+        User saved = userRepository.save(guestUser);
+        auditService.record(
+                "GUEST_SESSION_CREATED",
+                AuditSeverity.INFO,
+                saved.getPublicId(),
+                saved.getPublicId(),
+                ipAddress,
+                userAgent,
+                "Instant guest session started @" + saved.getUsername()
+        );
+        return issueTokenPair(saved, userAgent, ipAddress);
+    }
+
+    @Transactional
+    public AuthResponse upgradeGuestAccount(
+            String publicId, RegisterRequest request, String userAgent, String ipAddress) {
+        User user = userRepository.findByPublicId(publicId)
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found."));
+
+        if (!user.isGuest()) {
+            throw new IllegalArgumentException("This account is already a permanent member account.");
+        }
+
+        String normalizedEmail = request.email().trim().toLowerCase();
+        String normalizedUsername = request.username().trim();
+
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            throw new DuplicateResourceException("An account with this email already exists.");
+        }
+        if (userRepository.existsByUsernameIgnoreCase(normalizedUsername)) {
+            throw new DuplicateResourceException("This username is already taken.");
+        }
+
+        user.setUsername(normalizedUsername);
+        user.setEmail(normalizedEmail);
+        user.setDisplayName(request.displayName().trim());
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
+        user.setGuest(false);
+
+        User saved = userRepository.save(user);
+        refreshTokenRepository.revokeAllActiveByUserId(saved.getId(), OffsetDateTime.now());
+
+        auditService.record(
+                "GUEST_UPGRADED_TO_MEMBER",
+                AuditSeverity.INFO,
+                saved.getPublicId(),
+                saved.getPublicId(),
+                ipAddress,
+                userAgent,
+                "Guest session converted to permanent account @" + saved.getUsername()
+        );
+
+        return issueTokenPair(saved, userAgent, ipAddress);
     }
 
     @Transactional(readOnly = true)

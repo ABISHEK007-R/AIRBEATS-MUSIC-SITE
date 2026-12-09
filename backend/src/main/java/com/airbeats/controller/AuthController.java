@@ -83,6 +83,29 @@ public class AuthController {
         return ResponseEntity.ok(authService.getCurrentUserProfile(principal.getPublicId()));
     }
 
+    @PostMapping("/guest")
+    public ResponseEntity<AuthResponse> continueAsGuest(HttpServletRequest servletRequest) {
+        AuthResponse response = authService.continueAsGuest(
+                servletRequest.getHeader(HttpHeaders.USER_AGENT),
+                extractClientIp(servletRequest)
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/upgrade-guest")
+    public ResponseEntity<AuthResponse> upgradeGuest(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody RegisterRequest request,
+            HttpServletRequest servletRequest) {
+        AuthResponse response = authService.upgradeGuestAccount(
+                principal.getPublicId(),
+                request,
+                servletRequest.getHeader(HttpHeaders.USER_AGENT),
+                extractClientIp(servletRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
+
     private String extractClientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {

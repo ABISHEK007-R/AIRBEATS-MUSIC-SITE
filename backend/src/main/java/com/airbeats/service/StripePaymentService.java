@@ -92,6 +92,11 @@ public class StripePaymentService {
         User user = userRepository.findById(principal.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
+        if (user.isGuest()) {
+            throw new IllegalArgumentException(
+                    "Please save your guest profile with an email and password before subscribing to Premium.");
+        }
+
         String idempotencyKey = StringUtils.hasText(idempotencyKeyHeader)
                 ? idempotencyKeyHeader.trim()
                 : "chk_" + user.getPublicId() + "_" + UUID.randomUUID();

@@ -34,6 +34,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         String uri = request.getRequestURI();
         return !uri.startsWith("/api/v1/auth/login")
                 && !uri.startsWith("/api/v1/auth/register")
+                && !uri.startsWith("/api/v1/auth/guest")
                 && !uri.startsWith("/api/v1/auth/refresh")
                 && !uri.startsWith("/api/v1/auth/forgot-password")
                 && !uri.startsWith("/api/v1/auth/reset-password");

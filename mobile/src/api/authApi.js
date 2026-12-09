@@ -11,6 +11,16 @@ export const authApi = {
     return data;
   },
 
+  async continueAsGuest() {
+    const { data } = await apiClient.post('/auth/guest');
+    return data;
+  },
+
+  async upgradeGuest(payload) {
+    const { data } = await apiClient.post('/auth/upgrade-guest', payload);
+    return data;
+  },
+
   async logout(refreshToken) {
     await apiClient.post('/auth/logout', { refreshToken });
   },

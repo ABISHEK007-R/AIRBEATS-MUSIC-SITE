@@ -42,6 +42,10 @@ public class User {
     @Column(name = "IS_EMAIL_VERIFIED", nullable = false)
     private boolean emailVerified = false;
 
+    @Convert(converter = NumericBooleanConverter.class)
+    @Column(name = "IS_GUEST", nullable = false)
+    private boolean guest = false;
+
     @Column(name = "FAILED_LOGIN_ATTEMPTS", nullable = false)
     private int failedLoginAttempts = 0;
 
@@ -106,6 +110,8 @@ public class User {
     public void setActive(boolean active) { this.active = active; }
     public boolean isEmailVerified() { return emailVerified; }
     public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
+    public boolean isGuest() { return guest; }
+    public void setGuest(boolean guest) { this.guest = guest; }
     public int getFailedLoginAttempts() { return failedLoginAttempts; }
     public void setFailedLoginAttempts(int failedLoginAttempts) { this.failedLoginAttempts = failedLoginAttempts; }
     public OffsetDateTime getLockedUntil() { return lockedUntil; }
