@@ -33,3 +33,13 @@
    ```bash
    npx eas build --profile production --platform all
    ```
+
+## 5. Vercel Deployment (`web/`)
+1. Connect `ABISHEK007-R/AIRBEATS-MUSIC-SITE` in Vercel and set **Root Directory** to `web`.
+2. Vercel reads `web/vercel.json` automatically (`vite build`, `dist` output, SPA fallback rewrite, and strict CSP/HSTS/X-Frame-Options security headers).
+3. Configure Environment Variables in Vercel Project Settings:
+   - `VITE_API_BASE_URL=https://api.yourdomain.com/api/v1`
+   - `VITE_ANDROID_DOWNLOAD_URL=<EAS APK / Play Store URL>`
+   - `VITE_IOS_DOWNLOAD_URL=<TestFlight / App Store URL>`
+4. Ensure your Vercel deployment URL (e.g. `https://airbeats.vercel.app`) is included in the Spring Boot backend's `CORS_ALLOWED_ORIGINS`.
+

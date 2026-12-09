@@ -39,6 +39,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
     private final EmailService emailService;
+    private final AuditService auditService;
     private final int maxFailedAttempts;
     private final int lockDurationMinutes;
     private final int passwordResetExpirationMinutes;
@@ -53,6 +54,7 @@ public class AuthService {
             AuthenticationManager authenticationManager,
             JwtTokenProvider jwtTokenProvider,
             EmailService emailService,
+            AuditService auditService,
             @Value("${app.security.max-failed-attempts:5}") int maxFailedAttempts,
             @Value("${app.security.lock-duration-minutes:15}") int lockDurationMinutes,
             @Value("${app.security.password-reset-expiration-minutes:15}") int passwordResetExpirationMinutes,
@@ -65,6 +67,7 @@ public class AuthService {
         this.authenticationManager = authenticationManager;
         this.jwtTokenProvider = jwtTokenProvider;
         this.emailService = emailService;
+        this.auditService = auditService;
         this.maxFailedAttempts = maxFailedAttempts;
         this.lockDurationMinutes = lockDurationMinutes;
         this.passwordResetExpirationMinutes = passwordResetExpirationMinutes;
@@ -95,6 +98,15 @@ public class AuthService {
         user.getRoles().add(standardRole);
 
         User saved = userRepository.save(user);
+        auditService.record(
+                "USER_REGISTERED",
+                AuditSeverity.INFO,
+                saved.getPublicId(),
+                saved.getPublicId(),
+                ipAddress,
+                userAgent,
+                "New listener registered @" + saved.getUsername()
+        );
         return issueTokenPair(saved, userAgent, ipAddress);
     }
 
@@ -102,9 +114,29 @@ public class AuthService {
     public AuthResponse login(LoginRequest request, String userAgent, String ipAddress) {
         String identifier = request.identifier().trim();
         User user = userRepository.findByEmailOrUsername(identifier)
-                .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+                .orElseThrow(() -> {
+                    auditService.record(
+                            "LOGIN_FAILED",
+                            AuditSeverity.WARN,
+                            null,
+                            null,
+                            ipAddress,
+                            userAgent,
+                            "Failed login for unknown identifier"
+                    );
+                    return new BadCredentialsException("Invalid credentials");
+                });
 
         if (user.isLocked()) {
+            auditService.record(
+                    "LOGIN_BLOCKED_LOCKED",
+                    AuditSeverity.WARN,
+                    user.getPublicId(),
+                    user.getPublicId(),
+                    ipAddress,
+                    userAgent,
+                    "Blocked login attempt on locked account @" + user.getUsername()
+            );
             throw new AccountLockedException(
                     "Account is temporarily locked due to repeated failed login attempts. Please try again later.");
         }
@@ -113,7 +145,7 @@ public class AuthService {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(identifier, request.password()));
         } catch (BadCredentialsException ex) {
-            recordFailedLoginAttempt(user);
+            recordFailedLoginAttempt(user, ipAddress, userAgent);
             throw ex;
         }
 
@@ -121,6 +153,16 @@ public class AuthService {
         user.setLockedUntil(null);
         user.setLastLoginAt(OffsetDateTime.now());
         userRepository.save(user);
+
+        auditService.record(
+                "LOGIN_SUCCESS",
+                AuditSeverity.INFO,
+                user.getPublicId(),
+                user.getPublicId(),
+                ipAddress,
+                userAgent,
+                "Successful sign-in for @" + user.getUsername()
+        );
 
         return issueTokenPair(user, userAgent, ipAddress);
     }
@@ -135,6 +177,15 @@ public class AuthService {
 
         if (stored.isRevoked()) {
             refreshTokenRepository.revokeAllActiveByUserId(stored.getUser().getId(), OffsetDateTime.now());
+            auditService.record(
+                    "REFRESH_TOKEN_REUSE_DETECTED",
+                    AuditSeverity.CRITICAL,
+                    stored.getUser().getPublicId(),
+                    stored.getUser().getPublicId(),
+                    ipAddress,
+                    userAgent,
+                    "Revoked refresh token replayed; all active sessions invalidated."
+            );
             throw new UnauthorizedException("Refresh token reuse detected. All sessions revoked.");
         }
 
@@ -187,9 +238,18 @@ public class AuthService {
                     String resetLink = frontendBaseUrl + "/reset-password?token="
                             + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
                     emailService.sendPasswordResetEmail(user.getEmail(), user.getDisplayName(), resetLink);
+
+                    auditService.record(
+                            "PASSWORD_RESET_REQUESTED",
+                            AuditSeverity.INFO,
+                            user.getPublicId(),
+                            user.getPublicId(),
+                            ipAddress,
+                            null,
+                            "Single-use password reset token issued for @" + user.getUsername()
+                    );
                 });
 
-        // Always return identical generic message to prevent email enumeration.
         return new MessageResponse(
                 "If an active account exists for that email, a password reset link has been sent.");
     }
@@ -214,8 +274,17 @@ public class AuthService {
         resetToken.setUsedAt(now);
         passwordResetTokenRepository.save(resetToken);
 
-        // Revoke all active refresh tokens so stolen sessions cannot persist after password reset.
         refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+
+        auditService.record(
+                "PASSWORD_RESET_COMPLETED",
+                AuditSeverity.WARN,
+                user.getPublicId(),
+                user.getPublicId(),
+                resetToken.getRequestedIp(),
+                null,
+                "Password reset completed and all active sessions revoked for @" + user.getUsername()
+        );
 
         return new MessageResponse("Your password has been reset successfully. Please sign in.");
     }
@@ -240,11 +309,30 @@ public class AuthService {
         return UserProfileResponse.from(userRepository.save(user));
     }
 
-    private void recordFailedLoginAttempt(User user) {
+    private void recordFailedLoginAttempt(User user, String ipAddress, String userAgent) {
         int attempts = user.getFailedLoginAttempts() + 1;
         user.setFailedLoginAttempts(attempts);
         if (attempts >= maxFailedAttempts) {
             user.setLockedUntil(OffsetDateTime.now().plusMinutes(lockDurationMinutes));
+            auditService.record(
+                    "ACCOUNT_LOCKED",
+                    AuditSeverity.CRITICAL,
+                    user.getPublicId(),
+                    user.getPublicId(),
+                    ipAddress,
+                    userAgent,
+                    "Account locked for " + lockDurationMinutes + " minutes after " + attempts + " failed attempts"
+            );
+        } else {
+            auditService.record(
+                    "LOGIN_FAILED",
+                    AuditSeverity.WARN,
+                    user.getPublicId(),
+                    user.getPublicId(),
+                    ipAddress,
+                    userAgent,
+                    "Invalid password attempt #" + attempts + " for @" + user.getUsername()
+            );
         }
         userRepository.save(user);
     }

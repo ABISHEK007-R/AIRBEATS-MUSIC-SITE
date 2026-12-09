@@ -4,6 +4,7 @@ import com.airbeats.dto.request.AdminTierUpdateRequest;
 import com.airbeats.dto.request.AdminUserStatusRequest;
 import com.airbeats.dto.response.AdminMetricsResponse;
 import com.airbeats.dto.response.AdminUserSummaryResponse;
+import com.airbeats.dto.response.TrackResponse;
 import com.airbeats.entity.*;
 import com.airbeats.exception.ResourceNotFoundException;
 import com.airbeats.repository.*;
@@ -25,6 +26,7 @@ public class AdminService {
     private final TrackRepository trackRepository;
     private final PlaylistRepository playlistRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final AuditService auditService;
 
     public AdminService(
             UserRepository userRepository,
@@ -33,7 +35,8 @@ public class AdminService {
             PaymentTransactionRepository paymentRepository,
             TrackRepository trackRepository,
             PlaylistRepository playlistRepository,
-            RefreshTokenRepository refreshTokenRepository) {
+            RefreshTokenRepository refreshTokenRepository,
+            AuditService auditService) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.subscriptionRepository = subscriptionRepository;
@@ -41,6 +44,7 @@ public class AdminService {
         this.trackRepository = trackRepository;
         this.playlistRepository = playlistRepository;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -63,9 +67,35 @@ public class AdminService {
                 .map(AdminUserSummaryResponse::from);
     }
 
+    @Transactional(readOnly = true)
+    public Page<TrackResponse> listCatalogTracks(int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        return trackRepository
+                .findAll(PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt")))
+                .map(track -> TrackResponse.from(track, true));
+    }
+
     @Transactional
-    public AdminUserSummaryResponse updateUserTier(String publicId, AdminTierUpdateRequest request) {
-        User user = userRepository.findByPublicId(publicId)
+    public void deleteTrack(Long trackId, String actorPublicId) {
+        Track track = trackRepository.findById(trackId)
+                .orElseThrow(() -> new ResourceNotFoundException("Track not found."));
+        trackRepository.delete(track);
+        auditService.record(
+                "ADMIN_TRACK_DELETED",
+                AuditSeverity.WARN,
+                actorPublicId,
+                String.valueOf(trackId),
+                null,
+                null,
+                "Deleted catalog track '" + track.getTitle() + "'"
+        );
+    }
+
+    @Transactional
+    public AdminUserSummaryResponse updateUserTier(
+            String targetPublicId, AdminTierUpdateRequest request, String actorPublicId) {
+        User user = userRepository.findByPublicId(targetPublicId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
         Role premiumRole = roleRepository.findByName(RoleName.ROLE_PREMIUM_USER)
@@ -79,13 +109,44 @@ public class AdminService {
             user.getRoles().removeIf(role -> role.getName() == RoleName.ROLE_PREMIUM_USER);
         }
 
-        return AdminUserSummaryResponse.from(userRepository.save(user));
+        if (request.admin() != null) {
+            if (targetPublicId.equals(actorPublicId) && Boolean.FALSE.equals(request.admin())) {
+                throw new IllegalArgumentException("Administrators cannot revoke their own ROLE_ADMIN.");
+            }
+            Role adminRole = roleRepository.findByName(RoleName.ROLE_ADMIN)
+                    .orElseThrow(() -> new ResourceNotFoundException("ROLE_ADMIN is not seeded."));
+            if (Boolean.TRUE.equals(request.admin())) {
+                if (!user.hasRole(RoleName.ROLE_ADMIN)) {
+                    user.getRoles().add(adminRole);
+                }
+            } else {
+                user.getRoles().removeIf(role -> role.getName() == RoleName.ROLE_ADMIN);
+            }
+        }
+
+        User saved = userRepository.save(user);
+        auditService.record(
+                "ADMIN_ROLE_UPDATED",
+                AuditSeverity.WARN,
+                actorPublicId,
+                targetPublicId,
+                null,
+                null,
+                "Updated roles for @" + saved.getUsername() + " (premium=" + request.premium()
+                        + (request.admin() != null ? ", admin=" + request.admin() : "") + ")"
+        );
+        return AdminUserSummaryResponse.from(saved);
     }
 
     @Transactional
-    public AdminUserSummaryResponse updateUserStatus(String publicId, AdminUserStatusRequest request) {
-        User user = userRepository.findByPublicId(publicId)
+    public AdminUserSummaryResponse updateUserStatus(
+            String targetPublicId, AdminUserStatusRequest request, String actorPublicId) {
+        User user = userRepository.findByPublicId(targetPublicId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found."));
+
+        if (targetPublicId.equals(actorPublicId) && Boolean.FALSE.equals(request.active())) {
+            throw new IllegalArgumentException("Administrators cannot suspend their own account.");
+        }
 
         user.setActive(Boolean.TRUE.equals(request.active()));
         if (Boolean.TRUE.equals(request.unlock())) {
@@ -96,6 +157,17 @@ public class AdminService {
             refreshTokenRepository.revokeAllActiveByUserId(user.getId(), OffsetDateTime.now());
         }
 
-        return AdminUserSummaryResponse.from(userRepository.save(user));
+        User saved = userRepository.save(user);
+        auditService.record(
+                "ADMIN_ACCOUNT_STATUS_UPDATED",
+                user.isActive() ? AuditSeverity.INFO : AuditSeverity.CRITICAL,
+                actorPublicId,
+                targetPublicId,
+                null,
+                null,
+                "Account @" + saved.getUsername() + " active=" + saved.isActive()
+                        + ", unlock=" + Boolean.TRUE.equals(request.unlock())
+        );
+        return AdminUserSummaryResponse.from(saved);
     }
 }
