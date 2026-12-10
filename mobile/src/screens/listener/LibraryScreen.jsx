@@ -4,6 +4,7 @@ import {
   FlatList,
   Image,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -21,8 +22,10 @@ import { TrackRow } from '../../components/TrackRow';
 import { DownloadsScreen } from './DownloadsScreen';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
+import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
-import { COLORS, RADII } from '../../theme/colors';
+import { genrePlaylistsService } from '../../services/genrePlaylistsService';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 function formatStorageMb(bytes) {
   const num = Number(bytes) || 0;
@@ -40,13 +43,24 @@ export function LibraryScreen({ navigation }) {
     refreshAll,
     createPlaylist,
   } = useLibrary();
+  const { location } = useLocation();
   const { downloadStats } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
 
   const [section, setSection] = useState('PLAYLISTS'); // PLAYLISTS | DOWNLOADS | FAVORITES
+  const [genrePlaylists, setGenrePlaylists] = useState(() =>
+    genrePlaylistsService.getGenreDefinitions(location)
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+
+  useEffect(() => {
+    genrePlaylistsService
+      .loadCachedGenresForLocation(location)
+      .then(setGenrePlaylists)
+      .catch(() => {});
+  }, [location]);
 
   useEffect(() => {
     const unsub = navigation.addListener('focus', refreshAll);
@@ -73,15 +87,15 @@ export function LibraryScreen({ navigation }) {
       <LivingAmbientBackdrop variant="rose" />
       <View style={styles.header}>
         <View>
-          <Text style={styles.eyebrow}>PERSONAL MIXES</Text>
-          <Text style={styles.title}>Your Library</Text>
+          <Text style={styles.eyebrow}>MONOLITH // MEDIA VAULT</Text>
+          <Text style={styles.title}>VAULT</Text>
           <Text style={styles.subtitle}>
-            {playlists.length} playlists • {downloadStats.completedCount} offline • {favorites.length} liked
+            {playlists.length} PLAYLISTS • {downloadStats.completedCount} OFFLINE • {favorites.length} LIKED
           </Text>
         </View>
         <FluidPressable style={styles.newBtn} onPress={() => setModalOpen(true)}>
-          <Ionicons name="add" size={18} color={COLORS.ctaText} />
-          <Text style={styles.newBtnText}>New</Text>
+          <Ionicons name="add" size={16} color={COLORS.ctaText} />
+          <Text style={styles.newBtnText}>NEW</Text>
         </FluidPressable>
       </View>
 
@@ -89,34 +103,34 @@ export function LibraryScreen({ navigation }) {
         <FluidPressable
           style={[styles.segmentBtn, section === 'PLAYLISTS' && styles.segmentBtnActive]}
           onPress={() => setSection('PLAYLISTS')}
-          scaleTo={0.97}
+          scaleTo={0.98}
         >
           <Text
             style={[styles.segmentText, section === 'PLAYLISTS' && styles.segmentTextActive]}
           >
-            Playlists
+            PLAYLISTS
           </Text>
         </FluidPressable>
         <FluidPressable
           style={[styles.segmentBtn, section === 'DOWNLOADS' && styles.segmentBtnActive]}
           onPress={() => setSection('DOWNLOADS')}
-          scaleTo={0.97}
+          scaleTo={0.98}
         >
           <Text
             style={[styles.segmentText, section === 'DOWNLOADS' && styles.segmentTextActive]}
           >
-            Downloads ({downloadStats.completedCount})
+            DOWNLOADS ({downloadStats.completedCount})
           </Text>
         </FluidPressable>
         <FluidPressable
           style={[styles.segmentBtn, section === 'FAVORITES' && styles.segmentBtnActive]}
           onPress={() => setSection('FAVORITES')}
-          scaleTo={0.97}
+          scaleTo={0.98}
         >
           <Text
             style={[styles.segmentText, section === 'FAVORITES' && styles.segmentTextActive]}
           >
-            Favorites ({favorites.length})
+            LIKED ({favorites.length})
           </Text>
         </FluidPressable>
       </View>
@@ -130,44 +144,77 @@ export function LibraryScreen({ navigation }) {
           windowSize={5}
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: currentTrack ? 172 : 104 },
+            { paddingBottom: currentTrack ? 148 : 84 },
           ]}
           ListHeaderComponent={
             <View style={{ gap: 10, marginBottom: 4 }}>
               <FluidPressable onPress={() => navigation.navigate('Downloads')}>
-                <AcrylicCard elevated style={styles.downloadsHeroCard}>
+                <AcrylicCard elevated accentColor={COLORS.syncAccent} style={styles.quickDeckCard}>
                   <View style={styles.dlBadge}>
-                    <Ionicons name="cloud-done" size={20} color={COLORS.ctaText} />
+                    <Ionicons name="cloud-done" size={18} color={COLORS.ctaText} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>Downloaded Songs</Text>
+                    <Text style={styles.cardTitle}>Offline Downloads</Text>
                     <Text style={styles.cardSub}>
-                      {downloadStats.completedCount} offline • {formatStorageMb(downloadStats.totalBytes)}
-                      {downloadStats.activeCount > 0 ? ` • ${downloadStats.activeCount} queued` : ''}
+                      {downloadStats.completedCount} SAVED • {formatStorageMb(downloadStats.totalBytes)}
+                      {downloadStats.activeCount > 0 ? ` • ${downloadStats.activeCount} ACTIVE` : ''}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+                  <Ionicons name="chevron-forward" size={17} color={COLORS.textMuted} />
                 </AcrylicCard>
               </FluidPressable>
 
               <FluidPressable onPress={() => navigation.navigate('Favorites')}>
-                <AcrylicCard elevated style={styles.favoritesCard}>
+                <AcrylicCard elevated accentColor={COLORS.favorite} style={styles.quickDeckCard}>
                   <View style={styles.heartBadge}>
-                    <Ionicons name="heart" size={20} color="#FFFFFF" />
+                    <Ionicons name="heart" size={18} color="#FFFFFF" />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>Favorite Songs</Text>
                     <Text style={styles.cardSub}>
-                      {favorites.length} {favorites.length === 1 ? 'saved track' : 'saved tracks'}
+                      {favorites.length} {favorites.length === 1 ? 'TRACK' : 'TRACKS'} SAVED
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+                  <Ionicons name="chevron-forward" size={17} color={COLORS.textMuted} />
                 </AcrylicCard>
               </FluidPressable>
+
+              <View style={styles.genreRackHeader}>
+                <Text style={styles.rackTitle}>REGIONAL GENRE PLAYLISTS (50-100 TRK)</Text>
+                <Text style={styles.rackLoc}>{String(location.state || '').toUpperCase()}</Text>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.genreShelf}
+              >
+                {genrePlaylists.map((genre) => (
+                  <FluidPressable
+                    key={genre.id}
+                    style={styles.genreShelfCard}
+                    onPress={() =>
+                      navigation.navigate('GenrePlaylist', {
+                        genre: { ...genre, location },
+                      })
+                    }
+                  >
+                    <View style={[styles.genreShelfBar, { backgroundColor: genre.accent }]} />
+                    <Text style={[styles.genreShelfTag, { color: genre.accent }]}>
+                      {genre.tag} • {genre.trackCount}
+                    </Text>
+                    <Text style={styles.genreShelfTitle} numberOfLines={1}>
+                      {genre.title}
+                    </Text>
+                  </FluidPressable>
+                ))}
+              </ScrollView>
+
+              <Text style={styles.customHeader}>YOUR CUSTOM PLAYLISTS</Text>
             </View>
           }
           ListEmptyComponent={
-            <Text style={styles.empty}>No playlists yet. Tap "New" to create one.</Text>
+            <Text style={styles.empty}>No custom playlists yet. Tap "NEW" to create one.</Text>
           }
           renderItem={({ item }) => {
             const thumb = item.coverImageUrl || item.tracks?.[0]?.track?.albumArtUrl;
@@ -180,7 +227,7 @@ export function LibraryScreen({ navigation }) {
                     <Image source={{ uri: thumb }} style={styles.cover} />
                   ) : (
                     <View style={styles.iconBox}>
-                      <Ionicons name="musical-notes" size={20} color={COLORS.primaryGlow} />
+                      <Ionicons name="musical-notes" size={18} color={COLORS.primaryGlow} />
                     </View>
                   )}
                   <View style={{ flex: 1 }}>
@@ -188,11 +235,11 @@ export function LibraryScreen({ navigation }) {
                       {item.name}
                     </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
-                      {item.trackCount} {item.trackCount === 1 ? 'song' : 'songs'}
+                      {item.trackCount} {item.trackCount === 1 ? 'SONG' : 'SONGS'}
                       {item.description ? ` • ${item.description}` : ''}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={COLORS.textSubtle} />
+                  <Ionicons name="chevron-forward" size={17} color={COLORS.textSubtle} />
                 </AcrylicCard>
               </FluidPressable>
             );
@@ -206,7 +253,7 @@ export function LibraryScreen({ navigation }) {
           keyExtractor={(item, idx) => `${item.id}-${idx}`}
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: currentTrack ? 172 : 104 },
+            { paddingBottom: currentTrack ? 148 : 84 },
           ]}
           ListHeaderComponent={
             favorites.length > 0 ? (
@@ -214,14 +261,14 @@ export function LibraryScreen({ navigation }) {
                 style={styles.playAllFavBtn}
                 onPress={() => playTrack(favorites[0], favorites)}
               >
-                <Ionicons name="play" size={16} color={COLORS.ctaText} />
-                <Text style={styles.playAllFavText}>Play All Favorites</Text>
+                <Ionicons name="play" size={15} color={COLORS.ctaText} />
+                <Text style={styles.playAllFavText}>PLAY ALL FAVORITES</Text>
               </FluidPressable>
             ) : null
           }
           ListEmptyComponent={
             <Text style={styles.empty}>
-              Tap the heart on any song to save it to Favorites.
+              Tap the heart icon on any song to save it to Favorites.
             </Text>
           }
           renderItem={({ item }) => (
@@ -240,7 +287,7 @@ export function LibraryScreen({ navigation }) {
       <Modal visible={modalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <AcrylicCard elevated style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Create Playlist</Text>
+            <Text style={styles.modalTitle}>NEW PLAYLIST</Text>
             <TextInput
               style={styles.input}
               placeholder="Playlist name"
@@ -257,10 +304,10 @@ export function LibraryScreen({ navigation }) {
             />
             <View style={styles.modalActions}>
               <TouchableOpacity onPress={() => setModalOpen(false)}>
-                <Text style={styles.cancelText}>Cancel</Text>
+                <Text style={styles.cancelText}>CANCEL</Text>
               </TouchableOpacity>
               <FluidPressable style={styles.createBtn} onPress={handleCreate}>
-                <Text style={styles.createBtnText}>Create</Text>
+                <Text style={styles.createBtnText}>CREATE</Text>
               </FluidPressable>
             </View>
           </AcrylicCard>
@@ -276,142 +323,215 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 12,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
   },
   eyebrow: {
     color: COLORS.primaryGlow,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 1.5,
+    fontFamily: MONO_FONT,
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1.1,
   },
-  title: { color: COLORS.text, fontSize: 27, fontWeight: '800', letterSpacing: -0.6 },
-  subtitle: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  title: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
+  subtitle: { color: COLORS.textMuted, fontFamily: MONO_FONT, fontSize: 10, marginTop: 2 },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.ctaBg,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.tile,
     gap: 4,
   },
-  newBtnText: { color: COLORS.ctaText, fontWeight: '700', fontSize: 13 },
+  newBtnText: {
+    color: COLORS.ctaText,
+    fontFamily: MONO_FONT,
+    fontWeight: '900',
+    fontSize: 11.5,
+  },
   segmentWrap: {
     flexDirection: 'row',
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.bgDeep,
     borderWidth: 1,
     borderColor: COLORS.border,
-    marginHorizontal: 18,
-    marginBottom: 14,
-    borderRadius: RADII.pill,
-    padding: 4,
-    gap: 4,
+    marginHorizontal: 14,
+    marginVertical: 10,
+    borderRadius: RADII.tile,
+    padding: 3,
+    gap: 3,
   },
   segmentBtn: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 9,
-    borderRadius: RADII.pill,
+    paddingVertical: 8,
+    borderRadius: RADII.xs,
   },
   segmentBtnActive: { backgroundColor: COLORS.ctaBg },
-  segmentText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '700' },
-  segmentTextActive: { color: COLORS.ctaText },
-  list: { paddingHorizontal: 16, gap: 10 },
-  favoritesCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    gap: 13,
-    marginBottom: 8,
-    borderColor: 'rgba(255, 84, 120, 0.28)',
+  segmentText: {
+    color: COLORS.textMuted,
+    fontFamily: MONO_FONT,
+    fontSize: 10.5,
+    fontWeight: '800',
   },
-  downloadsHeroCard: {
+  segmentTextActive: { color: COLORS.ctaText },
+  list: { paddingHorizontal: 14, gap: 8 },
+  quickDeckCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 14,
-    gap: 13,
-    borderColor: COLORS.syncBorder,
+    padding: 12,
+    gap: 12,
   },
   dlBadge: {
-    width: 50,
-    height: 50,
-    borderRadius: 15,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.syncAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heartBadge: {
-    width: 50,
-    height: 50,
-    borderRadius: 15,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.favorite,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  genreRackHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
+    paddingBottom: 4,
+  },
+  rackTitle: {
+    color: COLORS.text,
+    fontFamily: MONO_FONT,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  rackLoc: {
+    color: COLORS.primaryGlow,
+    fontFamily: MONO_FONT,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  genreShelf: { gap: 8, paddingVertical: 2 },
+  genreShelfCard: {
+    width: 138,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.tile,
+    padding: 10,
+    gap: 4,
+    overflow: 'hidden',
+  },
+  genreShelfBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 2.5,
+  },
+  genreShelfTag: {
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  genreShelfTitle: {
+    color: COLORS.text,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  customHeader: {
+    color: COLORS.textSubtle,
+    fontFamily: MONO_FONT,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    marginTop: 4,
+  },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    gap: 13,
+    padding: 10,
+    gap: 12,
   },
-  cover: { width: 50, height: 50, borderRadius: 14 },
+  cover: { width: 44, height: 44, borderRadius: RADII.xs },
   iconBox: {
-    width: 50,
-    height: 50,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardTitle: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
-  cardSub: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  cardTitle: { color: COLORS.text, fontSize: 14.5, fontWeight: '700' },
+  cardSub: { color: COLORS.textMuted, fontFamily: MONO_FONT, fontSize: 10.5, marginTop: 2 },
   playAllFavBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.pill,
-    height: 46,
-    marginBottom: 12,
+    borderRadius: RADII.tile,
+    height: 42,
+    marginBottom: 10,
   },
-  playAllFavText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 38, fontSize: 14 },
+  playAllFavText: {
+    color: COLORS.ctaText,
+    fontFamily: MONO_FONT,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 28, fontSize: 13 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(4, 6, 12, 0.78)',
+    backgroundColor: 'rgba(4, 6, 10, 0.84)',
     justifyContent: 'center',
-    padding: 24,
+    padding: 20,
   },
   modalCard: {
-    borderRadius: RADII.sheet,
-    padding: 20,
+    borderRadius: RADII.card,
+    padding: 18,
     gap: 12,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  modalTitle: {
+    color: COLORS.text,
+    fontFamily: MONO_FONT,
+    fontSize: 15,
+    fontWeight: '800',
+  },
   input: {
     backgroundColor: COLORS.bgDeep,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 14,
-    padding: 13,
+    borderRadius: RADII.tile,
+    padding: 12,
     color: COLORS.text,
   },
   modalActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 16,
-    marginTop: 6,
+    gap: 14,
+    marginTop: 4,
   },
-  cancelText: { color: COLORS.textMuted, fontWeight: '600' },
+  cancelText: { color: COLORS.textMuted, fontFamily: MONO_FONT, fontWeight: '700', fontSize: 12 },
   createBtn: {
     backgroundColor: COLORS.ctaBg,
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.tile,
   },
-  createBtnText: { color: COLORS.ctaText, fontWeight: '700' },
+  createBtnText: { color: COLORS.ctaText, fontFamily: MONO_FONT, fontWeight: '900', fontSize: 12 },
 });

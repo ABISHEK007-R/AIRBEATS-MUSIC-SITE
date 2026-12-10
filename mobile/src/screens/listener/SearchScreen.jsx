@@ -25,7 +25,7 @@ import { usePlayer } from '../../context/PlayerContext';
 import { extractPrimaryArtist } from '../../services/openCatalogService';
 import { getCountryDisplayName } from '../../services/locationStore';
 import { searchHistoryStore } from '../../services/searchHistoryStore';
-import { COLORS, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 export function SearchScreen({ navigation }) {
   const { location, setPickerVisible } = useLocation();
@@ -135,8 +135,8 @@ export function SearchScreen({ navigation }) {
       <View style={styles.header}>
         <View style={styles.topRow}>
           <View>
-            <Text style={styles.eyebrow}>OPEN CATALOG</Text>
-            <Text style={styles.title}>Search</Text>
+            <Text style={styles.eyebrow}>MONOLITH // CATALOG SEARCH</Text>
+            <Text style={styles.title}>SEARCH</Text>
           </View>
           <FluidPressable
             style={styles.locationBtn}
@@ -331,11 +331,12 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: COLORS.primaryGlow,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 1.5,
+    fontFamily: MONO_FONT,
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1.1,
   },
-  title: { color: COLORS.text, fontSize: 27, fontWeight: '800', letterSpacing: -0.6 },
+  title: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
   locationBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -343,17 +344,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADII.pill,
-    maxWidth: 192,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: RADII.tile,
+    maxWidth: 185,
   },
-  locationBtnText: { color: COLORS.text, fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  locationBtnText: { color: COLORS.text, fontFamily: MONO_FONT, fontSize: 11, fontWeight: '700', flexShrink: 1 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 18,
-    paddingHorizontal: 14,
+    borderRadius: RADII.tile,
+    paddingHorizontal: 12,
     gap: 10,
   },
   input: {

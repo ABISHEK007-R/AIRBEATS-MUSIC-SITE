@@ -23,7 +23,7 @@ import {
 import { SYNC_CONFIG } from '../config/syncConfig';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { usePlayer } from '../context/PlayerContext';
-import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
+import { COLORS, LIVING_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
 
 function formatSignedMs(val) {
   const num = Math.round(Number(val) || 0);
@@ -340,8 +340,8 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
 
       <View style={styles.topBar}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>HOTSPOT LIVING FLOW SYNC</Text>
-          <Text style={styles.heading}>Group Playback</Text>
+          <Text style={styles.eyebrow}>SYNC_BUS // MASTER CLOCK ENGINE</Text>
+          <Text style={styles.heading}>GROUP SYNC</Text>
         </View>
         {onClose && (
           <FluidPressable style={styles.closeBtn} onPress={onClose}>
@@ -951,11 +951,12 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: COLORS.syncAccent,
-    fontSize: 10,
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 1.5,
+    letterSpacing: 1.2,
   },
-  heading: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.6 },
+  heading: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
   closeBtn: {
     width: 38,
     height: 38,

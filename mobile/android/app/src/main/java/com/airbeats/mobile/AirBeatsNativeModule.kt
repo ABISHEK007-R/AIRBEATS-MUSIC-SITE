@@ -739,6 +739,24 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun ensureLoopbackProxyReady(rawKey: String, promise: Promise) {
+    ioExecutor.execute {
+      try {
+        val (port, playUri) = progressiveDownloader.ensureLoopbackReady(rawKey)
+        val map = Arguments.createMap().apply {
+          putBoolean("ready", port > 0)
+          putInt("port", port)
+          putString("playUri", playUri)
+          putString("localFileUri", if (playUri.startsWith("file://")) playUri else "")
+        }
+        promise.resolve(map)
+      } catch (ex: Exception) {
+        promise.reject("LOOPBACK_PROXY_ERROR", ex.message ?: "Unable to verify loopback proxy.")
+      }
+    }
+  }
+
+  @ReactMethod
   fun setActiveSyncSessionToken(sessionId: String, promise: Promise) {
     activeSessionToken = sessionId.trim()
     promise.resolve(true)

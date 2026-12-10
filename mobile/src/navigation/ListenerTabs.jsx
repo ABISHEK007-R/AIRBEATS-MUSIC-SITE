@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { NowPlayingModal } from '../components/NowPlayingModal';
 import { AuthorProfileScreen } from '../screens/listener/AuthorProfileScreen';
 import { DownloadsScreen } from '../screens/listener/DownloadsScreen';
 import { FavoritesScreen } from '../screens/listener/FavoritesScreen';
+import { GenrePlaylistScreen } from '../screens/listener/GenrePlaylistScreen';
 import { HomeScreen } from '../screens/listener/HomeScreen';
 import { LibraryScreen } from '../screens/listener/LibraryScreen';
 import { PlaylistDetailScreen } from '../screens/listener/PlaylistDetailScreen';
@@ -16,7 +17,7 @@ import { ProfileScreen } from '../screens/listener/ProfileScreen';
 import { SearchScreen } from '../screens/listener/SearchScreen';
 import { SyncScreen } from '../screens/listener/SyncScreen';
 import { useGroupSync } from '../context/GroupSyncContext';
-import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
+import { COLORS, LIVING_SHADOWS, MONO_FONT } from '../theme/colors';
 
 const Tab = createBottomTabNavigator();
 const HomeStack = createNativeStackNavigator();
@@ -26,7 +27,7 @@ const LibraryStack = createNativeStackNavigator();
 const stackHeaderOptions = {
   headerStyle: { backgroundColor: COLORS.bg },
   headerTintColor: COLORS.text,
-  headerTitleStyle: { fontWeight: '700' },
+  headerTitleStyle: { fontWeight: '800', fontSize: 16 },
   headerShadowVisible: false,
 };
 
@@ -37,6 +38,13 @@ function HomeNavigator() {
         name="HomeFeed"
         component={HomeScreen}
         options={{ headerShown: false }}
+      />
+      <HomeStack.Screen
+        name="GenrePlaylist"
+        component={GenrePlaylistScreen}
+        options={({ route }) => ({
+          title: route?.params?.genre?.title || 'Genre Mix',
+        })}
       />
       <HomeStack.Screen
         name="AuthorProfile"
@@ -77,6 +85,13 @@ function LibraryNavigator() {
         options={{ headerShown: false }}
       />
       <LibraryStack.Screen
+        name="GenrePlaylist"
+        component={GenrePlaylistScreen}
+        options={({ route }) => ({
+          title: route?.params?.genre?.title || 'Genre Mix',
+        })}
+      />
+      <LibraryStack.Screen
         name="PlaylistDetail"
         component={PlaylistDetailScreen}
         options={{ title: 'Playlist' }}
@@ -84,7 +99,7 @@ function LibraryNavigator() {
       <LibraryStack.Screen
         name="Downloads"
         component={DownloadsScreen}
-        options={{ title: 'Downloaded Songs' }}
+        options={{ title: 'Offline Downloads' }}
       />
       <LibraryStack.Screen
         name="Favorites"
@@ -95,76 +110,34 @@ function LibraryNavigator() {
   );
 }
 
-const TAB_ICONS = {
-  Home: ['home', 'home-outline'],
-  Search: ['search', 'search-outline'],
-  Sync: ['radio', 'radio-outline'],
-  Library: ['albums', 'albums-outline'],
-  Settings: ['settings', 'settings-outline'],
+const TAB_CONFIG = {
+  Home: { icons: ['grid', 'grid-outline'], label: 'DECK' },
+  Search: { icons: ['search', 'search-outline'], label: 'FIND' },
+  Sync: { icons: ['radio', 'radio-outline'], label: 'SYNC' },
+  Library: { icons: ['albums', 'albums-outline'], label: 'VAULT' },
+  Settings: { icons: ['options', 'options-outline'], label: 'SYS' },
 };
 
-function FloatingNavigationIsland({ state, descriptors, navigation }) {
+function MonolithConsoleDock({ state, navigation }) {
   const insets = useSafeAreaInsets();
   const { isHosting, isClientConnected } = useGroupSync();
   const syncLive = isHosting || isClientConnected;
 
-  const [barWidth, setBarWidth] = useState(0);
-  const pillX = useRef(new Animated.Value(0)).current;
-  const tabCount = state.routes.length || 5;
-  const innerPad = 6;
-  const slotWidth = barWidth > innerPad * 2 ? (barWidth - innerPad * 2) / tabCount : 0;
-
-  useEffect(() => {
-    if (!slotWidth) return;
-    Animated.spring(pillX, {
-      toValue: state.index * slotWidth,
-      tension: 310,
-      friction: 24,
-      useNativeDriver: true,
-    }).start();
-  }, [state.index, slotWidth, pillX]);
-
-  const activeRoute = state.routes[state.index]?.name;
-  const activeAccent = activeRoute === 'Sync' || syncLive ? COLORS.syncAccent : COLORS.primaryGlow;
-
   return (
     <View
-      pointerEvents="box-none"
-      style={[styles.islandHost, { bottom: Math.max(insets.bottom, 10) + 6 }]}
+      style={[
+        styles.dockWrap,
+        { paddingBottom: Math.max(insets.bottom, 8) },
+      ]}
     >
-      <View
-        style={styles.islandPill}
-        onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
-      >
-        <View pointerEvents="none" style={styles.islandSpecular} />
-
-        {slotWidth > 0 && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.activeCapsule,
-              {
-                width: slotWidth,
-                transform: [{ translateX: pillX }],
-                borderColor:
-                  activeRoute === 'Sync' ? COLORS.syncBorder : 'rgba(158, 184, 255, 0.28)',
-                backgroundColor:
-                  activeRoute === 'Sync' ? COLORS.syncMuted : COLORS.primaryMuted,
-              },
-            ]}
-          />
-        )}
-
+      <View style={styles.dockRail}>
         {state.routes.map((route, index) => {
-          const { options } = descriptors[route.key];
-          const label = options.tabBarLabel ?? options.title ?? route.name;
           const focused = state.index === index;
-          const [activeIcon, idleIcon] = TAB_ICONS[route.name] || ['ellipse', 'ellipse-outline'];
-          const iconColor = focused
-            ? route.name === 'Sync'
-              ? COLORS.syncAccent
-              : COLORS.text
-            : COLORS.textSubtle;
+          const cfg = TAB_CONFIG[route.name] || { icons: ['ellipse', 'ellipse-outline'], label: route.name.toUpperCase() };
+          const [activeIcon, idleIcon] = cfg.icons;
+          const isSync = route.name === 'Sync';
+          const accentColor = isSync ? COLORS.syncAccent : COLORS.primary;
+          const iconColor = focused ? accentColor : COLORS.textSubtle;
 
           const onPress = () => {
             const event = navigation.emit({
@@ -183,26 +156,32 @@ function FloatingNavigationIsland({ state, descriptors, navigation }) {
               accessibilityRole="button"
               accessibilityState={focused ? { selected: true } : {}}
               onPress={onPress}
-              style={styles.tabSlot}
+              style={[styles.dockSlot, focused && styles.dockSlotActive]}
             >
+              <View
+                style={[
+                  styles.topLedBar,
+                  { backgroundColor: focused ? accentColor : 'transparent' },
+                ]}
+              />
               <View style={styles.iconWrap}>
                 <Ionicons
                   name={focused ? activeIcon : idleIcon}
-                  size={20}
+                  size={19}
                   color={iconColor}
                 />
-                {route.name === 'Sync' && syncLive && !focused && (
-                  <View style={[styles.liveBeacon, { backgroundColor: activeAccent }]} />
+                {isSync && syncLive && !focused && (
+                  <View style={styles.liveLedSquare} />
                 )}
               </View>
               <Text
                 style={[
-                  styles.tabLabel,
-                  { color: focused ? (route.name === 'Sync' ? COLORS.syncAccent : COLORS.text) : COLORS.textSubtle },
+                  styles.dockLabel,
+                  { color: focused ? (isSync ? COLORS.syncAccent : COLORS.text) : COLORS.textSubtle },
                 ]}
                 numberOfLines={1}
               >
-                {label}
+                {cfg.label}
               </Text>
             </Pressable>
           );
@@ -216,7 +195,7 @@ export function ListenerTabs() {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <Tab.Navigator
-        tabBar={(props) => <FloatingNavigationIsland {...props} />}
+        tabBar={(props) => <MonolithConsoleDock {...props} />}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: COLORS.bg },
@@ -235,63 +214,56 @@ export function ListenerTabs() {
 }
 
 const styles = StyleSheet.create({
-  islandHost: {
+  dockWrap: {
     position: 'absolute',
-    left: 14,
-    right: 14,
-    zIndex: 40,
-  },
-  islandPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 64,
-    paddingHorizontal: 6,
-    borderRadius: RADII.island,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: COLORS.floatingIslandBg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: 'hidden',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    zIndex: 40,
     ...LIVING_SHADOWS.island,
   },
-  islandSpecular: {
-    position: 'absolute',
-    top: 0,
-    left: 22,
-    right: 22,
-    height: 1,
-    backgroundColor: COLORS.acrylicSpecularTop,
+  dockRail: {
+    flexDirection: 'row',
+    height: 58,
   },
-  activeCapsule: {
-    position: 'absolute',
-    left: 6,
-    top: 6,
-    bottom: 6,
-    borderRadius: RADII.pill,
-    borderWidth: 1,
-  },
-  tabSlot: {
+  dockSlot: {
     flex: 1,
-    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: 3,
+    borderRightWidth: 1,
+    borderRightColor: COLORS.borderSubtle,
+  },
+  dockSlotActive: {
+    backgroundColor: COLORS.surface,
+  },
+  topLedBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 2.5,
   },
   iconWrap: {
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  liveBeacon: {
+  liveLedSquare: {
     position: 'absolute',
     top: -1,
-    right: -5,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    right: -6,
+    width: 6,
+    height: 6,
+    backgroundColor: COLORS.syncAccent,
   },
-  tabLabel: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    letterSpacing: -0.1,
+  dockLabel: {
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.9,
   },
 });

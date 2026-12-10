@@ -226,6 +226,14 @@ class BackgroundAudioManager {
       }
       await this.playWithExpoAv(trackMeta, token);
     } catch (err) {
+      if (trackMeta.fallbackUrl && trackMeta.fallbackUrl !== trackMeta.url) {
+        try {
+          await this.playWithExpoAv({ ...trackMeta, url: trackMeta.fallbackUrl }, token);
+          return;
+        } catch {
+          // Fall through to error status
+        }
+      }
       this.intendedPlaying = false;
       this.onStatusChange?.({
         isPlaying: false,
@@ -238,6 +246,22 @@ class BackgroundAudioManager {
     }
   }
 
+  async resolveLoopbackProxyUri(rawUrl) {
+    const urlStr = String(rawUrl || '');
+    if (!urlStr.startsWith('http://127.0.0.1:')) return urlStr;
+    if (Platform.OS !== 'android' || !AirBeatsNative?.ensureLoopbackProxyReady) return urlStr;
+    try {
+      const idx = urlStr.lastIndexOf('/track/');
+      const rawKey = idx >= 0 ? urlStr.slice(idx + 7).split('?')[0] : '';
+      if (!rawKey) return urlStr;
+      const res = await AirBeatsNative.ensureLoopbackProxyReady(rawKey);
+      if (res?.playUri) return res.playUri;
+    } catch {
+      // Keep original loopback URL if check throws
+    }
+    return urlStr;
+  }
+
   async playWithExpoAv(
     trackMeta,
     token,
@@ -248,38 +272,59 @@ class BackgroundAudioManager {
     if (token !== this.playToken) return;
 
     this.usingRntp = false;
-    const { url, durationMs } = trackMeta;
-    const isLocalFile = String(url || '').startsWith('file://');
-    const isLoopbackProxy = String(url || '').startsWith('http://127.0.0.1:');
+    const { durationMs, fallbackUrl } = trackMeta;
+    let resolvedUri = await this.resolveLoopbackProxyUri(trackMeta.url);
+    let isLocalFile = String(resolvedUri || '').startsWith('file://');
+    let isLoopbackProxy = String(resolvedUri || '').startsWith('http://127.0.0.1:');
 
-    const { sound } = await Audio.Sound.createAsync(
-      isLocalFile || isLoopbackProxy ? { uri: url } : { uri: url, headers: STREAM_HEADERS },
-      {
-        shouldPlay: autoPlay,
-        positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
-        progressUpdateIntervalMillis: prewarmHardware ? 120 : 400,
-      },
-      (status) => {
-        if (token !== this.playToken || !status.isLoaded) return;
-        const reportedDurSec = (status.durationMillis || durationMs || 0) / 1000;
-        if (reportedDurSec > 0) this.currentDurationSec = reportedDurSec;
+    const createSoundWithRecovery = async (targetUri) => {
+      const targetLocal = String(targetUri || '').startsWith('file://');
+      const targetLoopback = String(targetUri || '').startsWith('http://127.0.0.1:');
+      return Audio.Sound.createAsync(
+        targetLocal || targetLoopback ? { uri: targetUri } : { uri: targetUri, headers: STREAM_HEADERS },
+        {
+          shouldPlay: autoPlay,
+          positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
+          progressUpdateIntervalMillis: prewarmHardware ? 120 : 400,
+        },
+        (status) => {
+          if (token !== this.playToken || !status.isLoaded) return;
+          const reportedDurSec = (status.durationMillis || durationMs || 0) / 1000;
+          if (reportedDurSec > 0) this.currentDurationSec = reportedDurSec;
 
-        const isPlayingOrPending = Boolean(status.isPlaying || (status.isBuffering && status.shouldPlay));
-        this.intendedPlaying = isPlayingOrPending;
+          const isPlayingOrPending = Boolean(status.isPlaying || (status.isBuffering && status.shouldPlay));
+          this.intendedPlaying = isPlayingOrPending;
 
-        this.onStatusChange?.({
-          isPlaying: isPlayingOrPending,
-          isBuffering: Boolean(status.isBuffering && !status.isPlaying),
-          positionSec: (status.positionMillis || 0) / 1000,
-          durationSec: this.currentDurationSec,
-          didJustFinish: false,
-        });
+          this.onStatusChange?.({
+            isPlaying: isPlayingOrPending,
+            isBuffering: Boolean(status.isBuffering && !status.isPlaying),
+            positionSec: (status.positionMillis || 0) / 1000,
+            durationSec: this.currentDurationSec,
+            didJustFinish: false,
+          });
 
-        if (status.didJustFinish) {
-          this.notifyFinishedOnce();
+          if (status.didJustFinish) {
+            this.notifyFinishedOnce();
+          }
         }
+      );
+    };
+
+    let sound;
+    try {
+      const created = await createSoundWithRecovery(resolvedUri);
+      sound = created.sound;
+    } catch (primaryErr) {
+      if (fallbackUrl && fallbackUrl !== resolvedUri) {
+        resolvedUri = fallbackUrl;
+        isLocalFile = String(resolvedUri).startsWith('file://');
+        isLoopbackProxy = String(resolvedUri).startsWith('http://127.0.0.1:');
+        const created = await createSoundWithRecovery(resolvedUri);
+        sound = created.sound;
+      } else {
+        throw primaryErr;
       }
-    );
+    }
 
     if (token !== this.playToken) {
       await sound.unloadAsync().catch(() => {});
@@ -291,7 +336,7 @@ class BackgroundAudioManager {
 
     if (autoPlay) {
       await sound.playAsync().catch(() => {});
-    } else if (prewarmHardware && isLocalFile) {
+    } else if (prewarmHardware && (isLocalFile || isLoopbackProxy)) {
       // Pre-allocate Android AudioTrack + silent PCM buffer so resumePrepared() starts in <20ms
       try {
         const seekMs = initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0;
@@ -403,18 +448,21 @@ class BackgroundAudioManager {
     if (rntpAvailable) {
       await this.unloadExpoSound();
       try {
+        const rntpUri = isLoopbackProxy ? await this.resolveLoopbackProxyUri(url) : url;
+        const rntpLocalOrLoopback =
+          String(rntpUri || '').startsWith('file://') || String(rntpUri || '').startsWith('http://127.0.0.1:');
         this.usingRntp = true;
         this.activeEngineName = 'RNTP_EXOPLAYER';
         await rntp.setQueue([
           {
             id: String(id),
-            url,
+            url: rntpUri,
             title,
             artist,
             album: album || 'AirBeats',
             artwork: artwork || undefined,
             duration: durationMs ? Math.round(durationMs / 1000) : undefined,
-            headers: isLocalFile ? undefined : STREAM_HEADERS,
+            headers: rntpLocalOrLoopback ? undefined : STREAM_HEADERS,
           },
         ]);
         if (token !== this.playToken) return token;

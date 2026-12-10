@@ -22,7 +22,7 @@ import { useDownloads } from '../context/DownloadContext';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
-import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
+import { COLORS, LIVING_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
 export function NowPlayingModal() {
@@ -59,17 +59,17 @@ export function NowPlayingModal() {
   const isTrackDlBusy = dlState.status === 'DOWNLOADING' || dlState.status === 'QUEUED';
   const syncActive = isHosting || isClientConnected;
 
-  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS LIVING AUDIO`;
+  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS // STUDIO DECK`;
   if (syncActive) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(localSyncStatus?.downloadPct) || 0)));
     if (localSyncStatus?.readyState === 'DOWNLOADING') {
-      syncBannerLabel = `BUFFERING ${pct}% (STARTS AT 30%)`;
+      syncBannerLabel = `BUFFER ${pct}% // ARM @ 30%`;
     } else if (pct < 100) {
-      syncBannerLabel = `SYNC PLAY • BG CACHE ${pct}%`;
+      syncBannerLabel = `SYNC LOCKED • BG ${pct}%`;
     } else if (readySummary?.totalCount > 1) {
       syncBannerLabel = `SYNCED • ${readySummary.readyCount}/${readySummary.totalCount} READY`;
     } else {
-      syncBannerLabel = 'WIFI SYNC LOCKED';
+      syncBannerLabel = 'WIFI CLOCK LOCKED';
     }
   }
 
@@ -395,9 +395,9 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   headerBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -556,20 +556,20 @@ const styles = StyleSheet.create({
     marginVertical: 6,
   },
   artworkCard: {
-    padding: 6,
-    borderRadius: 28,
+    padding: 5,
+    borderRadius: RADII.card,
     ...LIVING_SHADOWS.luminous,
   },
   artwork: {
-    width: 276,
-    height: 276,
-    borderRadius: 22,
+    width: 268,
+    height: 268,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.surfaceElevated,
   },
   artworkFallback: {
-    width: 276,
-    height: 276,
-    borderRadius: 22,
+    width: 268,
+    height: 268,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
@@ -649,10 +649,10 @@ const styles = StyleSheet.create({
   },
   scrubberThumb: {
     position: 'absolute',
-    marginLeft: -7,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    marginLeft: -4,
+    width: 8,
+    height: 18,
+    borderRadius: 2,
   },
   timeRow: {
     flexDirection: 'row',
@@ -660,15 +660,15 @@ const styles = StyleSheet.create({
   },
   timeText: {
     color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
+    fontFamily: MONO_FONT,
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
   seekBtn: {
     flexDirection: 'row',
@@ -677,26 +677,30 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: RADII.tile,
   },
   seekLabel: {
     color: COLORS.textMuted,
-    fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: MONO_FONT,
+    fontSize: 11,
+    fontWeight: '800',
   },
   skipBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 46,
+    height: 46,
+    borderRadius: RADII.tile,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playBtn: {
     width: 72,
-    height: 72,
-    borderRadius: 36,
+    height: 58,
+    borderRadius: RADII.card,
     backgroundColor: COLORS.ctaBg,
     alignItems: 'center',
     justifyContent: 'center',

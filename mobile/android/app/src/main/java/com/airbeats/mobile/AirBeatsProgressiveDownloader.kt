@@ -184,31 +184,80 @@ class AirBeatsProgressiveDownloader(
     )
   }
 
+  private fun isLoopbackSocketHealthy(): Boolean {
+    val srv = serverSocket ?: return false
+    return serverRunning.get() && loopbackPort > 0 && srv.isBound && !srv.isClosed
+  }
+
   private fun ensureLoopbackServer(): Int {
-    if (serverRunning.get() && loopbackPort > 0) return loopbackPort
+    if (isLoopbackSocketHealthy()) return loopbackPort
     synchronized(this) {
-      if (serverRunning.get() && loopbackPort > 0) return loopbackPort
-      val srv = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
+      if (isLoopbackSocketHealthy()) return loopbackPort
+      try {
+        serverSocket?.close()
+      } catch (_: Exception) {
+      }
+      serverSocket = null
+      serverRunning.set(false)
+      loopbackPort = 0
+
+      val loopbackV4 = InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1))
+      val srv = ServerSocket().apply {
+        reuseAddress = true
+        bind(InetSocketAddress(loopbackV4, 0), 32)
+      }
       serverSocket = srv
       loopbackPort = srv.localPort
       serverRunning.set(true)
 
+      val acceptReady = CountDownLatch(1)
       serverExecutor.execute {
-        while (serverRunning.get() && !srv.isClosed) {
-          try {
-            val client = srv.accept()
-            if (!client.inetAddress.isLoopbackAddress) {
-              client.close()
-              continue
+        acceptReady.countDown()
+        try {
+          while (serverRunning.get() && !srv.isClosed) {
+            try {
+              val client = srv.accept()
+              if (!client.inetAddress.isLoopbackAddress) {
+                client.close()
+                continue
+              }
+              serverExecutor.execute { handleProxyClient(client) }
+            } catch (_: Exception) {
+              if (!serverRunning.get() || srv.isClosed) break
+              Thread.sleep(25L)
             }
-            serverExecutor.execute { handleProxyClient(client) }
+          }
+        } finally {
+          if (serverSocket === srv) {
+            serverRunning.set(false)
+            loopbackPort = 0
+            serverSocket = null
+          }
+          try {
+            srv.close()
           } catch (_: Exception) {
-            if (!serverRunning.get()) break
           }
         }
       }
+      acceptReady.await(400L, TimeUnit.MILLISECONDS)
       return loopbackPort
     }
+  }
+
+  fun ensureLoopbackReady(rawKey: String): Pair<Int, String> {
+    val key = sanitizeKey(rawKey)
+    val port = ensureLoopbackServer()
+    val entry = sessions[key]
+    if (entry?.completed == true && entry.finalFile.exists() && entry.finalFile.length() > 4096L) {
+      return port to "file://${entry.finalFile.canonicalPath}"
+    }
+    val completedDisk = cacheDir.listFiles()?.firstOrNull { f ->
+      f.isFile && !f.name.endsWith(".part") && f.nameWithoutExtension == key && f.length() > 4096L
+    }
+    if (completedDisk != null) {
+      return port to "file://${completedDisk.canonicalPath}"
+    }
+    return port to "http://127.0.0.1:$port/track/$key"
   }
 
   private fun validateTrustedHttpsUrl(rawUrl: String): String {
@@ -711,10 +760,12 @@ class AirBeatsProgressiveDownloader(
       }
       val key = sanitizeKey(path.removePrefix("/track/"))
       val entry = sessions[key]
-      val completedFile = File(cacheDir, "$key.m4a")
+      val completedFile = cacheDir.listFiles()?.firstOrNull { f ->
+        f.isFile && !f.name.endsWith(".part") && f.nameWithoutExtension == key && f.length() > 4096L
+      }
       val directFile = if (entry?.completed == true && entry.finalFile.exists()) {
         entry.finalFile
-      } else if (entry == null && completedFile.exists()) {
+      } else if (entry == null && completedFile != null) {
         completedFile
       } else null
 

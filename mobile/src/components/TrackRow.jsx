@@ -3,7 +3,7 @@ import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { FluidPressable } from './LivingFlowUI';
 import { useDownloads } from '../context/DownloadContext';
-import { COLORS, RADII } from '../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
 export const TrackRow = React.memo(function TrackRow({
@@ -37,9 +37,9 @@ export const TrackRow = React.memo(function TrackRow({
         offlineUnavailable && styles.rowOfflineDim,
       ]}
       onPress={() => onPlay(track)}
-      scaleTo={0.98}
+      scaleTo={0.985}
     >
-      {isActive && <View pointerEvents="none" style={styles.activeSheen} />}
+      {isActive && <View pointerEvents="none" style={styles.activeRail} />}
       {rank !== undefined && (
         <Text style={[styles.rank, isActive && styles.rankActive]}>
           {String(rank).padStart(2, '0')}
@@ -47,10 +47,10 @@ export const TrackRow = React.memo(function TrackRow({
       )}
 
       {track.albumArtUrl ? (
-        <Image source={{ uri: track.albumArtUrl }} style={styles.art} fadeDuration={140} />
+        <Image source={{ uri: track.albumArtUrl }} style={styles.art} fadeDuration={120} />
       ) : (
         <View style={styles.artPlaceholder}>
-          <Ionicons name="musical-notes" size={18} color={COLORS.primaryGlow} />
+          <Ionicons name="musical-notes" size={16} color={COLORS.primaryGlow} />
         </View>
       )}
 
@@ -67,12 +67,11 @@ export const TrackRow = React.memo(function TrackRow({
           </Text>
           {isDownloaded && (
             <View style={styles.downloadedTag}>
-              <Ionicons name="checkmark-circle" size={11} color={COLORS.syncAccent} />
-              <Text style={styles.downloadedTagText}>Downloaded</Text>
+              <Text style={styles.downloadedTagText}>DOWNLOADED</Text>
             </View>
           )}
           {!isDownloaded && offlineUnavailable && (
-            <Text style={styles.offlineTagText}>Offline N/A</Text>
+            <Text style={styles.offlineTagText}>OFFLINE N/A</Text>
           )}
         </View>
       </View>
@@ -82,33 +81,33 @@ export const TrackRow = React.memo(function TrackRow({
           onRemoveDownload ? (
             <TouchableOpacity
               onPress={() => onRemoveDownload(track)}
-              style={styles.iconAction}
-              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              style={styles.keyAction}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
               accessibilityLabel="Delete offline download"
             >
-              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+              <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
             </TouchableOpacity>
           ) : (
             <View style={styles.lockedDlBtn} accessibilityLabel="Downloaded">
-              <Ionicons name="checkmark-done" size={15} color={COLORS.syncAccent} />
+              <Ionicons name="checkmark-done" size={14} color={COLORS.syncAccent} />
             </View>
           )
         ) : isBusy ? (
           <View style={styles.busyDlPill}>
             <Text style={styles.busyDlText}>
-              {dlState.status === 'QUEUED' ? 'Queue' : `${dlState.progressPct}%`}
+              {dlState.status === 'QUEUED' ? 'QUEUE' : `${dlState.progressPct}%`}
             </Text>
           </View>
         ) : (
           <TouchableOpacity
             onPress={handleDownloadPress}
-            style={styles.iconAction}
-            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+            style={styles.keyAction}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             accessibilityLabel="Download song for offline playback"
           >
             <Ionicons
-              name={dlState.status === 'FAILED' ? 'refresh-circle-outline' : 'arrow-down-circle-outline'}
-              size={20}
+              name={dlState.status === 'FAILED' ? 'refresh' : 'arrow-down'}
+              size={16}
               color={dlState.status === 'FAILED' ? COLORS.gold : COLORS.primaryGlow}
             />
           </TouchableOpacity>
@@ -123,7 +122,7 @@ export const TrackRow = React.memo(function TrackRow({
         >
           <Ionicons
             name={isFavorite ? 'heart' : 'heart-outline'}
-            size={19}
+            size={18}
             color={isFavorite ? COLORS.favorite : COLORS.textSubtle}
           />
         </TouchableOpacity>
@@ -135,7 +134,7 @@ export const TrackRow = React.memo(function TrackRow({
           style={styles.iconAction}
           hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
         >
-          <Ionicons name="ellipsis-horizontal" size={19} color={COLORS.textMuted} />
+          <Ionicons name="ellipsis-vertical" size={17} color={COLORS.textMuted} />
         </TouchableOpacity>
       )}
 
@@ -145,7 +144,7 @@ export const TrackRow = React.memo(function TrackRow({
           style={styles.iconAction}
           hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
         >
-          <Ionicons name="remove-circle-outline" size={20} color={COLORS.textSubtle} />
+          <Ionicons name="close" size={18} color={COLORS.textSubtle} />
         </TouchableOpacity>
       )}
     </FluidPressable>
@@ -156,51 +155,53 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 4,
-    borderRadius: RADII.tile,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
     gap: 10,
     overflow: 'hidden',
   },
   rowActive: {
     backgroundColor: COLORS.surfaceElevated,
-    borderColor: 'rgba(158, 184, 255, 0.28)',
+    borderBottomColor: COLORS.border,
   },
   rowOfflineDim: {
-    opacity: 0.62,
+    opacity: 0.56,
   },
-  activeSheen: {
+  activeRail: {
     position: 'absolute',
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    backgroundColor: COLORS.acrylicSpecularTop,
+    top: 4,
+    bottom: 4,
+    left: 0,
+    width: 3,
+    backgroundColor: COLORS.primary,
   },
   rank: {
-    minWidth: 24,
+    minWidth: 22,
     color: COLORS.textSubtle,
-    fontSize: 12.5,
+    fontFamily: MONO_FONT,
+    fontSize: 11.5,
     fontWeight: '700',
-    fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
   rankActive: {
-    color: COLORS.primaryGlow,
+    color: COLORS.primary,
   },
   art: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     backgroundColor: COLORS.surface,
   },
   artPlaceholder: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -212,8 +213,8 @@ const styles = StyleSheet.create({
   title: {
     color: COLORS.text,
     fontSize: 14.5,
-    fontWeight: '600',
-    letterSpacing: -0.15,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   titleActive: {
     color: COLORS.primaryGlow,
@@ -229,28 +230,30 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   downloadedTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
     backgroundColor: COLORS.syncMuted,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 229, 155, 0.35)',
+    borderRadius: RADII.xs,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
   },
   downloadedTagText: {
     color: COLORS.syncAccent,
-    fontSize: 10,
-    fontWeight: '700',
+    fontFamily: MONO_FONT,
+    fontSize: 8.5,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   offlineTagText: {
     color: COLORS.textSubtle,
-    fontSize: 10,
+    fontFamily: MONO_FONT,
+    fontSize: 8.5,
     fontWeight: '700',
   },
   lockedDlBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.syncMuted,
     borderWidth: 1,
     borderColor: COLORS.syncBorder,
@@ -258,18 +261,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   busyDlPill: {
-    minWidth: 42,
-    paddingHorizontal: 6,
+    minWidth: 38,
+    paddingHorizontal: 5,
     paddingVertical: 4,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.primaryMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderActive,
     alignItems: 'center',
   },
   busyDlText: {
     color: COLORS.primaryGlow,
-    fontSize: 10.5,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+  keyAction: {
+    width: 26,
+    height: 26,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.bgDeep,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   iconAction: {
     padding: 4,

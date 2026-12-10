@@ -26,7 +26,7 @@ import { useGroupSync } from '../../context/GroupSyncContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { libraryBackupManager } from '../../services/libraryBackupManager';
-import { COLORS, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 function formatBytes(bytes) {
   const mb = (Number(bytes) || 0) / (1024 * 1024);
@@ -159,16 +159,16 @@ export function ProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View>
-          <Text style={styles.eyebrow}>LIVING FLOW SYSTEM</Text>
-          <Text style={styles.title}>Settings</Text>
+          <Text style={styles.eyebrow}>MONOLITH // SYSTEM CONFIG</Text>
+          <Text style={styles.title}>SETTINGS</Text>
         </View>
 
-        <AcrylicCard elevated style={styles.card}>
+        <AcrylicCard elevated accentColor={COLORS.primary} style={styles.card}>
           <View style={styles.profileTop}>
-            <AirBeatsLogo size={50} elevated />
+            <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>ColorOS 17 Living Flow • v{appVersion}</Text>
+              <Text style={styles.meta}>Monolith Studio Deck • v{appVersion}</Text>
             </View>
           </View>
           <View style={styles.statsStrip}>
@@ -383,11 +383,12 @@ const styles = StyleSheet.create({
   container: { paddingHorizontal: 16, paddingTop: 10, gap: 14 },
   eyebrow: {
     color: COLORS.primaryGlow,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 1.5,
+    fontFamily: MONO_FONT,
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1.2,
   },
-  title: { color: COLORS.text, fontSize: 27, fontWeight: '800', letterSpacing: -0.6 },
+  title: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
   card: {
     padding: 16,
     gap: 10,

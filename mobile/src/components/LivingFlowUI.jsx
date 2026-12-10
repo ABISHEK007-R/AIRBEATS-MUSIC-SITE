@@ -3,34 +3,33 @@ import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
 
 /**
- * Pure GPU-transformed Fluid Fusion pressable wrapper.
- * Delivers smooth tactile spring scale & subtle luminous response without causing vertical layout shift.
+ * Tactile mechanical switch wrapper — instant hardware detent with zero vertical layout bounce.
  */
 export function FluidPressable({
   children,
   onPress,
   onLongPress,
   disabled = false,
-  scaleTo = 0.968,
+  scaleTo = 0.978,
   style,
   hitSlop,
   accessibilityLabel,
 }) {
   const scaleAnim = useRef(new Animated.Value(1)).current;
-  const glowAnim = useRef(new Animated.Value(1)).current;
+  const dimAnim = useRef(new Animated.Value(1)).current;
 
   const handlePressIn = () => {
     if (disabled) return;
     Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: scaleTo,
-        tension: 340,
-        friction: 22,
+        tension: 440,
+        friction: 26,
         useNativeDriver: true,
       }),
-      Animated.timing(glowAnim, {
-        toValue: 0.88,
-        duration: 110,
+      Animated.timing(dimAnim, {
+        toValue: 0.86,
+        duration: 75,
         useNativeDriver: true,
       }),
     ]).start();
@@ -40,13 +39,13 @@ export function FluidPressable({
     Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: 1,
-        tension: 260,
-        friction: 18,
+        tension: 340,
+        friction: 22,
         useNativeDriver: true,
       }),
-      Animated.timing(glowAnim, {
+      Animated.timing(dimAnim, {
         toValue: 1,
-        duration: 160,
+        duration: 120,
         useNativeDriver: true,
       }),
     ]).start();
@@ -66,7 +65,7 @@ export function FluidPressable({
         style={[
           style,
           {
-            opacity: disabled ? 0.55 : glowAnim,
+            opacity: disabled ? 0.52 : dimAnim,
             transform: [{ scale: scaleAnim }],
           },
         ]}
@@ -78,48 +77,51 @@ export function FluidPressable({
 }
 
 /**
- * Translucent ColorOS 17 Liquid Acrylic container with top specular glass sheen.
+ * Monolith Studio Hardware Panel: sharp brushed graphite console module with precision 1px bezel.
  */
 export function AcrylicCard({ children, style, elevated = false, accentColor = null }) {
   return (
     <View
       style={[
-        styles.acrylicCard,
-        elevated && styles.acrylicCardElevated,
+        styles.studioModule,
+        elevated && styles.studioModuleElevated,
         accentColor ? { borderColor: accentColor } : null,
         style,
       ]}
     >
-      <View pointerEvents="none" style={styles.specularEdge} />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.rackTrim,
+          accentColor ? { backgroundColor: accentColor } : null,
+        ]}
+      />
       {children}
     </View>
   );
 }
 
 /**
- * Ambient luminous diffusion background (non-interactive, fixed absolute backdrop).
+ * Architectural studio rack calibration lines (replaces old frosted aura orbs).
  */
 export function LivingAmbientBackdrop({ variant = 'blue' }) {
-  const primaryOrb =
+  const accentLine =
     variant === 'sync'
-      ? COLORS.auraCyan
-      : variant === 'violet'
-        ? COLORS.auraViolet
-        : variant === 'rose'
-          ? COLORS.auraRose
-          : COLORS.auraBlue;
-  const secondaryOrb = variant === 'sync' ? COLORS.auraBlue : COLORS.auraCyan;
+      ? COLORS.syncAccent
+      : variant === 'rose'
+        ? COLORS.favorite
+        : COLORS.primary;
 
   return (
-    <View pointerEvents="none" style={styles.backdropWrap}>
-      <View style={[styles.orbPrimary, { backgroundColor: primaryOrb }]} />
-      <View style={[styles.orbSecondary, { backgroundColor: secondaryOrb }]} />
+    <View pointerEvents="none" style={styles.rackBackdrop}>
+      <View style={[styles.topSignalLine, { backgroundColor: accentLine }]} />
+      <View style={styles.hairlineRule} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  acrylicCard: {
+  studioModule: {
     backgroundColor: COLORS.surface,
     borderRadius: RADII.card,
     borderWidth: 1,
@@ -127,39 +129,32 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...LIVING_SHADOWS.card,
   },
-  acrylicCardElevated: {
+  studioModuleElevated: {
     backgroundColor: COLORS.surfaceElevated,
+    borderColor: '#313746',
   },
-  specularEdge: {
+  rackTrim: {
     position: 'absolute',
     top: 0,
-    left: 16,
-    right: 16,
-    height: 1,
-    backgroundColor: COLORS.acrylicSpecularTop,
-  },
-  backdropWrap: {
-    position: 'absolute',
-    top: -40,
     left: 0,
     right: 0,
-    height: 300,
-    overflow: 'hidden',
+    height: 1.5,
+    backgroundColor: COLORS.acrylicSpecularTop,
   },
-  orbPrimary: {
+  rackBackdrop: {
     position: 'absolute',
-    top: -70,
-    left: -40,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 4,
+    zIndex: 1,
   },
-  orbSecondary: {
-    position: 'absolute',
-    top: -40,
-    right: -60,
-    width: 220,
-    height: 220,
-    borderRadius: 110,
+  topSignalLine: {
+    height: 2,
+    width: '32%',
+  },
+  hairlineRule: {
+    height: 1,
+    backgroundColor: COLORS.borderSubtle,
   },
 });

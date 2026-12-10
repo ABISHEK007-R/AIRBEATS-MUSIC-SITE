@@ -180,6 +180,7 @@ export function PlayerProvider({ children }) {
                   album: target.albumName,
                   artwork: target.albumArtUrl,
                   url: localUri || resolvedUrl,
+                  fallbackUrl: resolvedUrl,
                   durationMs: target.durationMs,
                 };
                 loadToken = await audioManager.prepareTrack(audioPayload, {
@@ -505,6 +506,7 @@ export function PlayerProvider({ children }) {
             album: track.albumName,
             artwork: track.albumArtUrl,
             url: localUri,
+            fallbackUrl: track.playbackUrl || null,
             durationMs: track.durationMs,
           },
           { initialSeekSec: 0, preferLowLatencyLocal: true }

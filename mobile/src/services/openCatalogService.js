@@ -1277,6 +1277,30 @@ export const openCatalogService = {
     }
   },
 
+  async fetchGenreCandidateTracks(queries = [], countryCode = 'IN', { pagesPerQuery = 3, perPage = 40, audiusQuery = '' } = {}) {
+    const cc = (countryCode || 'IN').toUpperCase();
+    const isSlow = networkHealthService.isSlowConnection;
+    const factories = [];
+
+    for (const q of queries.slice(0, isSlow ? 2 : 4)) {
+      const clean = mediaSafety.sanitizeText(q, 80, '');
+      if (!clean) continue;
+      factories.push(() =>
+        fetchSaavnPages(clean, cc, {
+          pages: isSlow ? Math.min(2, pagesPerQuery) : pagesPerQuery,
+          perPage: isSlow ? 30 : perPage,
+        })
+      );
+    }
+
+    if (audiusQuery) {
+      factories.push(() => fetchAudiusTracks(audiusQuery, isSlow ? 14 : 30));
+    }
+
+    const batches = await runWithConcurrency(factories, networkHealthService.getCatalogConcurrency());
+    return batches.flat().filter(Boolean);
+  },
+
   async getPlaylists() {
     await playlistStore.load();
     return playlistStore.getAll();
