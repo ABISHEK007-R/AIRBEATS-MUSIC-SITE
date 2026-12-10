@@ -164,7 +164,7 @@ export function ProfileScreen() {
             <AirBeatsLogo size={50} elevated />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>ColorOS 17 Living Flow • v1.4.0</Text>
+              <Text style={styles.meta}>ColorOS 17 Living Flow • v1.4.1</Text>
             </View>
           </View>
         </AcrylicCard>

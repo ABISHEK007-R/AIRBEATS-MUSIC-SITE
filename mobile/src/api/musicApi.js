@@ -68,6 +68,10 @@ export const musicApi = {
     return openCatalogService.findRelatedNextTrack(finishedTrack, excludedKeys, location);
   },
 
+  async buildUpcomingQueue(seedTrack, excludedKeys = new Set(), location = DEFAULT_LOCATION, limit = 8) {
+    return openCatalogService.buildUpcomingQueue(seedTrack, excludedKeys, location, limit);
+  },
+
   async getStreamAccess(track) {
     if (track?.playbackUrl) {
       const verified = await openCatalogService.verifyStreamUrl(track.playbackUrl);

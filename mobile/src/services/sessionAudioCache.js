@@ -63,7 +63,13 @@ class SessionAudioCacheManager {
             this.playUriCache.set(key, parsed.localFileUri);
           }
           const cb = this.progressListeners.get(key);
-          cb?.(pct, completed, parsed.localFileUri || null);
+          cb?.(pct, completed, parsed.localFileUri || null, {
+            cacheKey: key,
+            bytesWritten: Number(parsed.bytesWritten) || 0,
+            expectedBytes: Number(parsed.expectedBytes) || -1,
+            chunkSource: String(parsed.chunkSource || 'OWN_INTERNET'),
+            peerChunksReceived: Number(parsed.peerChunksReceived) || 0,
+          });
           if (completed) {
             this.progressListeners.delete(key);
           }
@@ -92,8 +98,16 @@ class SessionAudioCacheManager {
 
     const cached = await this.getCachedFileUri(track);
     if (cached) {
-      onProgress?.(100);
-      onBackgroundProgress?.(100, true, cached.localUri);
+      const key = getSafeCacheKey(track);
+      const meta = {
+        cacheKey: key,
+        bytesWritten: Number(cached.sizeBytes) || 0,
+        expectedBytes: Number(cached.sizeBytes) || 0,
+        chunkSource: 'CACHE_HIT',
+        peerChunksReceived: 0,
+      };
+      onProgress?.(100, meta);
+      onBackgroundProgress?.(100, true, cached.localUri, meta);
       return {
         localUri: cached.localUri,
         playUri: cached.localUri,
@@ -101,6 +115,7 @@ class SessionAudioCacheManager {
         isCompleted: true,
         sizeBytes: cached.sizeBytes,
         cacheHit: true,
+        ...meta,
       };
     }
 
@@ -113,12 +128,12 @@ class SessionAudioCacheManager {
       const cacheKey = getSafeCacheKey(track);
       const ext = getSafeExtension(safeUrl);
 
-      this.progressListeners.set(cacheKey, (pct, completed, localFileUri) => {
+      this.progressListeners.set(cacheKey, (pct, completed, localFileUri, meta) => {
         if (completed && localFileUri) {
           this.localPathCache.set(String(track?.id), localFileUri);
         }
-        onProgress?.(pct);
-        onBackgroundProgress?.(pct, completed, localFileUri);
+        onProgress?.(pct, meta);
+        onBackgroundProgress?.(pct, completed, localFileUri, meta);
       });
 
       try {
@@ -131,14 +146,23 @@ class SessionAudioCacheManager {
         const initialPct = Math.min(100, Math.max(thresholdPct, Math.round(Number(res?.initialPct) || thresholdPct)));
         const isCompleted = Boolean(res?.isCompleted);
         const playUri = res?.playUri || res?.localFileUri;
+        const expectedBytes = Number(res?.expectedBytes) || -1;
+        const estWritten = expectedBytes > 0 ? Math.round((expectedBytes * initialPct) / 100) : 0;
+        const meta = {
+          cacheKey: res?.key || cacheKey,
+          bytesWritten: isCompleted && expectedBytes > 0 ? expectedBytes : estWritten,
+          expectedBytes,
+          chunkSource: String(res?.chunkSource || 'OWN_INTERNET'),
+          peerChunksReceived: Number(res?.peerChunksReceived) || 0,
+        };
         if (isCompleted && res?.localFileUri) {
           this.localPathCache.set(String(track?.id), res.localFileUri);
         } else if (playUri) {
           this.playUriCache.set(String(track?.id), playUri);
         }
-        onProgress?.(initialPct);
+        onProgress?.(initialPct, meta);
         if (isCompleted) {
-          onBackgroundProgress?.(100, true, res?.localFileUri || playUri);
+          onBackgroundProgress?.(100, true, res?.localFileUri || playUri, meta);
         }
         return {
           localUri: playUri,
@@ -146,8 +170,9 @@ class SessionAudioCacheManager {
           localFileUri: res?.localFileUri || playUri,
           initialPct,
           isCompleted,
-          sizeBytes: Number(res?.expectedBytes) || 0,
+          sizeBytes: expectedBytes > 0 ? expectedBytes : 0,
           cacheHit: false,
+          ...meta,
         };
       } catch (err) {
         this.progressListeners.delete(cacheKey);

@@ -301,6 +301,25 @@ export class SessionSecurityManager {
       if (pkt.payload?.engineName) {
         pkt.payload.engineName = mediaSafety.sanitizeText(String(pkt.payload.engineName), 36, 'EXPO_AV');
       }
+      if (pkt.payload?.cacheKey) {
+        pkt.payload.cacheKey = mediaSafety.sanitizeText(String(pkt.payload.cacheKey), 72, '');
+      }
+      if (Number.isFinite(Number(pkt.payload?.bytesWritten))) {
+        pkt.payload.bytesWritten = Math.min(30 * 1024 * 1024, Math.max(0, Math.round(Number(pkt.payload.bytesWritten))));
+      }
+      if (Number.isFinite(Number(pkt.payload?.expectedBytes))) {
+        pkt.payload.expectedBytes = Math.min(30 * 1024 * 1024, Math.max(-1, Math.round(Number(pkt.payload.expectedBytes))));
+      }
+      if (Number.isFinite(Number(pkt.payload?.chunkPort))) {
+        const cp = Math.round(Number(pkt.payload.chunkPort));
+        pkt.payload.chunkPort = cp >= 1024 && cp <= 65535 ? cp : 47834;
+      }
+      if (pkt.payload?.chunkSource) {
+        pkt.payload.chunkSource = mediaSafety.sanitizeText(String(pkt.payload.chunkSource), 24, 'OWN_INTERNET');
+      }
+      if (Number.isFinite(Number(pkt.payload?.peerChunksReceived))) {
+        pkt.payload.peerChunksReceived = Math.max(0, Math.round(Number(pkt.payload.peerChunksReceived)));
+      }
     }
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_ROSTER) {
@@ -327,6 +346,13 @@ export class SessionSecurityManager {
         driftMs: Number.isFinite(Number(d?.driftMs)) ? Math.round(Number(d.driftMs) * 10) / 10 : 0,
         lastAction: mediaSafety.sanitizeText(String(d?.lastAction || 'IDLE'), 24, 'IDLE'),
         engineName: mediaSafety.sanitizeText(String(d?.engineName || ''), 36, ''),
+        lanIp: mediaSafety.sanitizeText(String(d?.lanIp || ''), 45, ''),
+        cacheKey: mediaSafety.sanitizeText(String(d?.cacheKey || ''), 72, ''),
+        bytesWritten: Math.min(30 * 1024 * 1024, Math.max(0, Math.round(Number(d?.bytesWritten) || 0))),
+        expectedBytes: Math.min(30 * 1024 * 1024, Math.max(-1, Math.round(Number(d?.expectedBytes) || -1))),
+        chunkPort: Number(d?.chunkPort) >= 1024 && Number(d?.chunkPort) <= 65535 ? Math.round(Number(d.chunkPort)) : 47834,
+        chunkSource: mediaSafety.sanitizeText(String(d?.chunkSource || ''), 24, ''),
+        peerChunksReceived: Math.max(0, Math.round(Number(d?.peerChunksReceived) || 0)),
       }));
       if (pkt.payload?.nowPlaying) {
         pkt.payload.nowPlaying = {

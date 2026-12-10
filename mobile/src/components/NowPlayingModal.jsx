@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   Modal,
   Pressable,
@@ -21,15 +22,19 @@ import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
-import { formatDurationSeconds } from '../utils/formatDuration';
+import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
 export function NowPlayingModal() {
   const {
     currentTrack,
+    upcomingTracks,
     isPlaying,
     grantedQualityKbps,
     nowPlayingOpen,
     setNowPlayingOpen,
+    playFromUpcoming,
+    removeUpcomingTrack,
+    moveUpcomingTrack,
     togglePlayPause,
     skipNext,
     skipPrevious,
@@ -41,6 +46,7 @@ export function NowPlayingModal() {
 
   const [barWidth, setBarWidth] = useState(0);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [showQueue, setShowQueue] = useState(false);
 
   if (!currentTrack) return null;
 
@@ -90,6 +96,16 @@ export function NowPlayingModal() {
           </FluidPressable>
 
           <View style={{ flexDirection: 'row', gap: 8 }}>
+            <FluidPressable
+              style={[styles.headerBtn, showQueue && styles.headerBtnActive]}
+              onPress={() => setShowQueue((prev) => !prev)}
+            >
+              <Ionicons
+                name="list"
+                size={19}
+                color={showQueue ? COLORS.primaryGlow : COLORS.textMuted}
+              />
+            </FluidPressable>
             <FluidPressable style={styles.headerBtn} onPress={() => setSyncModalOpen(true)}>
               <Ionicons
                 name="radio"
@@ -110,17 +126,103 @@ export function NowPlayingModal() {
         </View>
         <HotspotSyncModal visible={syncModalOpen} onClose={() => setSyncModalOpen(false)} />
 
-        <View style={styles.artworkStage}>
-          <AcrylicCard elevated style={styles.artworkCard}>
-            {currentTrack.albumArtUrl ? (
-              <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
-            ) : (
-              <View style={styles.artworkFallback}>
-                <Ionicons name="musical-notes" size={76} color={COLORS.primaryGlow} />
+        {showQueue ? (
+          <AcrylicCard elevated style={styles.queueCard}>
+            <View style={styles.queueHeader}>
+              <View>
+                <Text style={styles.queueOverline}>SMART SAME-LANGUAGE QUEUE</Text>
+                <Text style={styles.queueTitle}>
+                  Upcoming Songs ({upcomingTracks.length})
+                </Text>
               </View>
-            )}
+              <FluidPressable style={styles.queueBackPill} onPress={() => setShowQueue(false)}>
+                <Text style={styles.queueBackText}>Player</Text>
+              </FluidPressable>
+            </View>
+
+            <FlatList
+              data={upcomingTracks}
+              keyExtractor={(item, idx) => `${item.id}-${idx}`}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.queueListContent}
+              ListEmptyComponent={
+                <View style={styles.queueEmpty}>
+                  <Ionicons name="musical-notes-outline" size={28} color={COLORS.textSubtle} />
+                  <Text style={styles.queueEmptyTitle}>Building upcoming songs...</Text>
+                  <Text style={styles.queueEmptySub}>
+                    Related same-language tracks by this artist or mood will appear here automatically.
+                  </Text>
+                </View>
+              }
+              renderItem={({ item, index }) => (
+                <View style={styles.queueItemRow}>
+                  <TouchableOpacity
+                    style={styles.queueItemMain}
+                    onPress={() => {
+                      playFromUpcoming(item);
+                      setShowQueue(false);
+                    }}
+                    activeOpacity={0.78}
+                  >
+                    <Text style={styles.queueIndex}>{String(index + 1).padStart(2, '0')}</Text>
+                    {item.albumArtUrl ? (
+                      <Image source={{ uri: item.albumArtUrl }} style={styles.queueArt} />
+                    ) : (
+                      <View style={styles.queueArtFallback}>
+                        <Ionicons name="musical-note" size={16} color={COLORS.primaryGlow} />
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.queueItemTitle} numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                      <Text style={styles.queueItemMeta} numberOfLines={1}>
+                        {item.artistName} • {formatDurationMs(item.durationMs)}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  <View style={styles.queueItemActions}>
+                    <TouchableOpacity
+                      disabled={index === 0}
+                      onPress={() => moveUpcomingTrack(item.id, 'up')}
+                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                      style={{ opacity: index === 0 ? 0.3 : 1 }}
+                    >
+                      <Ionicons name="chevron-up" size={18} color={COLORS.textMuted} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={index === upcomingTracks.length - 1}
+                      onPress={() => moveUpcomingTrack(item.id, 'down')}
+                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                      style={{ opacity: index === upcomingTracks.length - 1 ? 0.3 : 1 }}
+                    >
+                      <Ionicons name="chevron-down" size={18} color={COLORS.textMuted} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => removeUpcomingTrack(item.id)}
+                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                    >
+                      <Ionicons name="close-circle-outline" size={18} color={COLORS.danger} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+            />
           </AcrylicCard>
-        </View>
+        ) : (
+          <View style={styles.artworkStage}>
+            <AcrylicCard elevated style={styles.artworkCard}>
+              {currentTrack.albumArtUrl ? (
+                <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
+              ) : (
+                <View style={styles.artworkFallback}>
+                  <Ionicons name="musical-notes" size={76} color={COLORS.primaryGlow} />
+                </View>
+              )}
+            </AcrylicCard>
+          </View>
+        )}
 
         <View style={styles.metaRow}>
           <View style={{ flex: 1 }}>
@@ -223,6 +325,20 @@ export function NowPlayingModal() {
             <Ionicons name="play-forward-outline" size={18} color={COLORS.textMuted} />
           </FluidPressable>
         </View>
+
+        <FluidPressable style={styles.upNextStrip} onPress={() => setShowQueue((p) => !p)}>
+          <Ionicons name="musical-notes" size={14} color={COLORS.primaryGlow} />
+          <Text style={styles.upNextText} numberOfLines={1}>
+            {upcomingTracks[0]
+              ? `Up Next (${upcomingTracks.length}): ${upcomingTracks[0].title}`
+              : 'Upcoming Song List (Auto-curating...)'}
+          </Text>
+          <Ionicons
+            name={showQueue ? 'chevron-down' : 'chevron-up'}
+            size={15}
+            color={COLORS.textMuted}
+          />
+        </FluidPressable>
       </SafeAreaView>
     </Modal>
   );
@@ -251,6 +367,134 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerBtnActive: {
+    backgroundColor: COLORS.primaryMuted,
+    borderColor: COLORS.borderActive,
+  },
+  queueCard: {
+    flex: 1,
+    marginVertical: 10,
+    padding: 14,
+    gap: 10,
+  },
+  queueHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  queueOverline: {
+    color: COLORS.primaryGlow,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  queueTitle: {
+    color: COLORS.text,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  queueBackPill: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  queueBackText: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  queueListContent: {
+    gap: 8,
+    paddingBottom: 8,
+  },
+  queueEmpty: {
+    alignItems: 'center',
+    paddingVertical: 36,
+    paddingHorizontal: 18,
+    gap: 8,
+  },
+  queueEmptyTitle: {
+    color: COLORS.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  queueEmptySub: {
+    color: COLORS.textMuted,
+    fontSize: 12.5,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  queueItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.bgDeep,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    borderRadius: 14,
+    padding: 9,
+    gap: 8,
+  },
+  queueItemMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  queueIndex: {
+    width: 22,
+    color: COLORS.textSubtle,
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  queueArt: {
+    width: 38,
+    height: 38,
+    borderRadius: 9,
+  },
+  queueArtFallback: {
+    width: 38,
+    height: 38,
+    borderRadius: 9,
+    backgroundColor: COLORS.primaryMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  queueItemTitle: {
+    color: COLORS.text,
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  queueItemMeta: {
+    color: COLORS.textMuted,
+    fontSize: 11.5,
+    marginTop: 1,
+  },
+  queueItemActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  upNextStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  upNextText: {
+    flex: 1,
+    color: COLORS.textMuted,
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   statusChip: {
     flexDirection: 'row',

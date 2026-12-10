@@ -1013,6 +1013,94 @@ export const openCatalogService = {
     });
   },
 
+  /**
+   * Builds an ordered Upcoming Song List for a searched/seed track,
+   * prioritizing same-artist then same-genre/mood in the exact same language,
+   * while excluding duplicate titles or remixes/other-language variants.
+   */
+  async buildUpcomingQueue(
+    seedTrack,
+    excludedBaseKeys = new Set(),
+    location = DEFAULT_LOCATION,
+    limit = 8
+  ) {
+    if (!seedTrack) return [];
+    const targetCount = Math.min(20, Math.max(1, Number(limit) || 8));
+    const lang = detectTrackLanguage(seedTrack);
+    const artist = extractPrimaryArtist(seedTrack.artistName);
+    const mood = inferTrackMood(seedTrack);
+    const rawGenre = mediaSafety.sanitizeText(seedTrack.genre || '', 40, '');
+    const cleanGenre =
+      rawGenre && !['official audio', 'official full audio'].includes(rawGenre.toLowerCase())
+        ? rawGenre
+        : '';
+    const cc = (location?.countryCode || 'IN').toUpperCase();
+
+    const pool = [];
+    const queries = [];
+    if (artist && artist.toLowerCase() !== 'unknown artist') {
+      queries.push(lang !== 'unknown' ? `${artist} ${lang}` : artist);
+    }
+    if (lang !== 'unknown') {
+      queries.push([lang, mood !== 'Balanced' ? mood : '', cleanGenre, 'songs'].filter(Boolean).join(' ').trim());
+    }
+
+    try {
+      const batches = await Promise.all([
+        ...queries.slice(0, 2).map((q) => fetchSaavnFullTracks(q, cc, 24).catch(() => [])),
+        lang === 'english' && artist
+          ? fetchAudiusTracks(artist, 12).catch(() => [])
+          : Promise.resolve([]),
+        artist && artist.toLowerCase() !== 'unknown artist'
+          ? this.searchAuthorSongs(artist, '', location, 20).catch(() => [])
+          : Promise.resolve([]),
+        this.getLocationTop10(location).catch(() => []),
+      ]);
+      for (const batch of batches) {
+        if (Array.isArray(batch)) pool.push(...batch);
+      }
+    } catch {
+      // Continue with local cache pool if network fails
+    }
+
+    for (const cached of trackCache.values()) {
+      pool.push(cached);
+    }
+
+    const chosen = [];
+    const seenIds = new Set([String(seedTrack.id)]);
+    const seenBaseKeys = new Set(excludedBaseKeys instanceof Set ? excludedBaseKeys : []);
+    const seedBase = getBaseSongKey(seedTrack.title);
+    if (seedBase) seenBaseKeys.add(seedBase);
+    if (seedTrack.title) seenBaseKeys.add(seedTrack.title);
+
+    const eligiblePool = [];
+    for (const cand of pool) {
+      if (!cand || seenIds.has(String(cand.id))) continue;
+      if (!isEligibleNextSong(cand, seedTrack, seenBaseKeys)) continue;
+      seenIds.add(String(cand.id));
+      eligiblePool.push(cand);
+    }
+
+    eligiblePool.sort(
+      (a, b) => scoreRecommendation(b, seedTrack) - scoreRecommendation(a, seedTrack)
+    );
+
+    for (const cand of eligiblePool) {
+      if (chosen.length >= targetCount) break;
+      const candBase = getBaseSongKey(cand.title);
+      if (candBase && seenBaseKeys.has(candBase)) continue;
+      if (areTitlesDuplicateOrVariant(cand.title, seedTrack.title, Array.from(seenBaseKeys))) {
+        continue;
+      }
+      if (candBase) seenBaseKeys.add(candBase);
+      seenBaseKeys.add(cand.title);
+      chosen.push(cand);
+    }
+
+    return chosen;
+  },
+
   async verifyStreamUrl(rawUrl) {
     const safeInitial = mediaSafety.validateTrustedAudioUrl(rawUrl);
     if (!safeInitial) return null;

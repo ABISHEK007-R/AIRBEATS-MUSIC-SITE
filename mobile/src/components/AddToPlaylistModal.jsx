@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { FluidPressable } from './LivingFlowUI';
 import { useLibrary } from '../context/LibraryContext';
+import { usePlayer } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
 
 export function AddToPlaylistModal() {
@@ -23,6 +24,7 @@ export function AddToPlaylistModal() {
     addTrackToPlaylist,
     createPlaylist,
   } = useLibrary();
+  const { queueNextTrack } = usePlayer();
 
   const [newTitle, setNewTitle] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,6 +91,18 @@ export function AddToPlaylistModal() {
               </Text>
             </View>
           </View>
+
+          <FluidPressable
+            style={styles.playNextBtn}
+            onPress={() => {
+              queueNextTrack(addTargetTrack);
+              Alert.alert('Queued Next', `"${addTargetTrack.title}" will play next in Upcoming Songs.`);
+              closeAddToPlaylist();
+            }}
+          >
+            <Ionicons name="play-skip-forward" size={16} color={COLORS.primaryGlow} />
+            <Text style={styles.playNextText}>Play Next in Upcoming Queue</Text>
+          </FluidPressable>
 
           <View style={styles.createRow}>
             <TextInput
@@ -255,4 +269,20 @@ const styles = StyleSheet.create({
   },
   plName: { color: COLORS.text, fontSize: 14.5, fontWeight: '600' },
   plCount: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
+  playNextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primaryMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderActive,
+    borderRadius: RADII.pill,
+    paddingVertical: 11,
+  },
+  playNextText: {
+    color: COLORS.primaryGlow,
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
 });

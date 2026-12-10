@@ -52,7 +52,10 @@ export function PlayerProvider({ children }) {
 
   useEffect(() => {
     listeningHistoryStore.load().then(setRecentTracks).catch(() => {});
-  }, []);
+    return () => {
+      clearSyncScheduleTimer();
+    };
+  }, [clearSyncScheduleTimer]);
 
   const prefetchedSmartNextRef = useRef({ forTrackId: null, nextTrack: null });
   const syncScheduleTimerRef = useRef(null);
@@ -620,7 +623,7 @@ export function PlayerProvider({ children }) {
     if (!currentTrack) return undefined;
     const timer = setInterval(async () => {
       const status = await audioManager.getProgress();
-      setIsPlaying(status.isPlaying);
+      setIsPlaying((prev) => (prev === status.isPlaying ? prev : status.isPlaying));
       const recentlySeeked = Date.now() - lastSeekTsRef.current < 750;
       setProgressState((prev) => ({
         positionSec: recentlySeeked ? prev.positionSec : status.positionSec,
@@ -631,15 +634,114 @@ export function PlayerProvider({ children }) {
     return () => clearInterval(timer);
   }, [currentTrack?.id]);
 
+  const buildAndMergeUpcoming = useCallback((seedTrack, reqSeq) => {
+    if (!seedTrack || groupSyncService.status === 'CONNECTED') return;
+    const recentTitles = recentTracksRef.current.map((t) => t.title).filter(Boolean);
+    const existingBaseKeys = new Set([
+      seedTrack.title,
+      getBaseSongKey(seedTrack.title),
+      ...recentTitles,
+      ...queueRef.current.map((q) => getBaseSongKey(q.title)),
+    ].filter(Boolean));
+
+    musicApi
+      .buildUpcomingQueue(seedTrack, existingBaseKeys, locationRef.current, 8)
+      .then((upcoming) => {
+        if (!Array.isArray(upcoming) || upcoming.length === 0) return;
+        if (reqSeq !== playRequestSeqRef.current) return;
+        if (String(currentTrackRef.current?.id) !== String(seedTrack.id)) return;
+
+        const baseQueue = queueRef.current;
+        const existingIds = new Set(baseQueue.map((item) => String(item.id)));
+        const filtered = upcoming.filter((u) => u && !existingIds.has(String(u.id)));
+        if (filtered.length === 0) return;
+
+        const merged = [...baseQueue, ...filtered];
+        queueRef.current = merged;
+        setQueue(merged);
+      })
+      .catch(() => {});
+  }, []);
+
   const playTrack = useCallback(
-    async (track, trackList = [track]) => {
+    async (track, trackList = [track], options = {}) => {
       if (!track) return;
       const list = Array.isArray(trackList) && trackList.length > 0 ? trackList : [track];
       const idx = list.findIndex((t) => String(t.id) === String(track.id));
-      await startTrackAtIndex(list, idx >= 0 ? idx : 0);
+      const resolvedIdx = idx >= 0 ? idx : 0;
+      await startTrackAtIndex(list, resolvedIdx);
+
+      // Populate Upcoming Song List cleanly when user searches/types or starts a single track
+      if (
+        (options?.source === 'search' || list.length <= 1) &&
+        groupSyncService.status !== 'CONNECTED'
+      ) {
+        buildAndMergeUpcoming(track, playRequestSeqRef.current);
+      }
     },
-    [startTrackAtIndex]
+    [startTrackAtIndex, buildAndMergeUpcoming]
   );
+
+  const upcomingTracks = useMemo(() => {
+    if (currentIndex < 0 || currentIndex + 1 >= queue.length) return [];
+    return queue.slice(currentIndex + 1);
+  }, [queue, currentIndex]);
+
+  const playFromUpcoming = useCallback(async (track) => {
+    if (!track) return;
+    const list = queueRef.current;
+    const absIdx = list.findIndex(
+      (item, idx) => idx > currentIndexRef.current && String(item.id) === String(track.id)
+    );
+    if (absIdx >= 0) {
+      await startTrackAtIndexRef.current?.(list, absIdx);
+    }
+  }, []);
+
+  const removeUpcomingTrack = useCallback((trackId) => {
+    const list = queueRef.current;
+    const curIdx = currentIndexRef.current;
+    const nextList = list.filter(
+      (item, idx) => idx <= curIdx || String(item.id) !== String(trackId)
+    );
+    if (nextList.length !== list.length) {
+      queueRef.current = nextList;
+      setQueue(nextList);
+    }
+  }, []);
+
+  const moveUpcomingTrack = useCallback((trackId, direction) => {
+    const list = [...queueRef.current];
+    const curIdx = currentIndexRef.current;
+    const idx = list.findIndex(
+      (item, i) => i > curIdx && String(item.id) === String(trackId)
+    );
+    if (idx < 0) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx <= curIdx || targetIdx >= list.length) return;
+    const temp = list[idx];
+    list[idx] = list[targetIdx];
+    list[targetIdx] = temp;
+    queueRef.current = list;
+    setQueue(list);
+  }, []);
+
+  const queueNextTrack = useCallback((track) => {
+    if (!track) return;
+    const cur = currentTrackRef.current;
+    if (cur && String(cur.id) === String(track.id)) return;
+    const curIdx = Math.max(0, currentIndexRef.current);
+    const cleaned = queueRef.current.filter(
+      (item, idx) => idx <= curIdx || String(item.id) !== String(track.id)
+    );
+    const nextList = [
+      ...cleaned.slice(0, curIdx + 1),
+      track,
+      ...cleaned.slice(curIdx + 1),
+    ];
+    queueRef.current = nextList;
+    setQueue(nextList);
+  }, []);
 
   const togglePlayPause = useCallback(async () => {
     if (!currentTrack) return;
@@ -667,6 +769,7 @@ export function PlayerProvider({ children }) {
   const playerValue = useMemo(
     () => ({
       queue,
+      upcomingTracks,
       currentTrack,
       recentTracks,
       isPlaying,
@@ -674,6 +777,10 @@ export function PlayerProvider({ children }) {
       nowPlayingOpen,
       setNowPlayingOpen,
       playTrack,
+      playFromUpcoming,
+      removeUpcomingTrack,
+      moveUpcomingTrack,
+      queueNextTrack,
       togglePlayPause,
       skipNext,
       skipPrevious,
@@ -681,12 +788,17 @@ export function PlayerProvider({ children }) {
     }),
     [
       queue,
+      upcomingTracks,
       currentTrack,
       recentTracks,
       isPlaying,
       grantedQualityKbps,
       nowPlayingOpen,
       playTrack,
+      playFromUpcoming,
+      removeUpcomingTrack,
+      moveUpcomingTrack,
+      queueNextTrack,
       togglePlayPause,
       skipNext,
       skipPrevious,

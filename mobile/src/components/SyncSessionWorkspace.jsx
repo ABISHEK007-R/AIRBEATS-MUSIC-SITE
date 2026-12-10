@@ -204,9 +204,14 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
       const payload = format === 'json' ? exportSyncTelemetryJson() : exportSyncTelemetryCsv();
       const ext = format === 'json' ? 'json' : 'csv';
       const fileName = `airbeats-sync-drift-${Date.now()}.${ext}`;
-      if (NativeModules.AirBeatsNative?.writeDownloadsBackup) {
+      const mimeType = format === 'json' ? 'application/json' : 'text/csv';
+      if (NativeModules.AirBeatsNative?.writeDownloadsFile) {
         try {
-          const savedPath = await NativeModules.AirBeatsNative.writeDownloadsBackup(fileName, payload);
+          const savedPath = await NativeModules.AirBeatsNative.writeDownloadsFile(
+            fileName,
+            payload,
+            mimeType
+          );
           Alert.alert('Drift Log Saved', `Saved to Downloads: ${savedPath || fileName}`);
           return;
         } catch {
@@ -692,8 +697,8 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                         </Text>
                         <Text style={styles.deviceMeta}>
                           {dev.role === 'HOST'
-                            ? 'Master Clock'
-                            : `RTT ${dev.rttMs || 0}ms • Drift ${formatSignedMs(dev.driftMs || 0)}`}
+                            ? `Master Clock${dev.peerChunksReceived ? ` • ${dev.peerChunksReceived} LAN chunks` : ''}`
+                            : `RTT ${dev.rttMs || 0}ms • Drift ${formatSignedMs(dev.driftMs || 0)}${dev.chunkSource === 'PEER_LAN' ? ` • P2P (${dev.peerChunksReceived || 0})` : ''}`}
                         </Text>
                       </View>
                       <View
@@ -869,6 +874,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 onLayout={(e) => setSliderWidth(e.nativeEvent.layout.width || 240)}
                 onStartShouldSetResponder={() => true}
                 onMoveShouldSetResponder={() => true}
+                onResponderTerminationRequest={() => false}
                 onResponderGrant={(e) => handleSliderLocation(e.nativeEvent.locationX)}
                 onResponderMove={(e) => handleSliderLocation(e.nativeEvent.locationX)}
               >

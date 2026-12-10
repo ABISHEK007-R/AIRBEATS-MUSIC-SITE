@@ -1,7 +1,9 @@
 package com.airbeats.mobile
 
 import android.content.Context
+import org.json.JSONArray
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -15,33 +17,60 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.CRC32
 
 /**
- * Progressive HTTPS audio downloader + 127.0.0.1 HTTP Range proxy.
- * - Eliminates 99% HTTP keep-alive/tail hangs with chunked Range resume & tail completion checks.
- * - Unlocks synchronized playback once `thresholdPct` (default 30%) is buffered locally,
- *   while downloading the remaining 70% cleanly in the background.
+ * Progressive HTTPS audio downloader + 127.0.0.1 HTTP Range proxy + P2P LAN chunk receiver/sharer.
+ * - Eliminates 99% HTTP tail hangs via chunked Range resume and clean tail finalization.
+ * - Unlocks synchronized playback at `thresholdPct` (default 30%), while background 70% pulls chunks
+ *   first from ahead LAN peers (port 47834 with CRC32 integrity verification) and falls back cleanly
+ *   to own internet immediately whenever no peer is ahead — then relays verified chunks onward.
  */
 class AirBeatsProgressiveDownloader(
   private val context: Context,
-  private val onProgressEvent: (key: String, pct: Int, bytesWritten: Long, expectedBytes: Long, thresholdReached: Boolean, completed: Boolean, localFileUri: String) -> Unit
+  private val getActiveSessionId: () -> String,
+  private val onProgressEvent: (
+    key: String,
+    pct: Int,
+    bytesWritten: Long,
+    expectedBytes: Long,
+    thresholdReached: Boolean,
+    completed: Boolean,
+    localFileUri: String,
+    chunkSource: String,
+    peerChunksReceived: Int
+  ) -> Unit
 ) {
   companion object {
     private const val MAX_FILE_BYTES = 25L * 1024L * 1024L
     private const val MIN_THRESHOLD_BYTES = 480L * 1024L
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 6500
+    private const val PEER_CONNECT_TIMEOUT_MS = 1000
+    private const val PEER_READ_TIMEOUT_MS = 1800
+    private const val PEER_CHUNK_SIZE = 131072
+    private const val OWN_NET_BURST_BYTES = 262144L
     private const val MAX_RETRIES = 4
-    private const val MAX_HEADER_WAIT_MS = 14000L
   }
+
+  data class PeerChunkState(
+    val ip: String,
+    val port: Int,
+    val cacheKey: String,
+    val bytesWritten: Long,
+    val expectedBytes: Long,
+    @Volatile var cooldownUntilMs: Long = 0L
+  )
 
   private val cacheDir = File(context.cacheDir, "airbeats_sync_cache").apply { mkdirs() }
   private val sessions = ConcurrentHashMap<String, DownloadEntry>()
+  private val peerAvailability = CopyOnWriteArrayList<PeerChunkState>()
   private val executor: ExecutorService = Executors.newCachedThreadPool()
   private val serverExecutor: ExecutorService = Executors.newCachedThreadPool()
 
@@ -55,7 +84,9 @@ class AirBeatsProgressiveDownloader(
     val localFileUri: String,
     val initialPct: Int,
     val isCompleted: Boolean,
-    val expectedBytes: Long
+    val expectedBytes: Long,
+    val chunkSource: String,
+    val peerChunksReceived: Int
   )
 
   private class DownloadEntry(
@@ -74,7 +105,82 @@ class AirBeatsProgressiveDownloader(
     @Volatile var completed: Boolean = false
     @Volatile var failedError: String? = null
     @Volatile var cancelled: Boolean = false
+    @Volatile var lastChunkSource: String = "OWN_INTERNET"
+    @Volatile var peerChunksReceived: Int = 0
     val thresholdLatch = CountDownLatch(1)
+  }
+
+  fun updatePeerAvailability(rawJsonArray: String) {
+    try {
+      val arr = JSONArray(rawJsonArray)
+      val next = mutableListOf<PeerChunkState>()
+      val oldCooldowns = peerAvailability.associate { "${it.ip}:${it.cacheKey}" to it.cooldownUntilMs }
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val ip = obj.optString("ip", "").trim()
+        val key = sanitizeKey(obj.optString("cacheKey", ""))
+        val bytes = obj.optLong("bytesWritten", 0L)
+        val expected = obj.optLong("expectedBytes", -1L)
+        val port = obj.optInt("chunkPort", 47834).coerceIn(1024, 65535)
+        if (ip.isBlank() || key.isBlank() || bytes <= 0L) continue
+        next.add(
+          PeerChunkState(
+            ip = ip,
+            port = port,
+            cacheKey = key,
+            bytesWritten = bytes,
+            expectedBytes = expected,
+            cooldownUntilMs = oldCooldowns["$ip:$key"] ?: 0L
+          )
+        )
+      }
+      peerAvailability.clear()
+      peerAvailability.addAll(next)
+    } catch (_: Exception) {
+    }
+  }
+
+  fun readLocalChunkSnapshot(rawKey: String, offset: Long, requestedLen: Int): AirBeatsChunkServer.ChunkSlice? {
+    val key = sanitizeKey(rawKey)
+    val entry = sessions[key]
+    val backingFile = when {
+      entry?.completed == true && entry.finalFile.exists() -> entry.finalFile
+      entry != null && entry.partFile.exists() -> entry.partFile
+      else -> {
+        val candidate = cacheDir.listFiles()?.firstOrNull { f ->
+          f.isFile && !f.name.endsWith(".part") && f.nameWithoutExtension == key
+        }
+        candidate
+      }
+    } ?: return null
+
+    val avail = when {
+      entry != null && entry.completed -> backingFile.length()
+      entry != null -> minOf(entry.bytesWritten, backingFile.length())
+      else -> backingFile.length()
+    }
+    if (offset < 0L || offset >= avail) return null
+
+    val toRead = minOf(requestedLen.toLong(), avail - offset).toInt().coerceAtLeast(1)
+    val buf = ByteArray(toRead)
+    val readCount = RandomAccessFile(backingFile, "r").use { raf ->
+      raf.seek(offset)
+      raf.read(buf, 0, toRead)
+    }
+    if (readCount <= 0) return null
+
+    val exact = if (readCount == buf.size) buf else buf.copyOf(readCount)
+    val totalExpected = when {
+      entry != null && entry.expectedBytes > 0L -> entry.expectedBytes
+      entry == null -> backingFile.length()
+      else -> -1L
+    }
+    return AirBeatsChunkServer.ChunkSlice(
+      bytes = exact,
+      totalExpectedBytes = totalExpected,
+      availBytes = avail,
+      contentType = entry?.contentType ?: "audio/mp4"
+    )
   }
 
   private fun ensureLoopbackServer(): Int {
@@ -142,7 +248,9 @@ class AirBeatsProgressiveDownloader(
         localFileUri = localUri,
         initialPct = 100,
         isCompleted = true,
-        expectedBytes = finalFile.length()
+        expectedBytes = finalFile.length(),
+        chunkSource = "CACHE_HIT",
+        peerChunksReceived = 0
       )
     }
 
@@ -156,7 +264,9 @@ class AirBeatsProgressiveDownloader(
           localFileUri = localUri,
           initialPct = 100,
           isCompleted = true,
-          expectedBytes = existing.bytesWritten
+          expectedBytes = existing.bytesWritten,
+          chunkSource = existing.lastChunkSource,
+          peerChunksReceived = existing.peerChunksReceived
         )
       }
       existing.thresholdLatch.await(25, TimeUnit.SECONDS)
@@ -171,7 +281,9 @@ class AirBeatsProgressiveDownloader(
         localFileUri = "file://${existing.partFile.canonicalPath}",
         initialPct = pct,
         isCompleted = existing.completed,
-        expectedBytes = existing.expectedBytes
+        expectedBytes = existing.expectedBytes,
+        chunkSource = existing.lastChunkSource,
+        peerChunksReceived = existing.peerChunksReceived
       )
     }
 
@@ -186,7 +298,7 @@ class AirBeatsProgressiveDownloader(
     sessions[key] = entry
 
     executor.execute {
-      runChunkedDownload(entry)
+      runHybridChunkDownload(entry)
     }
 
     val ok = entry.thresholdLatch.await(25, TimeUnit.SECONDS)
@@ -210,7 +322,9 @@ class AirBeatsProgressiveDownloader(
       localFileUri = "file://${entry.partFile.canonicalPath}",
       initialPct = pct,
       isCompleted = entry.completed,
-      expectedBytes = entry.expectedBytes
+      expectedBytes = entry.expectedBytes,
+      chunkSource = entry.lastChunkSource,
+      peerChunksReceived = entry.peerChunksReceived
     )
   }
 
@@ -240,13 +354,123 @@ class AirBeatsProgressiveDownloader(
     }
   }
 
-  private fun runChunkedDownload(entry: DownloadEntry) {
+  private fun emitThrottledProgress(entry: DownloadEntry, lastState: IntArray, lastTs: LongArray) {
+    val pct = computePct(entry)
+    val now = System.currentTimeMillis()
+    if (pct > lastState[0] && (pct - lastState[0] >= 4 || (pct >= entry.thresholdPct && !entry.completed) || now - lastTs[0] >= 250L)) {
+      lastState[0] = pct
+      lastTs[0] = now
+      onProgressEvent(
+        entry.key,
+        pct,
+        entry.bytesWritten,
+        entry.expectedBytes,
+        entry.thresholdReached,
+        false,
+        "file://${entry.partFile.canonicalPath}",
+        entry.lastChunkSource,
+        entry.peerChunksReceived
+      )
+    }
+  }
+
+  private fun findBestAheadPeer(entry: DownloadEntry): PeerChunkState? {
+    val now = System.currentTimeMillis()
+    val neededMin = entry.bytesWritten + 16384L
+    var best: PeerChunkState? = null
+    for (p in peerAvailability) {
+      if (p.cacheKey != entry.key) continue
+      if (p.cooldownUntilMs > now) continue
+      if (p.bytesWritten >= neededMin) {
+        if (best == null || p.bytesWritten > best.bytesWritten) {
+          best = p
+        }
+      }
+    }
+    return best
+  }
+
+  private fun tryFetchChunkFromPeer(entry: DownloadEntry, peer: PeerChunkState): Boolean {
+    var conn: HttpURLConnection? = null
+    try {
+      val offset = entry.bytesWritten
+      val url = URL("http://${peer.ip}:${peer.port}/chunk/${entry.key}?start=$offset&len=$PEER_CHUNK_SIZE")
+      conn = (url.openConnection() as HttpURLConnection).apply {
+        connectTimeout = PEER_CONNECT_TIMEOUT_MS
+        readTimeout = PEER_READ_TIMEOUT_MS
+        setRequestProperty("X-AirBeats-Session", getActiveSessionId())
+      }
+      if (conn.responseCode != 200) {
+        peer.cooldownUntilMs = System.currentTimeMillis() + 5000L
+        return false
+      }
+
+      val expectedCrc = conn.getHeaderField("X-Chunk-Crc32")?.toLongOrNull() ?: -1L
+      val peerTotal = conn.getHeaderField("X-Track-Total-Bytes")?.toLongOrNull() ?: -1L
+      if (entry.expectedBytes <= 0L && peerTotal > 4096L && peerTotal <= MAX_FILE_BYTES) {
+        entry.expectedBytes = peerTotal
+      } else if (entry.expectedBytes <= 0L && peer.expectedBytes > 4096L) {
+        entry.expectedBytes = peer.expectedBytes
+      }
+
+      val baos = ByteArrayOutputStream()
+      conn.inputStream.use { inp ->
+        val buf = ByteArray(16384)
+        var n = inp.read(buf)
+        while (n > 0) {
+          baos.write(buf, 0, n)
+          n = inp.read(buf)
+        }
+      }
+      val chunk = baos.toByteArray()
+      if (chunk.isEmpty()) return false
+      if (expectedCrc >= 0L) {
+        val actualCrc = CRC32().apply { update(chunk) }.value
+        if (actualCrc != expectedCrc) {
+          peer.cooldownUntilMs = System.currentTimeMillis() + 5000L
+          return false
+        }
+      }
+
+      FileOutputStream(entry.partFile, true).use { fos ->
+        fos.write(chunk)
+        fos.flush()
+      }
+      entry.bytesWritten += chunk.size
+      entry.peerChunksReceived += 1
+      entry.lastChunkSource = "PEER_LAN"
+      return true
+    } catch (_: Exception) {
+      peer.cooldownUntilMs = System.currentTimeMillis() + 5000L
+      return false
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  private fun runHybridChunkDownload(entry: DownloadEntry) {
     var retryCount = 0
-    var lastReportPct = -1
-    var lastReportMs = 0L
+    val lastReportPct = intArrayOf(-1)
+    val lastReportMs = longArrayOf(0L)
 
     try {
       while (!entry.cancelled && !entry.completed) {
+        // 1. Prefer verified chunk from an ahead peer over local Hotspot LAN
+        val aheadPeer = findBestAheadPeer(entry)
+        if (aheadPeer != null && tryFetchChunkFromPeer(entry, aheadPeer)) {
+          retryCount = 0
+          checkThreshold(entry)
+          synchronized(entry.monitor) { entry.monitor.notifyAll() }
+          emitThrottledProgress(entry, lastReportPct, lastReportMs)
+
+          if (entry.expectedBytes > 0L && entry.bytesWritten >= entry.expectedBytes) {
+            finalizeDownload(entry)
+            break
+          }
+          continue
+        }
+
+        // 2. Fallback immediately to own internet connection and share verified chunks onward
         var conn: HttpURLConnection? = null
         try {
           val offset = entry.bytesWritten
@@ -295,39 +519,38 @@ class AirBeatsProgressiveDownloader(
             entry.bytesWritten = 0L
           }
 
+          var burstBytes = 0L
+          var hitStreamEof = false
+
           BufferedInputStream(conn.inputStream, 32768).use { input ->
             FileOutputStream(entry.partFile, append).use { fos ->
               val buf = ByteArray(32768)
               while (!entry.cancelled) {
                 val read = input.read(buf)
-                if (read <= 0) break
+                if (read <= 0) {
+                  hitStreamEof = true
+                  break
+                }
                 if (entry.bytesWritten + read > MAX_FILE_BYTES) {
                   throw IOException("Track exceeded 25 MB safety cap.")
                 }
                 fos.write(buf, 0, read)
                 entry.bytesWritten += read
+                entry.lastChunkSource = "OWN_INTERNET"
+                burstBytes += read
                 retryCount = 0
 
                 checkThreshold(entry)
                 synchronized(entry.monitor) { entry.monitor.notifyAll() }
-
-                val pct = computePct(entry)
-                val now = System.currentTimeMillis()
-                if (pct > lastReportPct && (pct - lastReportPct >= 4 || (pct >= entry.thresholdPct && !entry.completed) || now - lastReportMs >= 260L)) {
-                  lastReportPct = pct
-                  lastReportMs = now
-                  onProgressEvent(
-                    entry.key,
-                    pct,
-                    entry.bytesWritten,
-                    entry.expectedBytes,
-                    entry.thresholdReached,
-                    false,
-                    "file://${entry.partFile.canonicalPath}"
-                  )
-                }
+                emitThrottledProgress(entry, lastReportPct, lastReportMs)
 
                 if (entry.expectedBytes > 0L && entry.bytesWritten >= entry.expectedBytes) {
+                  hitStreamEof = true
+                  break
+                }
+
+                // Periodically re-check if another peer jumped further ahead on Range-capable streams
+                if (entry.acceptRanges && burstBytes >= OWN_NET_BURST_BYTES && findBestAheadPeer(entry) != null) {
                   break
                 }
               }
@@ -335,21 +558,21 @@ class AirBeatsProgressiveDownloader(
             }
           }
 
-          // Stream ended cleanly or hit expected length
-          val nearEnd = entry.expectedBytes <= 0L || entry.bytesWritten >= entry.expectedBytes - 2048L
-          if (entry.bytesWritten >= 4096L && nearEnd) {
-            finalizeDownload(entry)
-            break
-          }
-
-          // Incomplete early close — resume with Range
-          retryCount += 1
-          if (retryCount > MAX_RETRIES) {
-            if (entry.bytesWritten >= 4096L && entry.expectedBytes > 0L && entry.bytesWritten >= (entry.expectedBytes * 97L) / 100L) {
+          if (hitStreamEof) {
+            val nearEnd = entry.expectedBytes <= 0L || entry.bytesWritten >= entry.expectedBytes - 2048L
+            if (entry.bytesWritten >= 4096L && nearEnd) {
               finalizeDownload(entry)
               break
             }
-            throw IOException("Download ended early at ${computePct(entry)}%.")
+
+            retryCount += 1
+            if (retryCount > MAX_RETRIES) {
+              if (entry.bytesWritten >= 4096L && entry.expectedBytes > 0L && entry.bytesWritten >= (entry.expectedBytes * 97L) / 100L) {
+                finalizeDownload(entry)
+                break
+              }
+              throw IOException("Download ended early at ${computePct(entry)}%.")
+            }
           }
         } catch (ex: Exception) {
           retryCount += 1
@@ -359,7 +582,7 @@ class AirBeatsProgressiveDownloader(
             finalizeDownload(entry)
             break
           }
-          if (retryCount > MAX_RETRIES || !entry.acceptRanges && pctNow == 0) {
+          if (retryCount > MAX_RETRIES || (!entry.acceptRanges && pctNow == 0)) {
             throw ex
           }
           Thread.sleep(350L * retryCount)
@@ -398,7 +621,9 @@ class AirBeatsProgressiveDownloader(
       entry.expectedBytes,
       true,
       true,
-      "file://${outFile.canonicalPath}"
+      "file://${outFile.canonicalPath}",
+      entry.lastChunkSource,
+      entry.peerChunksReceived
     )
   }
 
@@ -407,7 +632,6 @@ class AirBeatsProgressiveDownloader(
       socket.soTimeout = 16000
       val rawReq = StringBuilder()
       val input = socket.getInputStream()
-      var prev = 0
       var count = 0
       while (count < 8192) {
         val b = input.read()
@@ -415,7 +639,6 @@ class AirBeatsProgressiveDownloader(
         rawReq.append(b.toChar())
         count += 1
         if (rawReq.endsWith("\r\n\r\n")) break
-        prev = b
       }
       val lines = rawReq.toString().split("\r\n")
       val reqParts = lines.firstOrNull()?.split(" ") ?: return
@@ -502,10 +725,9 @@ class AirBeatsProgressiveDownloader(
           val maxToRead = if (actualEnd >= 0L) minOf(buf.size.toLong(), actualEnd - cursor + 1L, avail - cursor)
           else minOf(buf.size.toLong(), avail - cursor)
           if (maxToRead > 0L) {
-            var n = 0
-            RandomAccessFile(backingFile, "r").use { raf ->
+            val n = RandomAccessFile(backingFile, "r").use { raf ->
               raf.seek(cursor)
-              n = raf.read(buf, 0, maxToRead.toInt())
+              raf.read(buf, 0, maxToRead.toInt())
             }
             if (n > 0) {
               os.write(buf, 0, n)

@@ -159,7 +159,15 @@ export class GroupSyncEngine {
       driftMs: Number.isFinite(p.driftMs) ? p.driftMs : 0,
       lastAction: p.lastAction || 'IDLE',
       engineName: p.engineName || '',
+      lanIp: String(p.address || '').split(':')[0],
+      cacheKey: p.cacheKey || '',
+      bytesWritten: p.bytesWritten || 0,
+      expectedBytes: p.expectedBytes || -1,
+      chunkPort: p.chunkPort || 47834,
+      chunkSource: p.chunkSource || '',
+      peerChunksReceived: p.peerChunksReceived || 0,
     }));
+    const cacheSnap = this.trackCache.getSnapshot();
     const hostEntry = {
       deviceId: this.security.localDeviceId,
       name: this.localDeviceName || 'Host Phone',
@@ -173,8 +181,41 @@ export class GroupSyncEngine {
       driftMs: 0,
       lastAction: 'MASTER',
       engineName: audioManager.getActiveEngineName(),
+      lanIp: this.localLanIp || String(this.hostEndpoint || '').split(':')[0],
+      cacheKey: cacheSnap.cacheKey || '',
+      bytesWritten: cacheSnap.bytesWritten || 0,
+      expectedBytes: cacheSnap.expectedBytes || -1,
+      chunkPort: 47834,
+      chunkSource: cacheSnap.chunkSource || 'OWN_INTERNET',
+      peerChunksReceived: cacheSnap.peerChunksReceived || 0,
     };
     return [hostEntry, ...peers];
+  }
+
+  syncNativePeerChunks(devices = []) {
+    if (!NativeModules?.AirBeatsNative?.updatePeerChunkAvailability || !Array.isArray(devices)) {
+      return;
+    }
+    const selfId = this.security.localDeviceId;
+    const peerList = devices
+      .filter(
+        (d) =>
+          d &&
+          d.deviceId !== selfId &&
+          d.lanIp &&
+          d.cacheKey &&
+          Number(d.bytesWritten) > 0
+      )
+      .map((d) => ({
+        ip: String(d.lanIp),
+        chunkPort: Number(d.chunkPort) || 47834,
+        cacheKey: String(d.cacheKey),
+        bytesWritten: Number(d.bytesWritten),
+        expectedBytes: Number(d.expectedBytes) || -1,
+      }));
+    NativeModules.AirBeatsNative.updatePeerChunkAvailability(JSON.stringify(peerList)).catch(
+      () => {}
+    );
   }
 
   emitUiSnapshot(extraEvent = null) {
@@ -346,6 +387,7 @@ export class GroupSyncEngine {
     this.hostEndpoint = hostInfo?.hostIp
       ? `${hostInfo.hostIp}:${hostInfo.port || 47831}`
       : `Port ${hostInfo?.port || 47831}`;
+    this.localLanIp = hostInfo?.hostIp || net?.localIp || '';
 
     const monoMs = await transport.getMonotonicMs?.().catch(() => null);
     if (monoMs) this.clockSync.anchorNativeMonotonicMs(monoMs);
@@ -379,6 +421,7 @@ export class GroupSyncEngine {
 
     const net = await transport.getNetworkState().catch(() => ({ deviceName: 'Listener Phone' }));
     this.localDeviceName = mediaSafety.sanitizeText(net?.deviceName || 'Listener Phone', 48, 'Listener Phone');
+    this.localLanIp = net?.localIp || '';
     const normalizedEndpoint = targetAddr.includes(':') ? targetAddr : `${targetAddr}:47831`;
     this.hostAddress = normalizedEndpoint;
     this.hostEndpoint = normalizedEndpoint;
@@ -619,7 +662,9 @@ export class GroupSyncEngine {
                 readyState: nextState,
               };
               this.emitUiSnapshot();
-              this.broadcastHostRoster(pct >= (SYNC_CONFIG.syncStartThresholdPct || 30));
+              this.broadcastHostRoster(
+                pct % 8 === 0 || pct >= (SYNC_CONFIG.syncStartThresholdPct || 30)
+              );
             },
             onBackgroundProgress: (pct, completed) => {
               if (this.stageSeq !== seq || this.status !== 'HOSTING') return;
@@ -928,6 +973,9 @@ export class GroupSyncEngine {
         const raw = JSON.parse(evt.payload);
         if (raw?.type === SYNC_PACKET_TYPES.JOIN_ACCEPT && raw?.payload?.sessionSecret) {
           this.hostAddress = evt.address;
+          NativeModules?.AirBeatsNative?.setActiveSyncSessionToken?.(raw.payload.sessionId).catch(
+            () => {}
+          );
           this.security.configureClientSession({
             sessionId: raw.payload.sessionId,
             sessionSecret: raw.payload.sessionSecret,
@@ -1125,11 +1173,20 @@ export class GroupSyncEngine {
         driftMs: Number.isFinite(pkt.payload.driftMs) ? pkt.payload.driftMs : peer.driftMs,
         lastAction: pkt.payload.lastAction || peer.lastAction || state,
         engineName: pkt.payload.engineName || peer.engineName || '',
+        cacheKey: pkt.payload.cacheKey || peer.cacheKey || '',
+        bytesWritten: Number.isFinite(pkt.payload.bytesWritten) ? pkt.payload.bytesWritten : peer.bytesWritten || 0,
+        expectedBytes: Number.isFinite(pkt.payload.expectedBytes) ? pkt.payload.expectedBytes : peer.expectedBytes || -1,
+        chunkPort: pkt.payload.chunkPort || peer.chunkPort || 47834,
+        chunkSource: pkt.payload.chunkSource || peer.chunkSource || '',
+        peerChunksReceived: Number.isFinite(pkt.payload.peerChunksReceived)
+          ? pkt.payload.peerChunksReceived
+          : peer.peerChunksReceived || 0,
         bufferState: state === DEVICE_READY_STATES.DOWNLOADING ? `CACHING ${pct}%` : state,
         errorMessage: pkt.payload.errorMessage || '',
       });
+      this.syncNativePeerChunks(this.buildHostRosterList());
       this.emitUiSnapshot();
-      const important = state !== DEVICE_READY_STATES.DOWNLOADING || pct >= 100;
+      const important = state !== DEVICE_READY_STATES.DOWNLOADING || pct >= 100 || pct % 8 === 0;
       await this.broadcastHostRoster(important);
       await this.evaluateHostBarrier(this.stageSeq, false);
     } else if (pkt.type === SYNC_PACKET_TYPES.SYNC_STATE_REQ) {
@@ -1203,6 +1260,7 @@ export class GroupSyncEngine {
     };
     this.emitUiSnapshot();
 
+    const cacheSnap = this.trackCache.getSnapshot();
     const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_PROGRESS, {
       trackId: String(trackId || ''),
       downloadPct,
@@ -1216,6 +1274,12 @@ export class GroupSyncEngine {
       driftMs: this.driftController.lastDriftMs,
       lastAction: this.driftController.lastAction,
       engineName: audioManager.getActiveEngineName(),
+      cacheKey: cacheSnap.cacheKey || '',
+      bytesWritten: cacheSnap.bytesWritten || 0,
+      expectedBytes: cacheSnap.expectedBytes || -1,
+      chunkPort: 47834,
+      chunkSource: cacheSnap.chunkSource || 'OWN_INTERNET',
+      peerChunksReceived: cacheSnap.peerChunksReceived || 0,
     });
     await this.getTransport().sendPacketToPeer(hostAddress, pkt).catch(() => {});
   }
@@ -1443,6 +1507,7 @@ export class GroupSyncEngine {
       if (pkt.payload?.nowPlaying) {
         this.nowPlaying = pkt.payload.nowPlaying;
       }
+      this.syncNativePeerChunks(this.sessionRoster);
       this.emitUiSnapshot();
       return;
     }

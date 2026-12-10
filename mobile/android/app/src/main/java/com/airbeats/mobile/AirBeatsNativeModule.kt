@@ -76,8 +76,12 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   private val mainHandler = Handler(Looper.getMainLooper())
   private val sessionActive = AtomicBoolean(false)
   private val discoveryActive = AtomicBoolean(false)
+  @Volatile private var activeSessionToken: String = ""
   private val progressiveDownloader by lazy {
-    AirBeatsProgressiveDownloader(reactContext.applicationContext) { key, pct, bytesWritten, expectedBytes, thresholdReached, completed, localFileUri ->
+    AirBeatsProgressiveDownloader(
+      reactContext.applicationContext,
+      getActiveSessionId = { activeSessionToken }
+    ) { key, pct, bytesWritten, expectedBytes, thresholdReached, completed, localFileUri, chunkSource, peerChunksReceived ->
       val body = JSONObject().apply {
         put("key", key)
         put("pct", pct)
@@ -86,9 +90,19 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
         put("thresholdReached", thresholdReached)
         put("completed", completed)
         put("localFileUri", localFileUri)
+        put("chunkSource", chunkSource)
+        put("peerChunksReceived", peerChunksReceived)
       }.toString()
       emitSyncEvent("download_progress", payload = body)
     }
+  }
+  private val chunkServer by lazy {
+    AirBeatsChunkServer(
+      port = 47834,
+      isPeerAllowed = { ip -> sessionActive.get() && isPrivateLanIpv4(ip) && (connectedLanIps.isEmpty() || connectedLanIps.contains(ip)) },
+      getSessionId = { activeSessionToken },
+      readChunkSlice = { key, offset, len -> progressiveDownloader.readLocalChunkSnapshot(key, offset, len) }
+    )
   }
 
   private var tcpServerSocket: ServerSocket? = null
@@ -696,6 +710,8 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
           putInt("initialPct", res.initialPct)
           putBoolean("isCompleted", res.isCompleted)
           putDouble("expectedBytes", res.expectedBytes.toDouble())
+          putString("chunkSource", res.chunkSource)
+          putInt("peerChunksReceived", res.peerChunksReceived)
         }
         promise.resolve(map)
       } catch (ex: Exception) {
@@ -705,10 +721,26 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun updatePeerChunkAvailability(jsonPeers: String, promise: Promise) {
+    ioExecutor.execute {
+      progressiveDownloader.updatePeerAvailability(jsonPeers)
+      promise.resolve(true)
+    }
+  }
+
+  @ReactMethod
+  fun setActiveSyncSessionToken(sessionId: String, promise: Promise) {
+    activeSessionToken = sessionId.trim()
+    promise.resolve(true)
+  }
+
+  @ReactMethod
   fun startHotspotHost(hostDisplayName: String, sessionId: String, promise: Promise) {
     stopAllSyncSockets()
     sessionActive.set(true)
+    activeSessionToken = sessionId.trim()
     acquireLowLatencyWifiLock()
+    chunkServer.start()
     AirBeatsSyncService.startOrUpdate(
       reactContext.applicationContext,
       "AirBeats Master Host Active",
@@ -995,6 +1027,7 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
           "Connected to Master Host in background"
         )
         connectedLanIps.add(ip)
+        chunkServer.start()
         startClientUdpClockListener(ip)
         attachTcpPeerSocket(sock, overrideKey = "$ip:$port")
         promise.resolve(true)
@@ -1119,8 +1152,10 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
 
   private fun stopAllSyncSockets() {
     sessionActive.set(false)
+    activeSessionToken = ""
     clientClockHostIp = ""
     releaseLowLatencyWifiLock()
+    chunkServer.stop()
     AirBeatsSyncService.stop(reactContext.applicationContext)
     try {
       hostBeaconSocket?.close()
@@ -1237,6 +1272,52 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
       promise.resolve(true)
     } catch (ex: Exception) {
       promise.reject("OPEN_DOWNLOADS_FAILED", ex.message)
+    }
+  }
+
+  @ReactMethod
+  fun writeDownloadsFile(fileName: String, content: String, mimeType: String, promise: Promise) {
+    val cleanName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80).ifEmpty { "airbeats-export.txt" }
+    val bytes = content.toByteArray(StandardCharsets.UTF_8)
+    if (bytes.size > MAX_BACKUP_BYTES) {
+      promise.reject("EXPORT_TOO_LARGE", "Export file exceeds 5 MB limit.")
+      return
+    }
+    val safeMime = if (mimeType.contains("csv", ignoreCase = true)) "text/csv" else "application/json"
+
+    ioExecutor.execute {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          val resolver = reactContext.contentResolver
+          val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+          val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+          resolver.delete(collection, selection, arrayOf(cleanName))
+
+          val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
+            put(MediaStore.MediaColumns.MIME_TYPE, safeMime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AirBeats")
+          }
+          val uri = resolver.insert(collection, values)
+            ?: throw IllegalStateException("Could not create file in Downloads.")
+          resolver.openOutputStream(uri)?.use { os ->
+            os.write(bytes)
+            os.flush()
+          }
+          promise.resolve("Download/AirBeats/$cleanName")
+        } else {
+          val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "AirBeats"
+          )
+          if (!dir.exists()) dir.mkdirs()
+          val outFile = File(dir, cleanName)
+          outFile.writeBytes(bytes)
+          promise.resolve(outFile.canonicalPath)
+        }
+      } catch (ex: Exception) {
+        promise.reject("EXPORT_WRITE_FAILED", ex.message ?: "Unable to write file to Downloads.")
+      }
     }
   }
 
