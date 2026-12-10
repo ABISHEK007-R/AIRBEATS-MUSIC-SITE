@@ -66,9 +66,9 @@ export function AddToPlaylistModal() {
           <View style={styles.handle} />
 
           <View style={styles.header}>
-            <Text style={styles.heading}>Add to Playlist</Text>
+            <Text style={styles.heading}>Save to Playlist</Text>
             <TouchableOpacity style={styles.closeBtn} onPress={closeAddToPlaylist}>
-              <Ionicons name="close" size={20} color={COLORS.textMuted} />
+              <Ionicons name="close" size={19} color={COLORS.textMuted} />
             </TouchableOpacity>
           </View>
 
@@ -77,7 +77,7 @@ export function AddToPlaylistModal() {
               <Image source={{ uri: addTargetTrack.albumArtUrl }} style={styles.art} />
             ) : (
               <View style={styles.artFallback}>
-                <Ionicons name="musical-note" size={18} color={COLORS.textMuted} />
+                <Ionicons name="musical-note" size={18} color={COLORS.primaryGlow} />
               </View>
             )}
             <View style={{ flex: 1 }}>
@@ -104,7 +104,7 @@ export function AddToPlaylistModal() {
               disabled={!newTitle.trim() || busy}
               onPress={handleCreateAndAdd}
             >
-              <Ionicons name="add" size={18} color={COLORS.bg} />
+              <Ionicons name="add" size={18} color="#FFFFFF" />
               <Text style={styles.createBtnText}>Create</Text>
             </TouchableOpacity>
           </View>
@@ -126,10 +126,10 @@ export function AddToPlaylistModal() {
                     style={styles.playlistRow}
                     disabled={busy || alreadyIn}
                     onPress={() => handleSelectPlaylist(pl.publicId, pl.name)}
-                    activeOpacity={0.75}
+                    activeOpacity={0.76}
                   >
                     <View style={styles.plIconBox}>
-                      <Ionicons name="list" size={18} color={COLORS.textMuted} />
+                      <Ionicons name="albums-outline" size={18} color={COLORS.primaryGlow} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.plName} numberOfLines={1}>
@@ -140,9 +140,9 @@ export function AddToPlaylistModal() {
                       </Text>
                     </View>
                     {alreadyIn ? (
-                      <Ionicons name="checkmark-circle" size={20} color={COLORS.primary} />
+                      <Ionicons name="checkmark-circle" size={21} color={COLORS.primary} />
                     ) : (
-                      <Ionicons name="add-circle-outline" size={20} color={COLORS.textMuted} />
+                      <Ionicons name="add-circle-outline" size={21} color={COLORS.textMuted} />
                     )}
                   </TouchableOpacity>
                 );
@@ -158,7 +158,7 @@ export function AddToPlaylistModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(4, 6, 11, 0.82)',
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -166,35 +166,30 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgDeep,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
-    borderTopWidth: 1,
+    borderWidth: 1,
     borderColor: COLORS.border,
     paddingHorizontal: 20,
-    paddingBottom: 24,
+    paddingBottom: 20,
+    gap: 12,
   },
   handle: {
-    width: 38,
+    width: 44,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.2)',
     alignSelf: 'center',
     marginTop: 10,
-    marginBottom: 14,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
   },
-  heading: {
-    color: COLORS.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
+  heading: { color: COLORS.text, fontSize: 19, fontWeight: '900' },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -202,72 +197,70 @@ const styles = StyleSheet.create({
   trackPreview: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     backgroundColor: COLORS.surface,
-    borderRadius: RADII.tile,
+    borderColor: COLORS.borderSubtle,
+    borderWidth: 1,
+    borderRadius: RADII.card,
     padding: 10,
-    marginBottom: 14,
+    gap: 11,
   },
-  art: { width: 42, height: 42, borderRadius: 8 },
+  art: { width: 44, height: 44, borderRadius: RADII.xs },
   artFallback: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
-    backgroundColor: COLORS.surfaceElevated,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  trackTitle: { color: COLORS.text, fontSize: 14.5, fontWeight: '600' },
-  trackArtist: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  trackTitle: { color: COLORS.text, fontSize: 14.5, fontWeight: '700' },
+  trackArtist: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
   createRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
-    marginBottom: 14,
   },
   input: {
     flex: 1,
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: RADII.tile,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
     color: COLORS.text,
     fontSize: 14,
   },
   createBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: RADII.tile,
     gap: 4,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 15,
   },
-  createBtnDisabled: {
-    opacity: 0.45,
-  },
-  createBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 13.5 },
-  list: { gap: 4, paddingBottom: 16 },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 24, fontSize: 13.5 },
+  createBtnDisabled: { opacity: 0.45 },
+  createBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  list: { gap: 8, paddingBottom: 12 },
+  empty: { color: COLORS.textMuted, textAlign: 'center', paddingVertical: 20, fontSize: 13.5 },
   playlistRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderSubtle,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.borderSubtle,
+    borderWidth: 1,
+    borderRadius: RADII.tile,
+    paddingVertical: 11,
+    paddingHorizontal: 11,
+    gap: 11,
   },
   plIconBox: {
     width: 40,
     height: 40,
     borderRadius: RADII.xs,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plName: { color: COLORS.text, fontSize: 15, fontWeight: '600' },
-  plCount: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
+  plName: { color: COLORS.text, fontSize: 14.5, fontWeight: '700' },
+  plCount: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
 });

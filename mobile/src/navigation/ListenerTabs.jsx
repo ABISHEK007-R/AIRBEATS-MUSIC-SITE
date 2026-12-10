@@ -19,15 +19,16 @@ const HomeStack = createNativeStackNavigator();
 const SearchStack = createNativeStackNavigator();
 const PlaylistsStack = createNativeStackNavigator();
 
+const stackHeaderOptions = {
+  headerStyle: { backgroundColor: COLORS.bg },
+  headerTintColor: COLORS.text,
+  headerTitleStyle: { fontWeight: '800' },
+  headerShadowVisible: false,
+};
+
 function HomeNavigator() {
   return (
-    <HomeStack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: COLORS.bg },
-        headerTintColor: COLORS.text,
-        headerShadowVisible: false,
-      }}
-    >
+    <HomeStack.Navigator screenOptions={stackHeaderOptions}>
       <HomeStack.Screen
         name="HomeFeed"
         component={HomeScreen}
@@ -37,7 +38,7 @@ function HomeNavigator() {
         name="AuthorProfile"
         component={AuthorProfileScreen}
         options={({ route }) => ({
-          title: route?.params?.author?.name || 'Author',
+          title: route?.params?.author?.name || 'Artist',
         })}
       />
     </HomeStack.Navigator>
@@ -46,13 +47,7 @@ function HomeNavigator() {
 
 function SearchNavigator() {
   return (
-    <SearchStack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: COLORS.bg },
-        headerTintColor: COLORS.text,
-        headerShadowVisible: false,
-      }}
-    >
+    <SearchStack.Navigator screenOptions={stackHeaderOptions}>
       <SearchStack.Screen
         name="SearchMain"
         component={SearchScreen}
@@ -62,7 +57,7 @@ function SearchNavigator() {
         name="AuthorProfile"
         component={AuthorProfileScreen}
         options={({ route }) => ({
-          title: route?.params?.author?.name || 'Author',
+          title: route?.params?.author?.name || 'Artist',
         })}
       />
     </SearchStack.Navigator>
@@ -71,13 +66,7 @@ function SearchNavigator() {
 
 function PlaylistsNavigator() {
   return (
-    <PlaylistsStack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: COLORS.bg },
-        headerTintColor: COLORS.text,
-        headerShadowVisible: false,
-      }}
-    >
+    <PlaylistsStack.Navigator screenOptions={stackHeaderOptions}>
       <PlaylistsStack.Screen
         name="PlaylistsHome"
         component={LibraryScreen}
@@ -86,7 +75,7 @@ function PlaylistsNavigator() {
       <PlaylistsStack.Screen
         name="PlaylistDetail"
         component={PlaylistDetailScreen}
-        options={{ title: 'Playlist' }}
+        options={{ title: 'Collection' }}
       />
     </PlaylistsStack.Navigator>
   );
@@ -102,26 +91,27 @@ export function ListenerTabs() {
             tabBarStyle: {
               backgroundColor: COLORS.bgDeep,
               borderTopWidth: 1,
-              borderTopColor: COLORS.borderSubtle,
-              height: 60,
-              paddingBottom: 7,
-              paddingTop: 6,
+              borderTopColor: COLORS.border,
+              height: 62,
+              paddingBottom: 8,
+              paddingTop: 7,
             },
             tabBarLabelStyle: {
               fontSize: 10.5,
-              fontWeight: '600',
+              fontWeight: '700',
+              letterSpacing: 0.2,
             },
             tabBarActiveTintColor: COLORS.primary,
             tabBarInactiveTintColor: COLORS.textSubtle,
-            tabBarIcon: ({ color, size }) => {
+            tabBarIcon: ({ focused, color, size }) => {
               const icons = {
-                Home: 'home',
-                Search: 'search',
-                Favorites: 'heart',
-                Playlists: 'albums',
-                Settings: 'settings-outline',
+                Home: focused ? 'compass' : 'compass-outline',
+                Search: focused ? 'search' : 'search-outline',
+                Favorites: focused ? 'heart' : 'heart-outline',
+                Playlists: focused ? 'albums' : 'albums-outline',
+                Settings: focused ? 'options' : 'options-outline',
               };
-              return <Ionicons name={icons[route.name] || 'ellipse'} size={size - 2} color={color} />;
+              return <Ionicons name={icons[route.name] || 'ellipse'} size={size - 1} color={color} />;
             },
           })}
         >

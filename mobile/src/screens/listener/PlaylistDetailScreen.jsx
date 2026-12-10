@@ -101,37 +101,42 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{playlist?.name}</Text>
-          <Text style={styles.count}>
-            {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
-          </Text>
-          {playlist?.description ? (
-            <Text style={styles.desc}>{playlist.description}</Text>
-          ) : null}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          <View style={styles.heroIcon}>
+            <Ionicons name="albums" size={24} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.overline}>CUSTOM PLAYLIST</Text>
+            <Text style={styles.title}>{playlist?.name}</Text>
+            <Text style={styles.count}>
+              {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
+            </Text>
+          </View>
+          <View style={styles.headerActions}>
+            <TouchableOpacity style={styles.iconBtn} onPress={handleOpenRename}>
+              <Ionicons name="pencil-outline" size={18} color={COLORS.text} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.iconBtnDanger} onPress={handleDeletePlaylist}>
+              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+            </TouchableOpacity>
+          </View>
         </View>
-        <View style={styles.headerActions}>
-          <TouchableOpacity style={styles.iconBtn} onPress={handleOpenRename}>
-            <Ionicons name="pencil-outline" size={19} color={COLORS.text} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn} onPress={handleDeletePlaylist}>
-            <Ionicons name="trash-outline" size={19} color={COLORS.danger} />
-          </TouchableOpacity>
-        </View>
-      </View>
 
-      {tracks.length > 0 && (
-        <View style={styles.playRow}>
+        {playlist?.description ? (
+          <Text style={styles.desc}>{playlist.description}</Text>
+        ) : null}
+
+        {tracks.length > 0 && (
           <TouchableOpacity
             style={styles.playAllBtn}
             onPress={() => playTrack(tracks[0], tracks)}
           >
-            <Ionicons name="play" size={17} color={COLORS.bg} />
-            <Text style={styles.playAllText}>Play Playlist</Text>
+            <Ionicons name="play" size={16} color="#FFFFFF" />
+            <Text style={styles.playAllText}>Play Collection</Text>
           </TouchableOpacity>
-        </View>
-      )}
+        )}
+      </View>
 
       <FlatList
         data={tracks}
@@ -139,7 +144,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <Text style={styles.empty}>
-            This playlist is empty. Tap + next to any song in Home or Search to add tracks.
+            This playlist is empty. Tap + next to any song in Discover or Search to add tracks.
           </Text>
         }
         renderItem={({ item, index }) => (
@@ -158,7 +163,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
       <Modal visible={renameOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Rename Playlist</Text>
+            <Text style={styles.modalTitle}>Edit Playlist</Text>
             <TextInput
               style={styles.input}
               placeholder="Playlist name"
@@ -191,29 +196,46 @@ export function PlaylistDetailScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   center: { flex: 1, backgroundColor: COLORS.bg, justifyContent: 'center', alignItems: 'center' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 10,
+  heroCard: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 14,
+    padding: 15,
+    borderRadius: RADII.sheet,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     gap: 12,
   },
-  title: { color: COLORS.text, fontSize: 22, fontWeight: '800' },
-  count: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
-  desc: { color: COLORS.textSubtle, fontSize: 13, marginTop: 4 },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: RADII.tile,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  overline: { color: COLORS.primaryGlow, fontSize: 9.5, fontWeight: '800', letterSpacing: 1.2 },
+  title: { color: COLORS.text, fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
+  count: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 1 },
+  desc: { color: COLORS.textMuted, fontSize: 13, lineHeight: 18 },
   headerActions: { flexDirection: 'row', gap: 8 },
   iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playRow: {
-    paddingHorizontal: 18,
-    marginBottom: 10,
+  iconBtnDanger: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.dangerMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   playAllBtn: {
     flexDirection: 'row',
@@ -221,29 +243,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.primary,
-    paddingVertical: 11,
-    borderRadius: RADII.tile,
+    paddingVertical: 11.5,
+    borderRadius: RADII.pill,
   },
-  playAllText: { color: COLORS.bg, fontWeight: '700', fontSize: 14 },
-  list: { paddingHorizontal: 12, paddingBottom: 24 },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 44, paddingHorizontal: 24, lineHeight: 20 },
+  playAllText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  list: { paddingHorizontal: 14, paddingBottom: 24 },
+  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 42, fontSize: 13.5, paddingHorizontal: 24 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
+    backgroundColor: 'rgba(0,0,0,0.78)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.card,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.sheet,
     padding: 20,
     gap: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   input: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.bgDeep,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.tile,
@@ -254,15 +276,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 18,
+    gap: 16,
     marginTop: 6,
   },
-  cancelText: { color: COLORS.textMuted, fontWeight: '600' },
+  cancelText: { color: COLORS.textMuted, fontWeight: '700' },
   saveBtn: {
     backgroundColor: COLORS.primary,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: RADII.tile,
+    borderRadius: RADII.pill,
   },
-  saveBtnText: { color: COLORS.bg, fontWeight: '700' },
+  saveBtnText: { color: '#FFFFFF', fontWeight: '800' },
 });

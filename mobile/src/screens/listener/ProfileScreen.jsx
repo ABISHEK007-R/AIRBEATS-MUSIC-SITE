@@ -30,7 +30,7 @@ export function ProfileScreen() {
   const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
 
-  const [btModalOpen, setBtModalOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apkUpdates, setApkUpdates] = useState([]);
   const [scanningApks, setScanningApks] = useState(false);
   const [scannedOnce, setScannedOnce] = useState(false);
@@ -140,43 +140,46 @@ export function ProfileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>Settings</Text>
+        <View style={styles.pageHeader}>
+          <Text style={styles.overline}>AIRBEATS PREFERENCES</Text>
+          <Text style={styles.title}>Settings</Text>
+        </View>
 
         <View style={styles.card}>
           <View style={styles.profileTop}>
-            <AirBeatsLogo size={48} />
+            <AirBeatsLogo size={50} elevated />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-length open audio • v1.0.10</Text>
+              <Text style={styles.meta}>Studio Noir Edition • v1.1.0</Text>
             </View>
           </View>
         </View>
 
-        <View style={styles.card}>
+        <View style={[styles.card, { borderColor: COLORS.syncBorder }]}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="wifi" size={20} color={COLORS.primary} />
+            <Ionicons name="wifi" size={20} color={COLORS.syncAccent} />
             <Text style={styles.cardHeading}>Hotspot & Wi-Fi Group Sync</Text>
           </View>
           <Text style={styles.shieldItem}>
             {isHosting
-              ? `Hosting hotspot session (${connectedPeers.length} connected)`
+              ? `Hosting master clock session (${connectedPeers.length} connected)`
               : isClientConnected
-              ? 'Connected to Host Wi-Fi session'
-              : 'Host turns on Personal Hotspot; listeners join over Wi-Fi with local track caching and HMAC security.'}
+              ? 'Synced to Host Hotspot Wi-Fi session'
+              : 'Host turns on Personal Hotspot; listeners join over Wi-Fi with 100% pre-caching, live telemetry HUD, and HMAC security.'}
           </Text>
-          <TouchableOpacity style={styles.actionBtn} onPress={() => setBtModalOpen(true)}>
+          <TouchableOpacity style={styles.syncBtn} onPress={() => setSyncModalOpen(true)}>
             <Ionicons name="wifi" size={16} color={COLORS.bg} />
-            <Text style={styles.actionBtnText}>Open Hotspot & Wi-Fi Sync</Text>
+            <Text style={styles.syncBtnText}>Open Hotspot Sync & Telemetry</Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="download-outline" size={20} color={COLORS.primary} />
+            <Ionicons name="download-outline" size={20} color={COLORS.primaryGlow} />
             <Text style={styles.cardHeading}>App Updates & Data Merger</Text>
           </View>
           <Text style={styles.shieldItem}>
-            Scan Downloads for downloaded AirBeats APKs and preserve/merge your playlists ({playlists.length}) and favorites ({favorites.length}) across updates.
+            Scan Downloads for newer AirBeats APKs and preserve/merge your playlists ({playlists.length}) and favorites ({favorites.length}) across updates.
           </Text>
 
           <View style={styles.btnGrid}>
@@ -186,10 +189,10 @@ export function ProfileScreen() {
               disabled={scanningApks}
             >
               {scanningApks ? (
-                <ActivityIndicator size="small" color={COLORS.bg} />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <>
-                  <Ionicons name="folder-open-outline" size={16} color={COLORS.bg} />
+                  <Ionicons name="folder-open-outline" size={16} color="#FFFFFF" />
                   <Text style={styles.actionBtnText}>Scan Downloads for APKs</Text>
                 </>
               )}
@@ -233,7 +236,7 @@ export function ProfileScreen() {
                     style={styles.apkRow}
                     onPress={() => handleInstallApk(apk)}
                   >
-                    <Ionicons name="logo-android" size={22} color={COLORS.primary} />
+                    <Ionicons name="logo-android" size={22} color={COLORS.primaryGlow} />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.apkName} numberOfLines={1}>
                         {apk.name}
@@ -250,20 +253,20 @@ export function ProfileScreen() {
 
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="shield-checkmark" size={20} color={COLORS.primary} />
-            <Text style={styles.cardHeading}>External Media Security</Text>
+            <Ionicons name="shield-checkmark" size={20} color={COLORS.syncAccent} />
+            <Text style={styles.cardHeading}>Security & Architecture</Text>
           </View>
           <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
-          <Text style={styles.shieldItem}>• Executable & script extensions blocked</Text>
-          <Text style={styles.shieldItem}>• HMAC-SHA256 signed Wi-Fi sync frames</Text>
+          <Text style={styles.shieldItem}>• Executable & script payloads blocked</Text>
+          <Text style={styles.shieldItem}>• HMAC-SHA256 signed LAN sync & anti-replay</Text>
         </View>
 
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="information-circle" size={20} color={COLORS.primary} />
+            <Ionicons name="information-circle" size={20} color={COLORS.primaryGlow} />
             <Text style={styles.cardHeading}>Educational Notice</Text>
           </View>
-          <Text style={[styles.shieldItem, { color: COLORS.text, fontWeight: '600' }]}>
+          <Text style={[styles.shieldItem, { color: COLORS.text, fontWeight: '700' }]}>
             Disclaimer: AirBeats is created for educational purposes only.
           </Text>
         </View>
@@ -290,7 +293,7 @@ export function ProfileScreen() {
         )}
       </ScrollView>
 
-      <HotspotSyncModal visible={btModalOpen} onClose={() => setBtModalOpen(false)} />
+      <HotspotSyncModal visible={syncModalOpen} onClose={() => setSyncModalOpen(false)} />
 
       <Modal visible={adminModalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
@@ -318,7 +321,7 @@ export function ProfileScreen() {
               </TouchableOpacity>
               <TouchableOpacity style={styles.confirmBtn} onPress={handleAdminSignIn} disabled={submitting}>
                 {submitting ? (
-                  <ActivityIndicator color={COLORS.bg} />
+                  <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.confirmBtnText}>Sign In</Text>
                 )}
@@ -333,44 +336,56 @@ export function ProfileScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  container: { padding: 16, gap: 14, paddingBottom: 28 },
-  title: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
+  container: { padding: 16, gap: 14, paddingBottom: 30 },
+  pageHeader: { paddingHorizontal: 2 },
+  overline: { color: COLORS.primaryGlow, fontSize: 9.5, fontWeight: '800', letterSpacing: 1.4 },
+  title: { color: COLORS.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.5 },
   card: {
     backgroundColor: COLORS.surface,
     borderColor: COLORS.borderSubtle,
     borderWidth: 1,
-    borderRadius: RADII.card,
+    borderRadius: RADII.sheet,
     padding: 16,
     gap: 10,
   },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  name: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
-  meta: { color: COLORS.textMuted, fontSize: 13, marginTop: 2 },
+  name: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  meta: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
   cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cardHeading: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
+  cardHeading: { color: COLORS.text, fontSize: 15.5, fontWeight: '800' },
   shieldItem: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
   btnGrid: { gap: 8, marginTop: 2 },
+  syncBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.syncAccent,
+    borderRadius: RADII.pill,
+    paddingVertical: 12,
+  },
+  syncBtnText: { color: COLORS.bg, fontWeight: '800', fontSize: 13.5 },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
     backgroundColor: COLORS.primary,
-    borderRadius: RADII.tile,
-    paddingVertical: 11,
+    borderRadius: RADII.pill,
+    paddingVertical: 12,
   },
-  actionBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 13.5 },
+  actionBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13.5 },
   twoCol: { flexDirection: 'row', gap: 8 },
   secondaryBtn: {
     flex: 1,
     backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.tile,
+    borderRadius: RADII.pill,
     paddingVertical: 10,
     alignItems: 'center',
   },
-  secondaryBtnText: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
+  secondaryBtnText: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
   linkBtn: { paddingVertical: 6, alignItems: 'center' },
-  linkText: { color: COLORS.primary, fontSize: 12.5, fontWeight: '600' },
+  linkText: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '700' },
   apkList: { gap: 8, marginTop: 4 },
   emptyApk: { color: COLORS.textSubtle, fontSize: 12.5 },
   apkRow: {
@@ -381,38 +396,38 @@ const styles = StyleSheet.create({
     borderRadius: RADII.tile,
     padding: 11,
   },
-  apkName: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
+  apkName: { color: COLORS.text, fontSize: 13.5, fontWeight: '700' },
   apkMeta: { color: COLORS.textMuted, fontSize: 11.5 },
-  installLabel: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
+  installLabel: { color: COLORS.primaryGlow, fontSize: 12, fontWeight: '800' },
   operatorBtn: {
     backgroundColor: COLORS.surface,
     borderColor: COLORS.borderSubtle,
     borderWidth: 1,
-    borderRadius: RADII.card,
+    borderRadius: RADII.pill,
     paddingVertical: 14,
     alignItems: 'center',
   },
-  operatorBtnText: { color: COLORS.textMuted, fontWeight: '600', fontSize: 13.5 },
+  operatorBtnText: { color: COLORS.textMuted, fontWeight: '700', fontSize: 13 },
   adminBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.15)',
     borderColor: COLORS.adminAccent,
     borderWidth: 1,
-    borderRadius: RADII.card,
+    borderRadius: RADII.pill,
     paddingVertical: 14,
     alignItems: 'center',
   },
-  adminBtnText: { color: COLORS.adminAccent, fontWeight: '700' },
+  adminBtnText: { color: COLORS.adminAccent, fontWeight: '800' },
   logoutBtn: { paddingVertical: 10, alignItems: 'center' },
-  logoutText: { color: COLORS.danger, fontWeight: '600' },
+  logoutText: { color: COLORS.danger, fontWeight: '700' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(0,0,0,0.78)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.card,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.sheet,
     padding: 20,
     gap: 12,
     borderWidth: 1,
@@ -420,7 +435,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   input: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.bgDeep,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.tile,
@@ -434,12 +449,12 @@ const styles = StyleSheet.create({
     gap: 18,
     marginTop: 6,
   },
-  cancelText: { color: COLORS.textMuted },
+  cancelText: { color: COLORS.textMuted, fontWeight: '700' },
   confirmBtn: {
     backgroundColor: COLORS.primary,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: RADII.tile,
+    borderRadius: RADII.pill,
   },
-  confirmBtnText: { color: COLORS.bg, fontWeight: '700' },
+  confirmBtnText: { color: '#FFFFFF', fontWeight: '800' },
 });

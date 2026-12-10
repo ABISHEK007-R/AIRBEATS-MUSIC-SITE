@@ -46,15 +46,17 @@ export function LocationPickerModal() {
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
-              <Ionicons name="location" size={20} color={COLORS.primary} />
-              <Text style={styles.title}>Choose Country & State</Text>
+              <View style={styles.pinBadge}>
+                <Ionicons name="location" size={16} color="#FFFFFF" />
+              </View>
+              <Text style={styles.title}>Region & Music Scene</Text>
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={() => setPickerVisible(false)}>
-              <Ionicons name="close" size={20} color={COLORS.textMuted} />
+              <Ionicons name="close" size={19} color={COLORS.textMuted} />
             </TouchableOpacity>
           </View>
           <Text style={styles.subtitle}>
-            Select any country below to browse its states and update your Top 10 songs.
+            Choose a country and state to refresh your local Top Hits and Regional Icons.
           </Text>
 
           <Text style={styles.sectionLabel}>COUNTRY</Text>
@@ -91,7 +93,7 @@ export function LocationPickerModal() {
                   onPress={() => handlePickState(selectedCountry, st)}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.stateName, isCurrent && { color: COLORS.primary }]}>
+                    <Text style={[styles.stateName, isCurrent && { color: COLORS.primaryGlow }]}>
                       {st.name}
                     </Text>
                     <Text style={styles.stateFlavor}>{st.musicTag}</Text>
@@ -114,7 +116,7 @@ export function LocationPickerModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(4, 7, 13, 0.78)',
+    backgroundColor: 'rgba(4, 6, 11, 0.82)',
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -144,9 +146,17 @@ const styles = StyleSheet.create({
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  title: { color: COLORS.text, fontSize: 19, fontWeight: '800' },
+  pinBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { color: COLORS.text, fontSize: 19, fontWeight: '900' },
   closeBtn: {
     width: 34,
     height: 34,
@@ -159,40 +169,43 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 12.5,
     marginTop: 6,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   sectionLabel: {
-    color: COLORS.textSubtle,
-    fontSize: 11,
+    color: COLORS.primaryGlow,
+    fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: 1,
-    marginTop: 4,
+    letterSpacing: 1.1,
     marginBottom: 8,
   },
   countryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 12,
-    flexShrink: 0,
+    marginBottom: 16,
   },
   chip: {
-    backgroundColor: COLORS.surface,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 13,
+    paddingHorizontal: 14,
     paddingVertical: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
   },
   chipActive: {
-    backgroundColor: COLORS.primaryMuted,
-    borderColor: COLORS.borderActive,
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
-  chipText: { color: COLORS.textMuted, fontSize: 12.5, fontWeight: '600' },
-  chipTextActive: { color: COLORS.primary },
+  chipText: {
+    color: COLORS.textMuted,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  chipTextActive: {
+    color: '#FFFFFF',
+  },
   statesScroll: {
-    flexGrow: 0,
-    maxHeight: 280,
+    maxHeight: 330,
   },
   statesGrid: {
     gap: 8,
@@ -204,14 +217,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderColor: COLORS.borderSubtle,
     borderWidth: 1,
-    borderRadius: RADII.tile,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    borderRadius: RADII.card,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
   },
   stateCardActive: {
     borderColor: COLORS.borderActive,
-    backgroundColor: COLORS.primaryMuted,
+    backgroundColor: COLORS.surfaceElevated,
   },
-  stateName: { color: COLORS.text, fontSize: 15, fontWeight: '600' },
-  stateFlavor: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
+  stateName: {
+    color: COLORS.text,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  stateFlavor: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    marginTop: 2,
+  },
 });

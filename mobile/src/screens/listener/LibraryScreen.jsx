@@ -45,14 +45,15 @@ export function LibraryScreen({ navigation }) {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.title}>Playlists</Text>
+          <Text style={styles.overline}>COLLECTIONS</Text>
+          <Text style={styles.title}>Your Playlists</Text>
           <Text style={styles.subtitle}>
-            {playlists.length} {playlists.length === 1 ? 'collection' : 'collections'}
+            {playlists.length} {playlists.length === 1 ? 'custom mix' : 'custom mixes'}
           </Text>
         </View>
         <TouchableOpacity style={styles.newBtn} onPress={() => setModalOpen(true)}>
-          <Ionicons name="add" size={18} color={COLORS.bg} />
-          <Text style={styles.newBtnText}>New Playlist</Text>
+          <Ionicons name="add" size={17} color="#FFFFFF" />
+          <Text style={styles.newBtnText}>New</Text>
         </TouchableOpacity>
       </View>
 
@@ -64,22 +65,31 @@ export function LibraryScreen({ navigation }) {
           <TouchableOpacity
             style={styles.favoritesBanner}
             onPress={() => navigation.navigate('Favorites')}
-            activeOpacity={0.8}
+            activeOpacity={0.82}
           >
             <View style={styles.heartBadge}>
-              <Ionicons name="heart" size={20} color={COLORS.favorite} />
+              <Ionicons name="heart" size={22} color="#FFFFFF" />
             </View>
             <View style={{ flex: 1 }}>
+              <Text style={styles.favOverline}>SAVED LIBRARY</Text>
               <Text style={styles.cardTitle}>Favorite Songs</Text>
               <Text style={styles.cardSub}>
-                {favorites.length} {favorites.length === 1 ? 'track' : 'tracks'}
+                {favorites.length} {favorites.length === 1 ? 'track' : 'tracks'} ready anytime
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+            <View style={styles.chevronCircle}>
+              <Ionicons name="chevron-forward" size={17} color={COLORS.text} />
+            </View>
           </TouchableOpacity>
         }
         ListEmptyComponent={
-          <Text style={styles.empty}>No custom playlists yet. Tap "New Playlist" to create one.</Text>
+          <View style={styles.emptyBox}>
+            <Ionicons name="albums-outline" size={32} color={COLORS.textSubtle} />
+            <Text style={styles.emptyTitle}>Build your first mix</Text>
+            <Text style={styles.empty}>
+              Tap "New" above to create custom playlists with unique names.
+            </Text>
+          </View>
         }
         renderItem={({ item }) => {
           const thumb = item.coverImageUrl || item.tracks?.[0]?.track?.albumArtUrl;
@@ -93,7 +103,7 @@ export function LibraryScreen({ navigation }) {
                 <Image source={{ uri: thumb }} style={styles.cover} />
               ) : (
                 <View style={styles.iconBox}>
-                  <Ionicons name="musical-notes" size={20} color={COLORS.textMuted} />
+                  <Ionicons name="musical-notes" size={21} color={COLORS.primaryGlow} />
                 </View>
               )}
               <View style={{ flex: 1 }}>
@@ -105,7 +115,7 @@ export function LibraryScreen({ navigation }) {
                   {item.description ? ` • ${item.description}` : ''}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+              <Ionicons name="chevron-forward" size={18} color={COLORS.textSubtle} />
             </TouchableOpacity>
           );
         }}
@@ -114,7 +124,7 @@ export function LibraryScreen({ navigation }) {
       <Modal visible={modalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Create Playlist</Text>
+            <Text style={styles.modalTitle}>Create New Playlist</Text>
             <TextInput
               style={styles.input}
               placeholder="Playlist name"
@@ -134,7 +144,7 @@ export function LibraryScreen({ navigation }) {
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.createBtn} onPress={handleCreate}>
-                <Text style={styles.createBtnText}>Create</Text>
+                <Text style={styles.createBtnText}>Create Playlist</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -151,83 +161,107 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 12,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
-  title: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
-  subtitle: { color: COLORS.textMuted, fontSize: 13, marginTop: 2 },
+  overline: {
+    color: COLORS.primaryGlow,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  title: { color: COLORS.text, fontSize: 25, fontWeight: '900', letterSpacing: -0.5 },
+  subtitle: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: RADII.pill,
-    gap: 4,
+    gap: 5,
   },
-  newBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 13 },
-  list: { paddingHorizontal: 16, paddingBottom: 24, gap: 6 },
+  newBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  list: { paddingHorizontal: 16, paddingBottom: 26, gap: 8 },
   favoritesBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
     borderRadius: RADII.card,
-    padding: 12,
-    marginBottom: 10,
-    gap: 12,
+    padding: 14,
+    marginBottom: 8,
+    gap: 13,
     borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
+    borderColor: 'rgba(255, 59, 107, 0.35)',
   },
   heartBadge: {
-    width: 48,
-    height: 48,
+    width: 52,
+    height: 52,
     borderRadius: RADII.tile,
-    backgroundColor: COLORS.favoriteMuted,
+    backgroundColor: COLORS.favorite,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 40, fontSize: 13.5 },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderSubtle,
-    gap: 12,
+  favOverline: {
+    color: COLORS.favorite,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.1,
   },
-  cover: {
-    width: 52,
-    height: 52,
-    borderRadius: RADII.tile,
-  },
-  iconBox: {
-    width: 52,
-    height: 52,
-    borderRadius: RADII.tile,
+  chevronCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardTitle: { color: COLORS.text, fontSize: 15.5, fontWeight: '600' },
-  cardSub: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  emptyBox: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 28, gap: 8 },
+  emptyTitle: { color: COLORS.text, fontSize: 16.5, fontWeight: '800', marginTop: 4 },
+  empty: { color: COLORS.textMuted, textAlign: 'center', fontSize: 13.5, lineHeight: 20 },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    gap: 13,
+  },
+  cover: {
+    width: 54,
+    height: 54,
+    borderRadius: RADII.tile,
+  },
+  iconBox: {
+    width: 54,
+    height: 54,
+    borderRadius: RADII.tile,
+    backgroundColor: COLORS.primaryMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
+  cardSub: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
+    backgroundColor: 'rgba(0,0,0,0.78)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.card,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.sheet,
     padding: 20,
     gap: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   input: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.bgDeep,
     borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: RADII.tile,
@@ -238,15 +272,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 18,
+    gap: 16,
     marginTop: 6,
   },
-  cancelText: { color: COLORS.textMuted, fontWeight: '600' },
+  cancelText: { color: COLORS.textMuted, fontWeight: '700' },
   createBtn: {
     backgroundColor: COLORS.primary,
     paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: RADII.tile,
+    paddingVertical: 11,
+    borderRadius: RADII.pill,
   },
-  createBtnText: { color: COLORS.bg, fontWeight: '700' },
+  createBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13.5 },
 });
