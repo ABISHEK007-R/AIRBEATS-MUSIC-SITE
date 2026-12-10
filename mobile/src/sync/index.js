@@ -1,3 +1,4 @@
+export { SYNC_CONFIG } from '../config/syncConfig.js';
 export { ClockSyncService, DEFAULT_CLOCK_SYNC_POLICY } from './ClockSyncService.js';
 export { TrackCacheManager, CACHE_STAGE_STATES } from './TrackCacheManager.js';
 export {
