@@ -22,11 +22,14 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -46,14 +49,22 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
-  ReactContextBaseJavaModule(reactContext) {
+  ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
 
   companion object {
+    @Volatile private var activeInstance: AirBeatsNativeModule? = null
+
+    fun handleAppTaskRemoved() {
+      activeInstance?.performTaskTerminationCleanup()
+    }
     private const val SYNC_EVENT = "AirBeatsSyncEvent"
     private const val DISCOVERY_MAGIC = "AIRBEATS_SYNC_V1"
     private const val PROBE_MAGIC = "AIRBEATS_DISCOVER_V1"
@@ -76,7 +87,20 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   private val mainHandler = Handler(Looper.getMainLooper())
   private val sessionActive = AtomicBoolean(false)
   private val discoveryActive = AtomicBoolean(false)
+  private val terminationSeq = AtomicLong(2_100_000_000L)
   @Volatile private var activeSessionToken: String = ""
+  @Volatile private var shutdownSessionId: String = ""
+  @Volatile private var shutdownSessionSecret: String = ""
+  @Volatile private var shutdownDeviceId: String = ""
+  @Volatile private var shutdownRole: String = ""
+
+  init {
+    activeInstance = this
+    try {
+      reactContext.addLifecycleEventListener(this)
+    } catch (_: Exception) {
+    }
+  }
   private val progressiveDownloader by lazy {
     AirBeatsProgressiveDownloader(
       reactContext.applicationContext,
@@ -763,6 +787,106 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun configureShutdownSecurity(
+    sessionId: String,
+    sessionSecret: String,
+    deviceId: String,
+    role: String,
+    promise: Promise
+  ) {
+    shutdownSessionId = sessionId.trim()
+    shutdownSessionSecret = sessionSecret.trim()
+    shutdownDeviceId = deviceId.trim()
+    shutdownRole = role.trim().uppercase()
+    promise.resolve(true)
+  }
+
+  private fun computeHmacSha256Hex(secret: String, data: String): String {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(secret.toByteArray(StandardCharsets.UTF_8), "HmacSHA256"))
+    val digest = mac.doFinal(data.toByteArray(StandardCharsets.UTF_8))
+    val sb = StringBuilder(digest.size * 2)
+    for (b in digest) {
+      sb.append(String.format("%02x", b.toInt() and 0xFF))
+    }
+    return sb.toString()
+  }
+
+  private fun escapeJsonStr(raw: String): String =
+    raw.replace("\\", "\\\\").replace("\"", "\\\"")
+
+  private fun sendShutdownNoticeSynchronously() {
+    if (!sessionActive.get() || peers.isEmpty()) return
+    val sid = shutdownSessionId
+    val sec = shutdownSessionSecret
+    val devId = shutdownDeviceId
+    val role = shutdownRole
+    if (sid.isBlank() || sec.isBlank() || devId.isBlank()) return
+
+    val pktType = if (role == "HOST") "HOST_END" else "PEER_LEAVE"
+    val seqNum = terminationSeq.incrementAndGet()
+    val ts = System.currentTimeMillis()
+    val nonce = "bye-$ts-${System.nanoTime() and 0xFFFF}"
+    val canonical = "{\"v\":1,\"sessionId\":\"${escapeJsonStr(sid)}\",\"senderId\":\"${escapeJsonStr(devId)}\",\"role\":\"${escapeJsonStr(role)}\",\"seq\":$seqNum,\"ts\":$ts,\"nonce\":\"$nonce\",\"type\":\"$pktType\",\"payload\":{\"reason\":\"App closed\"}}"
+    val sig = try {
+      computeHmacSha256Hex(sec, canonical)
+    } catch (_: Exception) {
+      return
+    }
+    val signedFrame = "{\"v\":1,\"sessionId\":\"${escapeJsonStr(sid)}\",\"senderId\":\"${escapeJsonStr(devId)}\",\"role\":\"${escapeJsonStr(role)}\",\"seq\":$seqNum,\"ts\":$ts,\"nonce\":\"$nonce\",\"type\":\"$pktType\",\"payload\":{\"reason\":\"App closed\"},\"sig\":\"$sig\"}"
+
+    val latch = CountDownLatch(1)
+    ioExecutor.execute {
+      try {
+        for ((_, channel) in peers.entries) {
+          try {
+            synchronized(channel.writer) {
+              channel.writer.write(signedFrame)
+              channel.writer.newLine()
+              channel.writer.flush()
+            }
+          } catch (_: Exception) {
+          }
+        }
+      } finally {
+        latch.countDown()
+      }
+    }
+    try {
+      latch.await(220L, TimeUnit.MILLISECONDS)
+    } catch (_: Exception) {
+    }
+  }
+
+  fun performTaskTerminationCleanup() {
+    sendShutdownNoticeSynchronously()
+    stopInternalDiscovery()
+    stopAllSyncSockets()
+    try {
+      progressiveDownloader.shutdown()
+    } catch (_: Exception) {
+    }
+    if (AirBeatsOboeBridge.nativeLoaded) {
+      try {
+        AirBeatsOboeBridge.nativeRelease()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  override fun onHostResume() {
+    // Keep foreground sync session active
+  }
+
+  override fun onHostPause() {
+    // Minimized: intentionally keep hotspot sockets, UDP beacons, clock sync, and audio alive
+  }
+
+  override fun onHostDestroy() {
+    performTaskTerminationCleanup()
+  }
+
+  @ReactMethod
   fun startHotspotHost(hostDisplayName: String, sessionId: String, promise: Promise) {
     stopAllSyncSockets()
     sessionActive.set(true)
@@ -1181,6 +1305,10 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   private fun stopAllSyncSockets() {
     sessionActive.set(false)
     activeSessionToken = ""
+    shutdownSessionId = ""
+    shutdownSessionSecret = ""
+    shutdownDeviceId = ""
+    shutdownRole = ""
     clientClockHostIp = ""
     releaseLowLatencyWifiLock()
     chunkServer.stop()
@@ -1439,15 +1567,14 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   }
 
   override fun invalidate() {
-    stopInternalDiscovery()
-    stopAllSyncSockets()
     try {
-      progressiveDownloader.shutdown()
+      reactContext.removeLifecycleEventListener(this)
     } catch (_: Exception) {
     }
-    if (AirBeatsOboeBridge.nativeLoaded) {
-      AirBeatsOboeBridge.nativeRelease()
+    if (activeInstance === this) {
+      activeInstance = null
     }
+    performTaskTerminationCleanup()
     super.invalidate()
   }
 }

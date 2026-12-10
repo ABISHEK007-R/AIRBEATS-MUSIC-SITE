@@ -102,6 +102,32 @@ export class GroupSyncEngine {
     this.syncDiagnosticsLogs = [];
   }
 
+  isListenerSyncLocked() {
+    return this.status === 'CONNECTED' || this.status === 'RECONNECTING';
+  }
+
+  async notifyHostSoloTrackPlaying(track) {
+    if (this.status !== 'HOSTING' || !track) return;
+    this.stageSeq += 1;
+    const leanTrack = this.compactSyncTrack(track);
+    this.lastActiveTrack = leanTrack;
+    this.nowPlaying = {
+      id: leanTrack.id,
+      title: leanTrack.title,
+      artistName: leanTrack.artistName,
+      albumArtUrl: leanTrack.albumArtUrl || null,
+      stateLabel: 'PLAYING',
+    };
+    this.localSyncStatus = {
+      ...this.localSyncStatus,
+      role: 'HOST',
+      downloadPct: 100,
+      readyState: DEVICE_READY_STATES.PLAYING,
+      errorMessage: '',
+    };
+    this.emitUiSnapshot();
+  }
+
   recordDiagnosticLog(tag, message) {
     const entry = {
       ts: Date.now(),
@@ -392,6 +418,12 @@ export class GroupSyncEngine {
     const monoMs = await transport.getMonotonicMs?.().catch(() => null);
     if (monoMs) this.clockSync.anchorNativeMonotonicMs(monoMs);
     await this.outputLatency.refreshHardwareEstimate().catch(() => {});
+    NativeModules?.AirBeatsNative?.configureShutdownSecurity?.(
+      creds.sessionId,
+      creds.sessionSecret,
+      creds.localDeviceId,
+      'HOST'
+    )?.catch?.(() => {});
 
     this.heartbeatTimer = setInterval(() => {
       this.broadcastHostHeartbeat();
@@ -484,7 +516,15 @@ export class GroupSyncEngine {
       ? liveSnap
       : this.playerCallbacks?.getCurrentPlaybackState?.() || null;
     const activeTrack = snapshot?.track || this.lastActiveTrack || null;
+    if (activeTrack && !this.lastActiveTrack) {
+      this.lastActiveTrack = this.compactSyncTrack(activeTrack);
+    }
+    this.stageSeq = Math.max(1, this.stageSeq);
     const hostMonoNow = liveSnap?.sampleEpochMs || this.clockSync.getLocalMonotonicMs();
+    const hostAudibleMs = Math.max(
+      0,
+      Math.round(((snapshot?.positionSec || 0) * 1000) - this.outputLatency.getTotalOutputLatencyMs())
+    );
 
     const acceptFrame = JSON.stringify({
       v: 1,
@@ -504,6 +544,7 @@ export class GroupSyncEngine {
           ? {
               isPlaying: Boolean(snapshot?.isPlaying),
               positionSec: Number(snapshot?.positionSec) || 0,
+              anchorPositionMs: hostAudibleMs,
               stageSeq: this.stageSeq || 1,
               hostEpochMs: hostMonoNow,
               hostSentEpochMs: hostMonoNow,
@@ -700,6 +741,19 @@ export class GroupSyncEngine {
       this.emitUiSnapshot();
       await this.broadcastHostRoster(true);
       await this.evaluateHostBarrier(seq, false);
+
+      // Start with ready devices after a brief barrier window instead of stalling forever on slow peers
+      if (this.status === 'HOSTING' && this.stageSeq === seq && this.barrierTriggeredForSeq < seq) {
+        const softWaitMs = Math.max(400, Number(SYNC_CONFIG.barrierSoftTimeoutMs) || 2200);
+        this.emitUiSnapshot({
+          message: `Host ready — starting with ready devices within ${(softWaitMs / 1000).toFixed(1)}s`,
+        });
+        this.barrierTimeoutTimer = setTimeout(() => {
+          if (this.status === 'HOSTING' && this.stageSeq === seq && this.barrierTriggeredForSeq < seq) {
+            this.evaluateHostBarrier(seq, true).catch(() => {});
+          }
+        }, softWaitMs);
+      }
       return localUri;
     } catch (err) {
       this.localSyncStatus = {
@@ -720,6 +774,7 @@ export class GroupSyncEngine {
     const evalRes = this.barrier.evaluate({
       hostStatus: this.localSyncStatus,
       peers: Array.from(this.connectedPeers.values()),
+      allowPartialReady: Boolean(forceStart),
     });
 
     if (!evalRes.hostReady) return;
@@ -768,7 +823,11 @@ export class GroupSyncEngine {
     });
     await this.getTransport().broadcastPacket(startPkt).catch(() => {});
     await this.broadcastHostRoster(true);
-    this.emitUiSnapshot({ message: `All devices Ready — Starting in ${leadTimeMs}ms` });
+    this.emitUiSnapshot({
+      message: evalRes.allReady
+        ? `All devices Ready — Starting in ${leadTimeMs}ms`
+        : `Started ready devices (${evalRes.readyCount}/${evalRes.totalCount}) — slower peers auto-catch up`,
+    });
 
     if (typeof this.hostReadyCallback === 'function') {
       const cb = this.hostReadyCallback;
@@ -976,6 +1035,12 @@ export class GroupSyncEngine {
           NativeModules?.AirBeatsNative?.setActiveSyncSessionToken?.(raw.payload.sessionId).catch(
             () => {}
           );
+          NativeModules?.AirBeatsNative?.configureShutdownSecurity?.(
+            raw.payload.sessionId,
+            raw.payload.sessionSecret,
+            this.security.localDeviceId,
+            'CLIENT'
+          )?.catch?.(() => {});
           this.security.configureClientSession({
             sessionId: raw.payload.sessionId,
             sessionSecret: raw.payload.sessionSecret,
@@ -1047,11 +1112,14 @@ export class GroupSyncEngine {
               this.clientStartedStageSeq = 0;
               if (initial.isPlaying) {
                 const hasHostMono = Number.isFinite(Number(initial.hostEpochMs));
+                const anchorMs = Number.isFinite(Number(initial.anchorPositionMs))
+                  ? Number(initial.anchorPositionMs)
+                  : Math.max(0, Math.round((initial.positionSec || 0) * 1000));
                 this.deferredStartPayload = {
                   track: safeTrack,
                   stageSeq: this.stageSeq,
                   isPlaying: true,
-                  anchorPositionMs: Math.max(0, Math.round((initial.positionSec || 0) * 1000)),
+                  anchorPositionMs: anchorMs,
                   hostEpochMs: hasHostMono ? Number(initial.hostEpochMs) : null,
                   hostSentEpochMs: hasHostMono ? Number(initial.hostEpochMs) : null,
                   targetStartEpochMs: null,
@@ -1191,6 +1259,14 @@ export class GroupSyncEngine {
       await this.evaluateHostBarrier(this.stageSeq, false);
     } else if (pkt.type === SYNC_PACKET_TYPES.SYNC_STATE_REQ) {
       await this.sendHostStateSnapshotToPeer(address);
+    } else if (pkt.type === SYNC_PACKET_TYPES.PEER_LEAVE) {
+      const removed = this.connectedPeers.get(address);
+      this.connectedPeers.delete(address);
+      this.pendingPeers.delete(address);
+      await transport.disconnectPeer(address).catch(() => {});
+      await this.broadcastHostRoster(true);
+      await this.evaluateHostBarrier(this.stageSeq, false);
+      this.emitUiSnapshot({ message: `${removed?.name || peerName || 'Device'} closed app and left session` });
     }
   }
 
@@ -1353,10 +1429,26 @@ export class GroupSyncEngine {
         : Math.max(SYNC_CONFIG.syncStartThresholdPct || 30, cacheSnap.downloadPct || this.localSyncStatus.downloadPct || 30);
       await this.sendClientProgress(hostAddress, track.id, readyPct, DEVICE_READY_STATES.READY, '', true);
 
+      // Give native UDP/TCP clock sync a brief max 250ms window if zero samples have arrived yet
+      if (!this.clockSync.hasConverged()) {
+        const deadlineMs = Date.now() + 250;
+        while (
+          !this.clockSync.hasConverged() &&
+          Date.now() < deadlineMs &&
+          this.status === 'CONNECTED' &&
+          this.stageSeq === seq
+        ) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      }
+      if (this.status !== 'CONNECTED' || this.stageSeq !== seq) return;
+
       const deferred = this.deferredStartPayload;
       if (deferred && String(deferred.track?.id) === String(track.id)) {
         this.deferredStartPayload = null;
-        await this.executeClientCachedStart(track, localUri, deferred, hostAddress);
+        if (deferred.isPlaying !== false) {
+          await this.executeClientCachedStart(track, localUri, deferred, hostAddress);
+        }
       } else {
         // Ask Host for active timeline snapshot so late-ready devices never stay stuck waiting
         this.requestHostSyncState(hostAddress).catch(() => {});
@@ -1496,9 +1588,15 @@ export class GroupSyncEngine {
       return;
     }
 
-    if (pkt.type === SYNC_PACKET_TYPES.HOST_KICK) {
+    if (pkt.type === SYNC_PACKET_TYPES.HOST_KICK || pkt.type === SYNC_PACKET_TYPES.HOST_END) {
+      const msg =
+        pkt.type === SYNC_PACKET_TYPES.HOST_END
+          ? 'Host closed the app — session ended.'
+          : 'Host removed this device from session.';
+      this.explicitStopRequested = true;
+      await this.playerCallbacks?.onSyncSetPlaying?.(false).catch(() => {});
       await this.stopSession();
-      this.emitUiSnapshot({ error: 'Host removed this device from session.' });
+      this.emitUiSnapshot({ error: msg });
       return;
     }
 
@@ -1604,6 +1702,9 @@ export class GroupSyncEngine {
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_PAUSE) {
       this.timelineScheduler.cancelScheduled();
+      if (this.deferredStartPayload) {
+        this.deferredStartPayload = { ...this.deferredStartPayload, isPlaying: false };
+      }
       if (this.nowPlaying) {
         this.nowPlaying = { ...this.nowPlaying, stateLabel: 'PAUSED' };
       }
@@ -1640,6 +1741,8 @@ export class GroupSyncEngine {
       if (!isSameStarted) {
         if (pkt.payload.isPlaying) {
           this.deferredStartPayload = { ...pkt.payload, isPlaying: true };
+        } else if (this.deferredStartPayload) {
+          this.deferredStartPayload = { ...this.deferredStartPayload, isPlaying: false };
         }
         if (
           !this.isPreparingClientTrack &&
@@ -1749,6 +1852,16 @@ export class GroupSyncEngine {
 
   async stopSession() {
     this.explicitStopRequested = true;
+    const prevStatus = this.status;
+    const prevHostAddr = this.hostAddress;
+    if (prevStatus === 'HOSTING' && this.connectedPeers.size > 0) {
+      const endPkt = this.security.signPacket(SYNC_PACKET_TYPES.HOST_END, { reason: 'Host ended session' });
+      await this.getTransport().broadcastPacket(endPkt).catch(() => {});
+    } else if (prevStatus === 'CONNECTED' && prevHostAddr) {
+      const leavePkt = this.security.signPacket(SYNC_PACKET_TYPES.PEER_LEAVE, { reason: 'Listener left session' });
+      await this.getTransport().sendPacketToPeer(prevHostAddr, leavePkt).catch(() => {});
+    }
+    NativeModules?.AirBeatsNative?.configureShutdownSecurity?.('', '', '', '')?.catch?.(() => {});
     this.lastJoinParams = null;
     this.reconnectAttempts = 0;
     if (this.reconnectTimer) {

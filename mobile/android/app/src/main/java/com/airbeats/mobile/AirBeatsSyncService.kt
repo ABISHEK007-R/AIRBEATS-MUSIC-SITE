@@ -71,7 +71,25 @@ class AirBeatsSyncService : Service() {
       }
     } catch (_: Exception) {
     }
-    return START_STICKY
+    return START_NOT_STICKY
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    try {
+      AirBeatsNativeModule.handleAppTaskRemoved()
+    } catch (_: Exception) {
+    }
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+      } else {
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+      }
+      stopSelf()
+    } catch (_: Exception) {
+    }
+    super.onTaskRemoved(rootIntent)
   }
 
   private fun ensureChannel() {

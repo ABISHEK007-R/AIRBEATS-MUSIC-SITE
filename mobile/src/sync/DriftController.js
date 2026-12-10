@@ -61,9 +61,13 @@ export class DriftController {
     forceHardResync = false,
     nowLocalMs = this.nowProvider(),
   }) {
-    const resolvedLatencyMs = Number.isFinite(Number(outputLatencyMs))
-      ? Number(outputLatencyMs)
-      : Number(this.outputLatencyService?.getTotalOutputLatencyMs?.() || 0);
+    const resolvedLatencyMs =
+      outputLatencyMs !== null &&
+      outputLatencyMs !== undefined &&
+      outputLatencyMs !== '' &&
+      Number.isFinite(Number(outputLatencyMs))
+        ? Number(outputLatencyMs)
+        : Number(this.outputLatencyService?.getTotalOutputLatencyMs?.() || 0);
 
     if (isBuffering) {
       this.lastAction = 'BUFFERING_HOLD';

@@ -92,7 +92,7 @@ class BackgroundAudioManager {
 
       await rntp.updateOptions({
         android: {
-          appKilledPlaybackBehavior: AppKilledPlaybackBehavior.ContinuePlayback,
+          appKilledPlaybackBehavior: AppKilledPlaybackBehavior.StopPlaybackAndRemoveNotification,
         },
         capabilities: [
           Capability.Play,

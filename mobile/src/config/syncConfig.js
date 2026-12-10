@@ -12,6 +12,8 @@ export const SYNC_CONFIG = {
   // Progressive 30% start + 70% background cache completion & keep-alive
   syncStartThresholdPct: 30,
   progressiveDownloadEnabled: true,
+  barrierSoftTimeoutMs: 2200,  // Start Host + ready peers after 2.2s if slower peers still cache
+  lateCatchUpExpoLeadMs: 120,  // Pre-seek window for Expo AV late-join alignment
   reconnectMaxAttempts: 4,
 
   // DriftController closed-loop thresholds

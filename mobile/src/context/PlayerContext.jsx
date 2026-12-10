@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { musicApi } from '../api/musicApi';
 import { useLocation } from './LocationContext';
 import { audioManager } from '../services/audioManager';
+import { SYNC_CONFIG } from '../config/syncConfig';
 import { groupSyncService } from '../services/groupSyncService';
 import { listeningHistoryStore } from '../services/listeningHistoryStore';
 import { networkHealthService } from '../services/networkHealthService';
@@ -275,6 +276,9 @@ export function PlayerProvider({ children }) {
         }
 
         prefetchNextTrack(list, index, reqSeq);
+        if (!hasConnectedPeers && groupSyncService.status === 'HOSTING') {
+          groupSyncService.notifyHostSoloTrackPlaying(target).catch(() => {});
+        }
 
         const updatedHistory = await listeningHistoryStore.record(target);
         setRecentTracks([...updatedHistory]);
@@ -316,7 +320,7 @@ export function PlayerProvider({ children }) {
 
   const handleSmartAutoNext = useCallback(async () => {
     // When connected as Hotspot Wi-Fi sync client, let the Host lead track progression
-    if (groupSyncService.status === 'CONNECTED') {
+    if (groupSyncService.isListenerSyncLocked?.() || groupSyncService.status === 'CONNECTED') {
       setIsPlaying(false);
       return;
     }
@@ -404,7 +408,22 @@ export function PlayerProvider({ children }) {
     setIsPlaying(false);
   }, []);
 
+  const lastSyncLockAlertTsRef = useRef(0);
+  const guardListenerManualAction = useCallback(() => {
+    if (!groupSyncService.isListenerSyncLocked?.()) return false;
+    const now = Date.now();
+    if (now - lastSyncLockAlertTsRef.current > 1600) {
+      lastSyncLockAlertTsRef.current = now;
+      Alert.alert(
+        'Synced to Host',
+        'Playback is controlled by the Host during Group Sync. Leave the session to play tracks manually.'
+      );
+    }
+    return true;
+  }, []);
+
   const skipNext = useCallback(async () => {
+    if (guardListenerManualAction()) return;
     const q = queueRef.current;
     if (q.length === 0) return;
     if (currentIndexRef.current + 1 < q.length) {
@@ -412,14 +431,15 @@ export function PlayerProvider({ children }) {
       return;
     }
     await handleSmartAutoNext();
-  }, [handleSmartAutoNext]);
+  }, [guardListenerManualAction, handleSmartAutoNext]);
 
   const skipPrevious = useCallback(async () => {
+    if (guardListenerManualAction()) return;
     const q = queueRef.current;
     if (q.length === 0) return;
     const prevIdx = (currentIndexRef.current - 1 + q.length) % q.length;
     await startTrackAtIndexRef.current?.(q, prevIdx);
-  }, []);
+  }, [guardListenerManualAction]);
 
   // Connect PlayerContext to Hotspot + Wi-Fi Multi-Device Sync Engine
   useEffect(() => {
@@ -527,39 +547,67 @@ export function PlayerProvider({ children }) {
 
         if (pre?.trackId === String(track.id)) {
           const reqSeq = playRequestSeqRef.current;
-          const nativeTargetMonoMs = Number.isFinite(startPlan?.armMonoMs)
-            ? startPlan.armMonoMs
-            : startPlan?.targetLocalStartEpochMs;
-          if (audioManager.usingNativeOboe && Number.isFinite(nativeTargetMonoMs)) {
-            const startPosMs = Math.max(0, boundedStartSec * 1000);
-            const scheduledOk = await audioManager.scheduleNativeStart(nativeTargetMonoMs, startPosMs);
-            if (scheduledOk) {
-              clearSyncScheduleTimer();
-              syncScheduleTimerRef.current = setTimeout(async () => {
-                if (reqSeq !== playRequestSeqRef.current) return;
-                setIsPlaying(true);
-                if (track.externalSource !== 'TEST_IMPULSE') {
-                  const updatedHistory = await listeningHistoryStore.record(track);
-                  setRecentTracks([...updatedHistory]);
-                }
-              }, waitMs);
-              return;
+          const clampSeekSec = (rawSec) =>
+            durSec > 0.8 ? Math.min(Math.max(0, rawSec), durSec - 0.5) : Math.max(0, rawSec);
+
+          const isLateCatchUp = startPlan?.mode === 'LATE_CATCHUP_SEEK';
+          const evalBaseMs = Number.isFinite(startPlan?.evalLocalMs)
+            ? startPlan.evalLocalMs
+            : Number.isFinite(startPlan?.armMonoMs)
+              ? startPlan.armMonoMs - 6
+              : groupSyncService.clockSync.getLocalMonotonicMs();
+
+          if (audioManager.usingNativeOboe) {
+            const nowM = groupSyncService.clockSync.getLocalMonotonicMs();
+            const nativeTargetMonoMs = isLateCatchUp
+              ? nowM + 20
+              : Number.isFinite(startPlan?.armMonoMs)
+                ? startPlan.armMonoMs
+                : startPlan?.targetLocalStartEpochMs;
+            if (Number.isFinite(nativeTargetMonoMs)) {
+              const elapsedSinceEvalSec = isLateCatchUp
+                ? Math.max(0, (nativeTargetMonoMs - evalBaseMs) / 1000)
+                : 0;
+              const startPosMs = Math.max(0, clampSeekSec(boundedStartSec + elapsedSinceEvalSec) * 1000);
+              const nativeWaitMs = Math.max(0, nativeTargetMonoMs - nowM);
+              const scheduledOk = await audioManager.scheduleNativeStart(nativeTargetMonoMs, startPosMs);
+              if (scheduledOk) {
+                clearSyncScheduleTimer();
+                syncScheduleTimerRef.current = setTimeout(async () => {
+                  if (reqSeq !== playRequestSeqRef.current) return;
+                  setIsPlaying(true);
+                  if (track.externalSource !== 'TEST_IMPULSE') {
+                    const updatedHistory = await listeningHistoryStore.record(track);
+                    setRecentTracks([...updatedHistory]);
+                  }
+                }, nativeWaitMs);
+                return;
+              }
             }
           }
 
           const runResume = async () => {
             if (reqSeq !== playRequestSeqRef.current) return;
-            let liveSeekSec = boundedStartSec;
-            if (startPlan?.mode === 'LATE_CATCHUP_SEEK' && Number.isFinite(startPlan.startAtLocalMs)) {
-              const liveElapsed =
-                (groupSyncService.clockSync.getLocalMonotonicMs() - startPlan.startAtLocalMs) / 1000;
-              const unbounded = Math.max(liveSeekSec, liveElapsed);
-              liveSeekSec = durSec > 0.8 ? Math.min(unbounded, durSec - 0.5) : unbounded;
-            }
-            if (liveSeekSec > 0.12) {
+            if (isLateCatchUp) {
+              const leadMs = Math.max(60, Number(SYNC_CONFIG.lateCatchUpExpoLeadMs) || 120);
+              const targetResumeMono = groupSyncService.clockSync.getLocalMonotonicMs() + leadMs;
+              const liveSeekSec = clampSeekSec(
+                boundedStartSec + Math.max(0, (targetResumeMono - evalBaseMs) / 1000)
+              );
+              if (liveSeekSec > 0.12) {
+                lastSeekTsRef.current = Date.now();
+                await audioManager.seekToSeconds(liveSeekSec).catch(() => {});
+              }
+              const remMs =
+                targetResumeMono - groupSyncService.clockSync.getLocalMonotonicMs() - 6;
+              if (remMs > 8) {
+                await new Promise((r) => setTimeout(r, remMs));
+              }
+            } else if (boundedStartSec > 0.12) {
               lastSeekTsRef.current = Date.now();
-              await audioManager.seekToSeconds(liveSeekSec).catch(() => {});
+              await audioManager.seekToSeconds(boundedStartSec).catch(() => {});
             }
+            if (reqSeq !== playRequestSeqRef.current) return;
             setIsPlaying(true);
             await audioManager.resumePrepared(pre.loadToken).catch(() => {});
             if (track.externalSource !== 'TEST_IMPULSE') {
@@ -567,7 +615,7 @@ export function PlayerProvider({ children }) {
               setRecentTracks([...updatedHistory]);
             }
           };
-          if (waitMs <= 10) {
+          if (waitMs <= 10 || isLateCatchUp) {
             await runResume();
           } else {
             clearSyncScheduleTimer();
@@ -705,6 +753,7 @@ export function PlayerProvider({ children }) {
   const playTrack = useCallback(
     async (track, trackList = [track], options = {}) => {
       if (!track) return;
+      if (guardListenerManualAction()) return;
       const list = Array.isArray(trackList) && trackList.length > 0 ? trackList : [track];
       const idx = list.findIndex((t) => String(t.id) === String(track.id));
       const resolvedIdx = idx >= 0 ? idx : 0;
@@ -718,7 +767,7 @@ export function PlayerProvider({ children }) {
         buildAndMergeUpcoming(track, playRequestSeqRef.current);
       }
     },
-    [startTrackAtIndex, buildAndMergeUpcoming]
+    [guardListenerManualAction, startTrackAtIndex, buildAndMergeUpcoming]
   );
 
   const upcomingTracks = useMemo(() => {
@@ -728,6 +777,7 @@ export function PlayerProvider({ children }) {
 
   const playFromUpcoming = useCallback(async (track) => {
     if (!track) return;
+    if (guardListenerManualAction()) return;
     const list = queueRef.current;
     const absIdx = list.findIndex(
       (item, idx) => idx > currentIndexRef.current && String(item.id) === String(track.id)
@@ -735,7 +785,7 @@ export function PlayerProvider({ children }) {
     if (absIdx >= 0) {
       await startTrackAtIndexRef.current?.(list, absIdx);
     }
-  }, []);
+  }, [guardListenerManualAction]);
 
   const removeUpcomingTrack = useCallback((trackId) => {
     const list = queueRef.current;
@@ -767,6 +817,7 @@ export function PlayerProvider({ children }) {
 
   const queueNextTrack = useCallback((track) => {
     if (!track) return;
+    if (guardListenerManualAction()) return;
     const cur = currentTrackRef.current;
     if (cur && String(cur.id) === String(track.id)) return;
     const curIdx = Math.max(0, currentIndexRef.current);
@@ -783,6 +834,7 @@ export function PlayerProvider({ children }) {
   }, []);
 
   const togglePlayPause = useCallback(async () => {
+    if (guardListenerManualAction()) return;
     if (!currentTrack) return;
     const nextState = await audioManager.togglePlayPause(isPlaying);
     setIsPlaying(nextState);
@@ -793,9 +845,10 @@ export function PlayerProvider({ children }) {
         positionSec: progressRef.current.positionSec,
       });
     }
-  }, [currentTrack, isPlaying]);
+  }, [currentTrack, isPlaying, guardListenerManualAction]);
 
   const seekTo = useCallback(async (seconds) => {
+    if (guardListenerManualAction()) return;
     const clamped = Math.max(0, Number(seconds) || 0);
     lastSeekTsRef.current = Date.now();
     setProgressState((prev) => ({ ...prev, positionSec: clamped }));
@@ -803,7 +856,7 @@ export function PlayerProvider({ children }) {
     if (groupSyncService.status === 'HOSTING') {
       groupSyncService.broadcastHostSeek(clamped);
     }
-  }, []);
+  }, [guardListenerManualAction]);
 
   const playerValue = useMemo(
     () => ({

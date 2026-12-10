@@ -145,6 +145,18 @@ class HotspotWifiTransport {
     if (!AirBeatsNative?.stopSyncSession) return true;
     return AirBeatsNative.stopSyncSession();
   }
+
+  configureShutdownSecurity(sessionId, sessionSecret, deviceId, role) {
+    if (AirBeatsNative?.configureShutdownSecurity) {
+      return AirBeatsNative.configureShutdownSecurity(
+        sessionId || '',
+        sessionSecret || '',
+        deviceId || '',
+        role || ''
+      ).catch(() => false);
+    }
+    return Promise.resolve(false);
+  }
 }
 
 export const hotspotWifiTransport = new HotspotWifiTransport();

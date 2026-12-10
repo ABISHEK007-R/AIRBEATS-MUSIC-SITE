@@ -27,6 +27,8 @@ export const SYNC_PACKET_TYPES = {
   CLOCK_PING: 'CLOCK_PING',
   CLOCK_PONG: 'CLOCK_PONG',
   HOST_KICK: 'HOST_KICK',
+  PEER_LEAVE: 'PEER_LEAVE',
+  HOST_END: 'HOST_END',
 };
 
 export const DEVICE_READY_STATES = {
@@ -53,6 +55,7 @@ const HOST_ONLY_COMMANDS = new Set([
   SYNC_PACKET_TYPES.SYNC_HEARTBEAT,
   SYNC_PACKET_TYPES.CLOCK_PONG,
   SYNC_PACKET_TYPES.HOST_KICK,
+  SYNC_PACKET_TYPES.HOST_END,
 ]);
 
 const VALID_PACKET_TYPES = new Set(Object.values(SYNC_PACKET_TYPES));
@@ -532,7 +535,7 @@ export class DriftCompensator {
  * temporarily caching the staged track and are Ready to Sync.
  */
 export class SyncBarrierEvaluator {
-  evaluate({ hostStatus, peers = [] }) {
+  evaluate({ hostStatus, peers = [], allowPartialReady = false }) {
     const participants = [hostStatus, ...peers].filter(Boolean);
     const totalCount = participants.length;
     let readyCount = 0;
@@ -554,6 +557,7 @@ export class SyncBarrierEvaluator {
       hostStatus?.readyState === DEVICE_READY_STATES.PLAYING;
     const allNonErrorReady =
       totalCount > 0 && hostReady && readyCount + errorCount === totalCount;
+    const hasReadyParticipants = Boolean(hostReady);
 
     return {
       totalCount,
@@ -562,7 +566,8 @@ export class SyncBarrierEvaluator {
       errorCount,
       hostReady: Boolean(hostReady),
       allReady: allNonErrorReady,
-      shouldStartNow: allNonErrorReady,
+      hasReadyParticipants,
+      shouldStartNow: allNonErrorReady || (Boolean(allowPartialReady) && Boolean(hostReady)),
     };
   }
 }
