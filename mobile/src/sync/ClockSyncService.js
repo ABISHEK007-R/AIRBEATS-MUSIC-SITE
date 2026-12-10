@@ -115,7 +115,11 @@ export class ClockSyncService {
       .sort((a, b) => a.rtt - b.rtt)
       .slice(0, minK);
     const cutoffRtt = lowestSamples[lowestSamples.length - 1]?.rtt ?? rtt;
-    const isSelectedClean = this.samples.length <= 3 || rtt <= cutoffRtt + 0.5;
+    const isExtremeSpike =
+      this.samples.length >= 2 &&
+      rtt > Math.max(this.bestRttMs * 3, this.bestRttMs + 25);
+    const isSelectedClean =
+      !isExtremeSpike && (this.samples.length <= 2 || rtt <= cutoffRtt + 0.5);
 
     if (isSelectedClean) {
       this.acceptedSampleCount += 1;
@@ -126,7 +130,9 @@ export class ClockSyncService {
     const cleanRttMean =
       lowestSamples.reduce((sum, s) => sum + s.rtt, 0) / lowestSamples.length;
     const lowestRttMedianOffset = computePercentile(
-      lowestSamples.map((s) => s.offset).sort((a, b) => a - b),
+      lowestSamples
+        .map((s) => s.offset + (this.skewPpm * 1e-6) * (sampleLocalMidMs - s.tLocal))
+        .sort((a, b) => a - b),
       0.5
     );
 
