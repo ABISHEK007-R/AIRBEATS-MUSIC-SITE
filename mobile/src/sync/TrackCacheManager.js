@@ -93,14 +93,10 @@ export class TrackCacheManager {
       const { localUri } = await this.cacheBackend.ensureCached(safeTrack, {
         onProgress: (pct) => {
           if (this.activeStageSeq !== stageSeq) return;
-          const clamped = Math.min(100, Math.max(0, Math.round(Number(pct) || 0)));
-          const st =
-            clamped >= 100
-              ? CACHE_STAGE_STATES.READY_TO_SYNC
-              : CACHE_STAGE_STATES.DOWNLOADING;
+          const clamped = Math.min(99, Math.max(0, Math.round(Number(pct) || 0)));
           this.progressPct = clamped;
-          this.state = st;
-          onProgress?.(clamped, st);
+          this.state = CACHE_STAGE_STATES.DOWNLOADING;
+          onProgress?.(clamped, CACHE_STAGE_STATES.DOWNLOADING);
         },
       });
 

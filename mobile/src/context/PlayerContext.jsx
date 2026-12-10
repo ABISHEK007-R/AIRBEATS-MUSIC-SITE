@@ -479,32 +479,40 @@ export function PlayerProvider({ children }) {
       onSyncStartCachedTrack: async (track, localUri, startSec, delayMs, startPlan = null) => {
         const pre = preparedLocalRef.current;
         const waitMs = Math.max(0, Number(delayMs) || 0);
+        const durSec = track?.durationMs ? Number(track.durationMs) / 1000 : 0;
+        const boundedStartSec =
+          durSec > 0.8 ? Math.min(Math.max(0, Number(startSec) || 0), durSec - 0.5) : Math.max(0, Number(startSec) || 0);
 
         if (pre?.trackId === String(track.id)) {
           const reqSeq = playRequestSeqRef.current;
-          if (audioManager.usingNativeOboe && Number.isFinite(startPlan?.targetLocalStartEpochMs)) {
-            const startPosMs = Math.max(0, (Number(startSec) || 0) * 1000);
-            await audioManager.scheduleNativeStart(startPlan.targetLocalStartEpochMs, startPosMs);
-            clearSyncScheduleTimer();
-            syncScheduleTimerRef.current = setTimeout(async () => {
-              if (reqSeq !== playRequestSeqRef.current) return;
-              setIsPlaying(true);
-              if (track.externalSource !== 'TEST_IMPULSE') {
-                const updatedHistory = await listeningHistoryStore.record(track);
-                setRecentTracks([...updatedHistory]);
-              }
-            }, waitMs);
-            return;
+          const nativeTargetMonoMs = Number.isFinite(startPlan?.armMonoMs)
+            ? startPlan.armMonoMs
+            : startPlan?.targetLocalStartEpochMs;
+          if (audioManager.usingNativeOboe && Number.isFinite(nativeTargetMonoMs)) {
+            const startPosMs = Math.max(0, boundedStartSec * 1000);
+            const scheduledOk = await audioManager.scheduleNativeStart(nativeTargetMonoMs, startPosMs);
+            if (scheduledOk) {
+              clearSyncScheduleTimer();
+              syncScheduleTimerRef.current = setTimeout(async () => {
+                if (reqSeq !== playRequestSeqRef.current) return;
+                setIsPlaying(true);
+                if (track.externalSource !== 'TEST_IMPULSE') {
+                  const updatedHistory = await listeningHistoryStore.record(track);
+                  setRecentTracks([...updatedHistory]);
+                }
+              }, waitMs);
+              return;
+            }
           }
 
           const runResume = async () => {
             if (reqSeq !== playRequestSeqRef.current) return;
-            let liveSeekSec = Number(startSec) || 0;
+            let liveSeekSec = boundedStartSec;
             if (startPlan?.mode === 'LATE_CATCHUP_SEEK' && Number.isFinite(startPlan.startAtLocalMs)) {
-              liveSeekSec = Math.max(
-                liveSeekSec,
-                (groupSyncService.clockSync.getLocalMonotonicMs() - startPlan.startAtLocalMs) / 1000
-              );
+              const liveElapsed =
+                (groupSyncService.clockSync.getLocalMonotonicMs() - startPlan.startAtLocalMs) / 1000;
+              const unbounded = Math.max(liveSeekSec, liveElapsed);
+              liveSeekSec = durSec > 0.8 ? Math.min(unbounded, durSec - 0.5) : unbounded;
             }
             if (liveSeekSec > 0.12) {
               lastSeekTsRef.current = Date.now();
@@ -530,7 +538,7 @@ export function PlayerProvider({ children }) {
 
         await startTrackAtIndexRef.current?.([track], 0, {
           fromRemoteSync: true,
-          initialSeekSec: startSec || 0,
+          initialSeekSec: boundedStartSec,
           shouldPlay: true,
           preparedDelayMs: waitMs,
           overrideUrl: localUri,
@@ -558,9 +566,8 @@ export function PlayerProvider({ children }) {
       },
       onSyncSetPlaying: async (shouldPlay) => {
         if (!shouldPlay) clearSyncScheduleTimer();
-        if (Boolean(shouldPlay) === Boolean(isPlayingRef.current)) return;
-        const nextState = await audioManager.togglePlayPause(isPlayingRef.current);
-        setIsPlaying(nextState);
+        const nextState = await audioManager.setPlaying(Boolean(shouldPlay));
+        setIsPlaying(Boolean(nextState));
       },
       onSyncSeek: async (seekSec) => {
         lastSeekTsRef.current = Date.now();

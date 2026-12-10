@@ -486,15 +486,17 @@ class BackgroundAudioManager {
     }
   }
 
-  async togglePlayPause(currentlyPlaying) {
-    const nextPlay = !currentlyPlaying;
+  async setPlaying(shouldPlay) {
+    const nextPlay = Boolean(shouldPlay);
     this.intendedPlaying = nextPlay;
 
     if (this.usingNativeOboe && AirBeatsNative) {
       if (nextPlay) {
         const nowM = await AirBeatsNative.getMonotonicMs();
         const tele = await AirBeatsNative.getNativeAudioTelemetry().catch(() => null);
-        await AirBeatsNative.scheduleNativeSyncStart(nowM + 8, tele?.positionMs || 0);
+        if (!tele?.isPlaying) {
+          await AirBeatsNative.scheduleNativeSyncStart(nowM + 6, tele?.positionMs || 0);
+        }
       } else {
         await AirBeatsNative.pauseNativeSync();
       }
@@ -517,6 +519,10 @@ class BackgroundAudioManager {
       await this.expoSound.pauseAsync();
     }
     return nextPlay;
+  }
+
+  async togglePlayPause(currentlyPlaying) {
+    return this.setPlaying(!currentlyPlaying);
   }
 
   async seekToSeconds(seconds) {

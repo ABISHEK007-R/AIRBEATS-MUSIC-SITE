@@ -67,10 +67,14 @@ export class PlaybackTimelineScheduler {
   /**
    * Computes exact local stream start timestamp:
    *   localStartTime = hostStartTime - clockOffset - outputLatency
+   * Safely handles unconverged clocks (via hostSentEpochMs relative lead)
+   * and passed/late start timestamps (immediate elapsed-position catch-up clamped to track bounds).
    */
   resolveExecutionPlan({
     targetHostStartEpochMs,
+    hostSentEpochMs = null,
     anchorPositionMs = 0,
+    durationMs = 0,
     nowLocalMs = this.getNowMs(),
     outputLatencyMs = null,
     bufferingAllowanceMs = 0,
@@ -78,23 +82,77 @@ export class PlaybackTimelineScheduler {
     const resolvedLatencyMs = Number.isFinite(Number(outputLatencyMs))
       ? Number(outputLatencyMs)
       : Number(this.outputLatencyService?.getTotalOutputLatencyMs?.() || 0);
+    const trackDurMs = Math.max(0, Number(durationMs) || 0);
+    const clampPosMs = (rawMs) => {
+      const floored = Math.max(0, rawMs);
+      if (trackDurMs > 800) {
+        return Math.min(floored, Math.max(0, trackDurMs - 500));
+      }
+      return floored;
+    };
+    const oneWayRttMs = Math.min(60, Math.round((this.clockSync.getRttMs() || 10) / 2));
 
     if (!Number.isFinite(Number(targetHostStartEpochMs))) {
+      const startPosMs = clampPosMs(anchorPositionMs);
       return {
-        mode: 'IMMEDIATE',
+        mode: 'LATE_CATCHUP_SEEK',
         targetLocalStartEpochMs: nowLocalMs,
         startAtLocalMs: nowLocalMs,
+        armMonoMs: nowLocalMs + 6,
         waitMs: 0,
-        startPositionSec: Math.max(0, anchorPositionMs / 1000),
+        startPositionSec: startPosMs / 1000,
         lateByMs: 0,
         outputLatencyMs: resolvedLatencyMs,
       };
     }
 
-    const offsetAtNowMs = this.clockSync.getOffsetMs(nowLocalMs);
-    const targetLocalStartEpochMs =
-      Number(targetHostStartEpochMs) - offsetAtNowMs - resolvedLatencyMs;
+    const converged =
+      typeof this.clockSync.hasConverged === 'function'
+        ? this.clockSync.hasConverged()
+        : (this.clockSync.sampleCount || 0) > 0;
+
+    let targetLocalStartEpochMs;
+    if (converged) {
+      const offsetAtNowMs = this.clockSync.getOffsetMs(nowLocalMs);
+      targetLocalStartEpochMs =
+        Number(targetHostStartEpochMs) - offsetAtNowMs - resolvedLatencyMs;
+    } else if (Number.isFinite(Number(hostSentEpochMs))) {
+      // Clock offset not yet measured: never subtract 0 between mismatched boot clocks.
+      // Schedule from the relative lead time remaining on the host packet.
+      const hostRelativeLeadMs = Number(targetHostStartEpochMs) - Number(hostSentEpochMs);
+      targetLocalStartEpochMs =
+        nowLocalMs + hostRelativeLeadMs - oneWayRttMs - resolvedLatencyMs;
+    } else {
+      const startPosMs = clampPosMs(anchorPositionMs);
+      return {
+        mode: 'LATE_CATCHUP_SEEK',
+        targetLocalStartEpochMs: nowLocalMs,
+        startAtLocalMs: nowLocalMs,
+        armMonoMs: nowLocalMs + 6,
+        waitMs: 0,
+        startPositionSec: startPosMs / 1000,
+        lateByMs: 0,
+        outputLatencyMs: resolvedLatencyMs,
+      };
+    }
+
     const remainingMs = targetLocalStartEpochMs - nowLocalMs;
+    const maxScheduleHorizonMs = Math.max(15000, (this.policy.maxLeadMs || 1500) * 6);
+
+    // Guard against bogus far-future timestamps (e.g., wall-clock vs monotonic epoch mismatch)
+    if (remainingMs > maxScheduleHorizonMs) {
+      const startPosMs = clampPosMs(anchorPositionMs);
+      return {
+        mode: 'LATE_CATCHUP_SEEK',
+        targetLocalStartEpochMs: nowLocalMs,
+        startAtLocalMs: nowLocalMs,
+        armMonoMs: nowLocalMs + 6,
+        waitMs: 0,
+        startPositionSec: startPosMs / 1000,
+        lateByMs: 0,
+        outputLatencyMs: resolvedLatencyMs,
+      };
+    }
 
     if (remainingMs >= this.policy.minArmLeadMs) {
       const waitMs = Math.max(0, Math.round(remainingMs - this.policy.decoderWarmOffsetMs));
@@ -102,35 +160,25 @@ export class PlaybackTimelineScheduler {
         mode: 'SCHEDULED',
         targetLocalStartEpochMs,
         startAtLocalMs: targetLocalStartEpochMs,
+        armMonoMs: targetLocalStartEpochMs,
         waitMs,
-        startPositionSec: Math.max(0, anchorPositionMs / 1000),
+        startPositionSec: clampPosMs(anchorPositionMs) / 1000,
         lateByMs: 0,
         outputLatencyMs: resolvedLatencyMs,
       };
     }
 
     const lateByMs = Math.max(0, Math.round(nowLocalMs - targetLocalStartEpochMs));
-    if (lateByMs > this.policy.maxLateRecoveryMs) {
-      return {
-        mode: 'STALE_WAIT_NEXT',
-        targetLocalStartEpochMs,
-        startAtLocalMs: targetLocalStartEpochMs,
-        waitMs: 0,
-        startPositionSec: Math.max(0, anchorPositionMs / 1000),
-        lateByMs,
-        outputLatencyMs: resolvedLatencyMs,
-      };
-    }
-
-    const oneWayRttMs = Math.min(60, Math.round((this.clockSync.getRttMs() || 10) / 2));
-    const elapsedPosMs = Math.max(
-      0,
-      anchorPositionMs + lateByMs + oneWayRttMs + bufferingAllowanceMs
+    const boundedLateMs =
+      lateByMs > this.policy.maxLateRecoveryMs && trackDurMs === 0 ? 0 : lateByMs;
+    const elapsedPosMs = clampPosMs(
+      anchorPositionMs + boundedLateMs + oneWayRttMs + bufferingAllowanceMs
     );
     return {
       mode: 'LATE_CATCHUP_SEEK',
       targetLocalStartEpochMs,
       startAtLocalMs: targetLocalStartEpochMs,
+      armMonoMs: nowLocalMs + 6,
       waitMs: 0,
       startPositionSec: elapsedPosMs / 1000,
       lateByMs,

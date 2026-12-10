@@ -244,6 +244,10 @@ export class ClockSyncService {
     }
   }
 
+  hasConverged() {
+    return this.sampleCount > 0;
+  }
+
   getOffsetMs(atLocalMs = this.getLocalMonotonicMs()) {
     if (this.sampleCount === 0) return 0;
     const dtMs = atLocalMs - this.lastFilterLocalMs;
