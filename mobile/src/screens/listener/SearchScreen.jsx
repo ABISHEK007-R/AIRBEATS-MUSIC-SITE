@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -18,22 +18,32 @@ import {
   LivingAmbientBackdrop,
 } from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
+import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { extractPrimaryArtist } from '../../services/openCatalogService';
 import { getCountryDisplayName } from '../../services/locationStore';
+import { searchHistoryStore } from '../../services/searchHistoryStore';
 import { COLORS, RADII } from '../../theme/colors';
 
 export function SearchScreen({ navigation }) {
   const { location, setPickerVisible } = useLocation();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+  const { isOffline, isSlowConnection, downstreamKbps } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
   const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [recentSearches, setRecentSearches] = useState([]);
+  const searchSeqRef = useRef(0);
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    searchHistoryStore.load().then(setRecentSearches).catch(() => {});
+  }, []);
 
   const quickTags = useMemo(
     () => [
@@ -47,27 +57,70 @@ export function SearchScreen({ navigation }) {
     [location.musicTag]
   );
 
+  const runSearch = useCallback(
+    async (rawText, { recordHistory = false } = {}) => {
+      const trimmed = rawText.trim();
+      abortRef.current?.abort?.();
+      if (!trimmed) {
+        setResults([]);
+        setSearching(false);
+        return;
+      }
+
+      searchSeqRef.current += 1;
+      const seq = searchSeqRef.current;
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setSearching(true);
+      try {
+        const data = await musicApi.search(trimmed, 22, location, { signal: controller.signal });
+        if (seq !== searchSeqRef.current) return;
+        setResults(data);
+        if (recordHistory || (data.length > 0 && trimmed.length >= 2)) {
+          searchHistoryStore.recordQuery(trimmed).then(setRecentSearches).catch(() => {});
+        }
+      } catch {
+        if (seq === searchSeqRef.current) setResults([]);
+      } finally {
+        if (seq === searchSeqRef.current) setSearching(false);
+      }
+    },
+    [location]
+  );
+
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
+      abortRef.current?.abort?.();
       setResults([]);
+      setSearching(false);
       return undefined;
     }
 
-    const handle = setTimeout(async () => {
-      setSearching(true);
-      try {
-        const data = await musicApi.search(trimmed, 22, location);
-        setResults(data);
-      } catch {
-        setResults([]);
-      } finally {
-        setSearching(false);
-      }
-    }, 300);
+    const delayMs = isSlowConnection ? 520 : 400;
+    const handle = setTimeout(() => {
+      runSearch(trimmed, { recordHistory: true });
+    }, delayMs);
 
     return () => clearTimeout(handle);
-  }, [query, location]);
+  }, [query, isSlowConnection, runSearch]);
+
+  const handleSelectHistory = useCallback(
+    (term) => {
+      setQuery(term);
+      searchHistoryStore.recordQuery(term).then(setRecentSearches).catch(() => {});
+    },
+    []
+  );
+
+  const handleRemoveHistoryItem = useCallback((term) => {
+    searchHistoryStore.removeQuery(term).then(setRecentSearches).catch(() => {});
+  }, []);
+
+  const handleClearHistory = useCallback(() => {
+    searchHistoryStore.clearAll().then(setRecentSearches).catch(() => {});
+  }, []);
 
   const matchedAuthorName = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
@@ -100,10 +153,12 @@ export function SearchScreen({ navigation }) {
           <Ionicons name="search" size={18} color={COLORS.primaryGlow} />
           <TextInput
             style={styles.input}
-            placeholder="Songs, artists, or albums"
+            placeholder={isOffline ? 'Search your downloaded songs' : 'Songs, artists, or albums'}
             placeholderTextColor={COLORS.textSubtle}
             value={query}
             onChangeText={setQuery}
+            onSubmitEditing={() => runSearch(query, { recordHistory: true })}
+            returnKeyType="search"
             autoCapitalize="none"
           />
           {query.length > 0 && (
@@ -112,6 +167,21 @@ export function SearchScreen({ navigation }) {
             </TouchableOpacity>
           )}
         </AcrylicCard>
+
+        {(isOffline || isSlowConnection) && (
+          <View style={styles.netStrip}>
+            <Ionicons
+              name={isOffline ? 'cloud-offline-outline' : 'speedometer-outline'}
+              size={13}
+              color={isOffline ? COLORS.gold : COLORS.primaryGlow}
+            />
+            <Text style={styles.netStripText}>
+              {isOffline
+                ? 'Offline Mode • Showing locally downloaded songs'
+                : `Adaptive Slow-Network Mode (${downstreamKbps || '<400'} kbps)`}
+            </Text>
+          </View>
+        )}
 
         <ScrollView
           horizontal
@@ -124,7 +194,7 @@ export function SearchScreen({ navigation }) {
               <FluidPressable
                 key={tag}
                 style={[styles.tagPill, active && styles.tagPillActive]}
-                onPress={() => setQuery(tag)}
+                onPress={() => handleSelectHistory(tag)}
               >
                 <Text style={[styles.tagText, active && styles.tagTextActive]}>{tag}</Text>
               </FluidPressable>
@@ -136,11 +206,18 @@ export function SearchScreen({ navigation }) {
       {searching ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={COLORS.primary} />
+          <Text style={styles.searchingHint}>
+            {isSlowConnection ? 'Optimizing fetch for slow network...' : 'Searching catalog...'}
+          </Text>
         </View>
       ) : (
         <FlatList
           data={results}
           keyExtractor={(item, idx) => `${item.id}-${idx}`}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews
           contentContainerStyle={[
             styles.list,
             { paddingBottom: currentTrack ? 172 : 104 },
@@ -173,24 +250,66 @@ export function SearchScreen({ navigation }) {
             ) : null
           }
           ListEmptyComponent={
-            <AcrylicCard style={styles.emptyBox}>
-              <Ionicons name="search-outline" size={30} color={COLORS.primaryGlow} />
-              <Text style={styles.emptyTitle}>
-                {query.trim() ? 'No matching full tracks' : `Search ${location.state}`}
-              </Text>
-              <Text style={styles.empty}>
-                {query.trim()
-                  ? 'Try another song title or artist name.'
-                  : 'Tap any mood capsule above or search your favorite artist.'}
-              </Text>
-            </AcrylicCard>
+            !query.trim() && recentSearches.length > 0 ? (
+              <AcrylicCard style={styles.historyCard}>
+                <View style={styles.historyHeader}>
+                  <Text style={styles.historyTitle}>Recently Searched</Text>
+                  <TouchableOpacity onPress={handleClearHistory}>
+                    <Text style={styles.clearAllText}>Clear All</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {recentSearches.map((term) => (
+                  <View key={term} style={styles.historyRow}>
+                    <TouchableOpacity
+                      style={styles.historyTermBtn}
+                      onPress={() => handleSelectHistory(term)}
+                    >
+                      <Ionicons name="time-outline" size={16} color={COLORS.textMuted} />
+                      <Text style={styles.historyTermText} numberOfLines={1}>
+                        {term}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleRemoveHistoryItem(term)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons name="close" size={16} color={COLORS.textSubtle} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </AcrylicCard>
+            ) : (
+              <AcrylicCard style={styles.emptyBox}>
+                <Ionicons name="search-outline" size={30} color={COLORS.primaryGlow} />
+                <Text style={styles.emptyTitle}>
+                  {query.trim()
+                    ? isOffline
+                      ? 'No matching downloaded songs'
+                      : 'No matching full tracks'
+                    : `Search ${location.state}`}
+                </Text>
+                <Text style={styles.empty}>
+                  {query.trim()
+                    ? isOffline
+                      ? 'Connect to the internet or try searching one of your offline tracks.'
+                      : 'Try another song title or artist name.'
+                    : 'Tap any mood capsule above or search your favorite artist.'}
+                </Text>
+              </AcrylicCard>
+            )
           }
           renderItem={({ item }) => (
             <TrackRow
               track={item}
               isActive={currentTrack?.id === item.id}
               isFavorite={isFavorite(item.id)}
-              onPlay={(t) => playTrack(t, [t], { source: 'search' })}
+              onPlay={(t) => {
+                if (query.trim()) {
+                  searchHistoryStore.recordQuery(query.trim()).then(setRecentSearches).catch(() => {});
+                }
+                playTrack(t, [t], { source: 'search' });
+              }}
               onToggleFavorite={toggleFavorite}
               onAddToPlaylist={openAddToPlaylist}
             />
@@ -258,7 +377,38 @@ const styles = StyleSheet.create({
   },
   tagText: { color: COLORS.textMuted, fontSize: 12.5, fontWeight: '600' },
   tagTextActive: { color: COLORS.ctaText, fontWeight: '700' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
+  searchingHint: { color: COLORS.textMuted, fontSize: 12.5 },
+  netStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surface,
+  },
+  netStripText: { color: COLORS.textMuted, fontSize: 11.5, fontWeight: '600' },
+  historyCard: { padding: 14, gap: 6, marginTop: 4 },
+  historyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  historyTitle: { color: COLORS.text, fontSize: 14.5, fontWeight: '800' },
+  clearAllText: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '700' },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderSubtle,
+    gap: 10,
+  },
+  historyTermBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  historyTermText: { color: COLORS.text, fontSize: 14, fontWeight: '500', flexShrink: 1 },
   list: { paddingHorizontal: 16 },
   authorBanner: {
     flexDirection: 'row',

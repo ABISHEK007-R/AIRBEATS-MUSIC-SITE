@@ -22,6 +22,7 @@ import {
 } from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useAuth } from '../../context/AuthContext';
+import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
@@ -69,6 +70,7 @@ function AuthorAvatar({ imageUrl, name }) {
 
 export function HomeScreen({ navigation }) {
   const { isAdmin, setAdminPreviewListenerMode } = useAuth();
+  const { isOffline, isSlowConnection, downstreamKbps } = useDownloads();
   const { location, setPickerVisible } = useLocation();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { currentTrack, recentTracks, playTrack } = usePlayer();
@@ -94,13 +96,15 @@ export function HomeScreen({ navigation }) {
         setTopTracks(locationHits);
         setVisibleCount(HOME_PAGE_CHUNK);
       } catch {
-        Alert.alert('Notice', 'Unable to load tracks right now.');
+        if (!isOffline) {
+          Alert.alert('Notice', 'Unable to load tracks right now.');
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [location]
+    [location, isOffline]
   );
 
   useEffect(() => {
@@ -364,6 +368,21 @@ export function HomeScreen({ navigation }) {
         </View>
       </View>
 
+      {(isOffline || isSlowConnection) && (
+        <View style={styles.netStatusStrip}>
+          <Ionicons
+            name={isOffline ? 'cloud-offline-outline' : 'speedometer-outline'}
+            size={13}
+            color={isOffline ? COLORS.gold : COLORS.primaryGlow}
+          />
+          <Text style={styles.netStatusText} numberOfLines={1}>
+            {isOffline
+              ? 'Offline Mode • Downloaded songs in Library remain playable'
+              : `Slow Network Mode (${downstreamKbps || '<400'} kbps) • Adaptive fetch active`}
+          </Text>
+        </View>
+      )}
+
       {loading ? (
         <View style={styles.loaderWrap}>
           <ActivityIndicator size="large" color={COLORS.primary} />
@@ -380,9 +399,9 @@ export function HomeScreen({ navigation }) {
             styles.listContent,
             { paddingBottom: currentTrack ? 172 : 104 },
           ]}
-          initialNumToRender={12}
-          maxToRenderPerBatch={12}
-          windowSize={7}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={5}
           removeClippedSubviews
           refreshControl={
             <RefreshControl
@@ -407,6 +426,25 @@ export function HomeScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
+  netStatusStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginHorizontal: 18,
+    marginBottom: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  netStatusText: {
+    flex: 1,
+    color: COLORS.textMuted,
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

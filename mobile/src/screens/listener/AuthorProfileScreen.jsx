@@ -184,9 +184,9 @@ export function AuthorProfileScreen({ route, navigation }) {
           { paddingBottom: currentTrack ? 172 : 104 },
         ]}
         ListHeaderComponent={listHeader}
-        initialNumToRender={12}
-        maxToRenderPerBatch={12}
-        windowSize={7}
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={5}
         removeClippedSubviews
         onEndReachedThreshold={0.4}
         onEndReached={hasMore ? handleLoadMore : undefined}

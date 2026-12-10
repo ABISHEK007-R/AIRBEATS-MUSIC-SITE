@@ -11,6 +11,7 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
@@ -390,23 +391,77 @@ class AirBeatsProgressiveDownloader(
     return best
   }
 
+  private fun isPrivateLanIp(rawIp: String): Boolean {
+    val parts = rawIp.trim().split(".")
+    if (parts.size != 4) return false
+    val nums = parts.map { it.toIntOrNull() ?: return false }
+    if (nums.any { it < 0 || it > 255 }) return false
+    val a = nums[0]
+    val b = nums[1]
+    return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+  }
+
   private fun tryFetchChunkFromPeer(entry: DownloadEntry, peer: PeerChunkState): Boolean {
-    var conn: HttpURLConnection? = null
+    if (!isPrivateLanIp(peer.ip)) return false
+    var socket: Socket? = null
     try {
       val offset = entry.bytesWritten
-      val url = URL("http://${peer.ip}:${peer.port}/chunk/${entry.key}?start=$offset&len=$PEER_CHUNK_SIZE")
-      conn = (url.openConnection() as HttpURLConnection).apply {
-        connectTimeout = PEER_CONNECT_TIMEOUT_MS
-        readTimeout = PEER_READ_TIMEOUT_MS
-        setRequestProperty("X-AirBeats-Session", getActiveSessionId())
+      socket = Socket()
+      socket.connect(InetSocketAddress(peer.ip, peer.port), PEER_CONNECT_TIMEOUT_MS)
+      socket.soTimeout = PEER_READ_TIMEOUT_MS
+
+      val req = StringBuilder()
+        .append("GET /chunk/${entry.key}?start=$offset&len=$PEER_CHUNK_SIZE HTTP/1.1\r\n")
+        .append("Host: ${peer.ip}:${peer.port}\r\n")
+        .append("X-AirBeats-Session: ${getActiveSessionId()}\r\n")
+        .append("Connection: close\r\n\r\n")
+        .toString()
+      val os = socket.getOutputStream()
+      os.write(req.toByteArray(StandardCharsets.US_ASCII))
+      os.flush()
+
+      val inp = BufferedInputStream(socket.getInputStream(), 16384)
+      val hdrBuf = ByteArrayOutputStream()
+      var matched = 0
+      while (hdrBuf.size() < 8192) {
+        val b = inp.read()
+        if (b < 0) break
+        hdrBuf.write(b)
+        val ch = b.toChar()
+        matched = when (matched) {
+          0 -> if (ch == '\r') 1 else 0
+          1 -> if (ch == '\n') 2 else if (ch == '\r') 1 else 0
+          2 -> if (ch == '\r') 3 else 0
+          3 -> if (ch == '\n') 4 else if (ch == '\r') 1 else 0
+          else -> 0
+        }
+        if (matched == 4) break
       }
-      if (conn.responseCode != 200) {
+
+      val headerText = hdrBuf.toString(StandardCharsets.US_ASCII.name())
+      val lines = headerText.split("\r\n")
+      val statusParts = lines.firstOrNull()?.split(" ") ?: return false
+      val statusCode = statusParts.getOrNull(1)?.toIntOrNull() ?: 0
+      if (statusCode != 200) {
         peer.cooldownUntilMs = System.currentTimeMillis() + 5000L
         return false
       }
 
-      val expectedCrc = conn.getHeaderField("X-Chunk-Crc32")?.toLongOrNull() ?: -1L
-      val peerTotal = conn.getHeaderField("X-Track-Total-Bytes")?.toLongOrNull() ?: -1L
+      var expectedCrc = -1L
+      var peerTotal = -1L
+      var contentLen = -1
+      for (line in lines.drop(1)) {
+        val colon = line.indexOf(':')
+        if (colon <= 0) continue
+        val hName = line.substring(0, colon).trim().lowercase(Locale.US)
+        val hVal = line.substring(colon + 1).trim()
+        when (hName) {
+          "x-chunk-crc32" -> expectedCrc = hVal.toLongOrNull() ?: -1L
+          "x-track-total-bytes" -> peerTotal = hVal.toLongOrNull() ?: -1L
+          "content-length" -> contentLen = hVal.toIntOrNull() ?: -1
+        }
+      }
+
       if (entry.expectedBytes <= 0L && peerTotal > 4096L && peerTotal <= MAX_FILE_BYTES) {
         entry.expectedBytes = peerTotal
       } else if (entry.expectedBytes <= 0L && peer.expectedBytes > 4096L) {
@@ -414,14 +469,16 @@ class AirBeatsProgressiveDownloader(
       }
 
       val baos = ByteArrayOutputStream()
-      conn.inputStream.use { inp ->
-        val buf = ByteArray(16384)
-        var n = inp.read(buf)
-        while (n > 0) {
-          baos.write(buf, 0, n)
-          n = inp.read(buf)
-        }
+      val buf = ByteArray(16384)
+      var remaining = if (contentLen > 0) contentLen else PEER_CHUNK_SIZE
+      while (remaining > 0) {
+        val toRead = minOf(buf.size, remaining)
+        val n = inp.read(buf, 0, toRead)
+        if (n <= 0) break
+        baos.write(buf, 0, n)
+        remaining -= n
       }
+
       val chunk = baos.toByteArray()
       if (chunk.isEmpty()) return false
       if (expectedCrc >= 0L) {
@@ -444,7 +501,10 @@ class AirBeatsProgressiveDownloader(
       peer.cooldownUntilMs = System.currentTimeMillis() + 5000L
       return false
     } finally {
-      conn?.disconnect()
+      try {
+        socket?.close()
+      } catch (_: Exception) {
+      }
     }
   }
 

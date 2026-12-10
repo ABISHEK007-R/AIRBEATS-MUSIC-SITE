@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MiniPlayer } from '../components/MiniPlayer';
 import { NowPlayingModal } from '../components/NowPlayingModal';
 import { AuthorProfileScreen } from '../screens/listener/AuthorProfileScreen';
+import { DownloadsScreen } from '../screens/listener/DownloadsScreen';
 import { FavoritesScreen } from '../screens/listener/FavoritesScreen';
 import { HomeScreen } from '../screens/listener/HomeScreen';
 import { LibraryScreen } from '../screens/listener/LibraryScreen';
@@ -79,6 +80,11 @@ function LibraryNavigator() {
         name="PlaylistDetail"
         component={PlaylistDetailScreen}
         options={{ title: 'Playlist' }}
+      />
+      <LibraryStack.Screen
+        name="Downloads"
+        component={DownloadsScreen}
+        options={{ title: 'Downloaded Songs' }}
       />
       <LibraryStack.Screen
         name="Favorites"

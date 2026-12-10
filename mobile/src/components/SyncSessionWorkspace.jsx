@@ -500,16 +500,18 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                     style={styles.scanPill}
                     onPress={isScanning ? () => stopDiscovery().catch(() => {}) : runDiscoveryScan}
                   >
-                    {loadingNet || isScanning ? (
-                      <ActivityIndicator size="small" color={COLORS.syncAccent} />
-                    ) : (
-                      <Ionicons name="refresh" size={14} color={COLORS.syncAccent} />
-                    )}
+                    <View style={styles.scanIconBox}>
+                      {loadingNet || isScanning ? (
+                        <ActivityIndicator size="small" color={COLORS.syncAccent} />
+                      ) : (
+                        <Ionicons name="refresh" size={14} color={COLORS.syncAccent} />
+                      )}
+                    </View>
                     <Text style={styles.scanPillText}>{isScanning ? 'Scanning...' : 'Rescan'}</Text>
                   </FluidPressable>
                 </View>
 
-                <Text style={styles.panelCopy}>
+                <Text style={styles.panelCopy} numberOfLines={1}>
                   Wi-Fi: {netState?.wifiConnected ? `Connected (${netState.localIp || 'LAN'})` : 'Join the Host’s Hotspot Wi-Fi first.'}
                 </Text>
 
@@ -521,38 +523,42 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   <Text style={styles.secondaryPillText}>Open Wi-Fi Settings</Text>
                 </FluidPressable>
 
-                {discoveredHosts.length > 0 ? (
-                  <View style={{ gap: 8 }}>
-                    {discoveredHosts.map((host) => {
-                      const active =
-                        selectedAddress === host.address || manualHostIp === host.address;
-                      return (
-                        <FluidPressable
-                          key={host.address}
-                          style={[styles.hostRow, active && styles.hostRowActive]}
-                          onPress={() => handleSelectHost(host)}
-                        >
-                          <Ionicons
-                            name={host.beaconVerified ? 'radio' : 'wifi'}
-                            size={18}
-                            color={active ? COLORS.syncAccent : COLORS.textMuted}
-                          />
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.hostName}>{host.hostName}</Text>
-                            <Text style={styles.hostAddr}>{host.address}</Text>
-                          </View>
-                          <Text style={styles.hostTypeBadge}>
-                            {host.beaconVerified ? host.sessionId || 'Verified' : 'Gateway'}
-                          </Text>
-                        </FluidPressable>
-                      );
-                    })}
-                  </View>
-                ) : (
-                  <Text style={styles.mutedCenter}>
-                    {isScanning ? 'Listening for Host beacon over LAN...' : 'No Host beacon detected yet.'}
-                  </Text>
-                )}
+                <View style={styles.discoveryStage}>
+                  {discoveredHosts.length > 0 ? (
+                    <View style={{ gap: 8 }}>
+                      {discoveredHosts.map((host) => {
+                        const active =
+                          selectedAddress === host.address || manualHostIp === host.address;
+                        return (
+                          <FluidPressable
+                            key={host.address}
+                            style={[styles.hostRow, active && styles.hostRowActive]}
+                            onPress={() => handleSelectHost(host)}
+                          >
+                            <Ionicons
+                              name={host.beaconVerified ? 'radio' : 'wifi'}
+                              size={18}
+                              color={active ? COLORS.syncAccent : COLORS.textMuted}
+                            />
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.hostName}>{host.hostName}</Text>
+                              <Text style={styles.hostAddr}>{host.address}</Text>
+                            </View>
+                            <Text style={styles.hostTypeBadge}>
+                              {host.beaconVerified ? host.sessionId || 'Verified' : 'Gateway'}
+                            </Text>
+                          </FluidPressable>
+                        );
+                      })}
+                    </View>
+                  ) : (
+                    <View style={styles.discoveryEmptyWrap}>
+                      <Text style={styles.mutedCenter}>
+                        {isScanning ? 'Listening for Host beacon over LAN...' : 'No Host beacon detected yet.'}
+                      </Text>
+                    </View>
+                  )}
+                </View>
 
                 <TextInput
                   style={styles.input}
@@ -1060,8 +1066,28 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: COLORS.syncMuted,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    height: 30,
     borderRadius: RADII.pill,
+  },
+  scanIconBox: {
+    width: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discoveryStage: {
+    minHeight: 74,
+    justifyContent: 'center',
+  },
+  discoveryEmptyWrap: {
+    minHeight: 68,
+    borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    backgroundColor: COLORS.bgDeep,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 14,
   },
   scanPillText: { color: COLORS.syncAccent, fontSize: 12, fontWeight: '700' },
   hostRow: {

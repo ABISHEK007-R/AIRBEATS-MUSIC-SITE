@@ -5,6 +5,8 @@ import { useLocation } from './LocationContext';
 import { audioManager } from '../services/audioManager';
 import { groupSyncService } from '../services/groupSyncService';
 import { listeningHistoryStore } from '../services/listeningHistoryStore';
+import { networkHealthService } from '../services/networkHealthService';
+import { offlineDownloadManager } from '../services/offlineDownloadManager';
 import { extractPrimaryArtist, getBaseSongKey } from '../services/openCatalogService';
 import { mediaSafety } from '../utils/mediaSafety';
 import {
@@ -50,13 +52,6 @@ export function PlayerProvider({ children }) {
   const currentTrackRef = useRef(null);
   currentTrackRef.current = currentTrack;
 
-  useEffect(() => {
-    listeningHistoryStore.load().then(setRecentTracks).catch(() => {});
-    return () => {
-      clearSyncScheduleTimer();
-    };
-  }, [clearSyncScheduleTimer]);
-
   const prefetchedSmartNextRef = useRef({ forTrackId: null, nextTrack: null });
   const syncScheduleTimerRef = useRef(null);
 
@@ -67,9 +62,20 @@ export function PlayerProvider({ children }) {
     }
   }, []);
 
+  useEffect(() => {
+    listeningHistoryStore.load().then(setRecentTracks).catch(() => {});
+    return () => {
+      clearSyncScheduleTimer();
+    };
+  }, [clearSyncScheduleTimer]);
+
   const prefetchNextTrack = useCallback((list, index, reqSeq) => {
     const candidate = list?.[index + 1];
     if (candidate?.playbackUrl) {
+      const localAvailable = offlineDownloadManager.getLocalUriSync(candidate);
+      if (!localAvailable && !networkHealthService.shouldPrefetchRemoteAudio() && groupSyncService.status !== 'HOSTING') {
+        return;
+      }
       musicApi
         .getStreamAccess(candidate)
         .then((res) => {
@@ -83,6 +89,7 @@ export function PlayerProvider({ children }) {
 
     const current = list?.[index];
     if (!current || groupSyncService.status === 'CONNECTED') return;
+    if (networkHealthService.isOffline) return;
 
     const recentTitles = recentTracksRef.current.map((t) => t.title).filter(Boolean);
     const excluded = new Set([current.title, getBaseSongKey(current.title), ...recentTitles].filter(Boolean));
@@ -133,9 +140,18 @@ export function PlayerProvider({ children }) {
         isBuffering: true,
       });
 
+      let markedRemoteActive = false;
       try {
-        const resolvedUrl = overrideUrl || (await musicApi.getStreamAccess(target)).streamUrl;
+        const access = overrideUrl
+          ? { streamUrl: overrideUrl, isLocalOffline: String(overrideUrl).startsWith('file://') }
+          : await musicApi.getStreamAccess(target);
+        const resolvedUrl = access.streamUrl;
         if (reqSeq !== playRequestSeqRef.current) return;
+
+        if (!access.isLocalOffline) {
+          networkHealthService.setRemotePlaybackActive(true);
+          markedRemoteActive = true;
+        }
 
         setGrantedQualityKbps(target.audioQualityKbps || 320);
 
@@ -263,11 +279,32 @@ export function PlayerProvider({ children }) {
         setRecentTracks([...updatedHistory]);
       } catch (err) {
         if (reqSeq !== playRequestSeqRef.current) return;
+        // Seamless offline queue resilience: if playing a multi-track list / playlist offline,
+        // skip to the next locally downloaded track instead of crashing on an uncached item.
+        if (!fromRemoteSync && list.length > 1) {
+          await offlineDownloadManager.init().catch(() => {});
+          for (let offset = 1; offset < list.length; offset += 1) {
+            const nextIdx = (index + offset) % list.length;
+            const cand = list[nextIdx];
+            if (cand && offlineDownloadManager.getLocalUriSync(cand)) {
+              await startTrackAtIndexRef.current?.(list, nextIdx, {
+                fromRemoteSync: false,
+                initialSeekSec: 0,
+                shouldPlay,
+              });
+              return;
+            }
+          }
+        }
         setIsPlaying(false);
         setProgressState((prev) => ({ ...prev, isBuffering: false }));
         if (!fromRemoteSync) {
           const msg = err.response?.data?.message || err.message || 'Unable to stream this track.';
           Alert.alert('Playback Error', msg);
+        }
+      } finally {
+        if (markedRemoteActive) {
+          networkHealthService.setRemotePlaybackActive(false);
         }
       }
     },

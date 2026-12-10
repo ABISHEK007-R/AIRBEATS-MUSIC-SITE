@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
 import {
+  Alert,
   FlatList,
   StyleSheet,
   Text,
@@ -13,25 +14,55 @@ import {
   LivingAmbientBackdrop,
 } from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
+import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { COLORS, RADII } from '../../theme/colors';
 
 export function FavoritesScreen({ navigation }) {
   const { favorites, isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+  const { isOffline, isDownloaded, getMissingPlaylistInfo, downloadMissingPlaylist } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
 
+  const downloadedFavs = favorites.filter((t) => isDownloaded(t));
+  const missingInfo = getMissingPlaylistInfo({ tracks: favorites });
+  const missingCount = missingInfo.missingTracks.length;
+
   const handlePlayAll = useCallback(() => {
-    if (favorites.length > 0) {
-      playTrack(favorites[0], favorites);
+    if (favorites.length === 0) return;
+    if (isOffline) {
+      if (downloadedFavs.length === 0) {
+        Alert.alert('Offline', 'No favorite songs are downloaded yet.');
+        return;
+      }
+      playTrack(downloadedFavs[0], downloadedFavs);
+      return;
     }
-  }, [favorites, playTrack]);
+    playTrack(favorites[0], favorites);
+  }, [favorites, downloadedFavs, isOffline, playTrack]);
 
   const handleShufflePlay = useCallback(() => {
-    if (favorites.length === 0) return;
-    const shuffled = [...favorites].sort(() => Math.random() - 0.5);
+    const pool = isOffline ? downloadedFavs : favorites;
+    if (pool.length === 0) {
+      Alert.alert('Offline', 'No downloaded favorites available right now.');
+      return;
+    }
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
     playTrack(shuffled[0], shuffled);
-  }, [favorites, playTrack]);
+  }, [favorites, downloadedFavs, isOffline, playTrack]);
+
+  const handleDownloadMissingFavs = useCallback(async () => {
+    if (missingCount === 0) return;
+    if (isOffline) {
+      Alert.alert('Offline', 'Connect to internet to download favorite tracks.');
+      return;
+    }
+    const stats = await downloadMissingPlaylist({ tracks: favorites });
+    Alert.alert(
+      'Downloads Queued',
+      `Queued ${stats.queuedCount} favorite tracks (${stats.skippedDownloadedCount} already downloaded).`
+    );
+  }, [missingCount, isOffline, downloadMissingPlaylist, favorites]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>
@@ -53,11 +84,22 @@ export function FavoritesScreen({ navigation }) {
           <View style={styles.actionBar}>
             <FluidPressable style={styles.playAllBtn} onPress={handlePlayAll}>
               <Ionicons name="play" size={16} color={COLORS.ctaText} />
-              <Text style={styles.playAllText}>Play All</Text>
+              <Text style={styles.playAllText}>{isOffline ? `Offline (${downloadedFavs.length})` : 'Play All'}</Text>
             </FluidPressable>
             <FluidPressable style={styles.shuffleBtn} onPress={handleShufflePlay}>
               <Ionicons name="shuffle" size={17} color={COLORS.text} />
               <Text style={styles.shuffleText}>Shuffle</Text>
+            </FluidPressable>
+            <FluidPressable
+              style={[styles.dlBtn, missingCount === 0 && styles.dlDoneBtn]}
+              disabled={missingCount === 0}
+              onPress={handleDownloadMissingFavs}
+            >
+              <Ionicons
+                name={missingCount === 0 ? 'checkmark-done' : 'arrow-down-circle-outline'}
+                size={18}
+                color={missingCount === 0 ? COLORS.syncAccent : COLORS.text}
+              />
             </FluidPressable>
           </View>
         )}
@@ -152,6 +194,20 @@ const styles = StyleSheet.create({
     height: 44,
   },
   shuffleText: { color: COLORS.text, fontSize: 14, fontWeight: '600' },
+  dlBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dlDoneBtn: {
+    backgroundColor: COLORS.syncMuted,
+    borderColor: COLORS.syncBorder,
+  },
   list: { paddingHorizontal: 14 },
   emptyBox: {
     alignItems: 'center',

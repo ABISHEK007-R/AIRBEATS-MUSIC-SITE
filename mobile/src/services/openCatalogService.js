@@ -15,6 +15,8 @@ import {
 } from '../utils/trackIntelligence';
 import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
 import { locationTop10Store } from './locationTop10Store';
+import { networkHealthService } from './networkHealthService';
+import { offlineDownloadManager } from './offlineDownloadManager';
 import { playlistStore } from './playlistStore';
 
 const searchResultCache = new Map();
@@ -130,12 +132,66 @@ const STARTER_TRACKS = [
 const trackCache = new Map(STARTER_TRACKS.map((t) => [t.id, t]));
 
 const safeExternalHttp = axios.create({
-  timeout: 5500,
+  timeout: 6000,
   maxContentLength: 2500000,
   maxBodyLength: 2500000,
   maxRedirects: 0,
   headers: { Accept: 'application/json' },
 });
+
+async function runWithConcurrency(factories, maxWorkers = 2) {
+  const results = new Array(factories.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(maxWorkers, factories.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < factories.length) {
+        const idx = cursor;
+        cursor += 1;
+        try {
+          results[idx] = await factories[idx]();
+        } catch {
+          results[idx] = [];
+        }
+      }
+    })
+  );
+  return results;
+}
+
+async function trackedHttpGet(url, config = {}, baseTimeout = 5500) {
+  const startedAt = Date.now();
+  try {
+    const res = await safeExternalHttp.get(url, {
+      ...config,
+      timeout: networkHealthService.getHttpTimeoutMs(baseTimeout),
+    });
+    networkHealthService.recordRequestOutcome({ ok: true, latencyMs: Date.now() - startedAt });
+    return res;
+  } catch (err) {
+    if (err?.code !== 'ERR_CANCELED' && err?.name !== 'CanceledError') {
+      networkHealthService.recordRequestOutcome({ ok: false, networkError: true });
+    }
+    throw err;
+  }
+}
+
+async function trackedHttpPost(url, body, config = {}, baseTimeout = 4800) {
+  const startedAt = Date.now();
+  try {
+    const res = await safeExternalHttp.post(url, body, {
+      ...config,
+      timeout: networkHealthService.getHttpTimeoutMs(baseTimeout),
+    });
+    networkHealthService.recordRequestOutcome({ ok: true, latencyMs: Date.now() - startedAt });
+    return res;
+  } catch (err) {
+    if (err?.code !== 'ERR_CANCELED' && err?.name !== 'CanceledError') {
+      networkHealthService.recordRequestOutcome({ ok: false, networkError: true });
+    }
+    throw err;
+  }
+}
 
 function hashStringToPositiveInt(str) {
   let hash = 2166136261;
@@ -269,10 +325,11 @@ function scoreYouTubeCandidate(cand, query, location) {
   return score;
 }
 
-async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit = 8) {
+async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit = 8, signal = undefined) {
+  if (signal?.aborted) return [];
   const gl = (location?.countryCode || 'IN').toUpperCase();
   try {
-    const { data } = await safeExternalHttp.post(
+    const { data } = await trackedHttpPost(
       'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
       {
         context: {
@@ -285,7 +342,8 @@ async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit =
         },
         query,
       },
-      { timeout: 4500 }
+      { signal },
+      4800
     );
 
     const sections =
@@ -334,21 +392,26 @@ async function searchYouTubeVerified(query, location = DEFAULT_LOCATION, limit =
   }
 }
 
-async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 40, page = 1) {
+async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 40, page = 1, signal = undefined) {
+  if (signal?.aborted) return [];
   try {
-    const { data } = await safeExternalHttp.get('https://www.jiosaavn.com/api.php', {
-      params: {
-        __call: 'search.getResults',
-        _format: 'json',
-        _marker: '0',
-        cc: (countryCode || 'IN').toLowerCase(),
-        includeMetaTags: '1',
-        p: Math.max(1, Number(page) || 1),
-        n: Math.min(Math.max(limit, 1), 40),
-        q: query,
+    const { data } = await trackedHttpGet(
+      'https://www.jiosaavn.com/api.php',
+      {
+        params: {
+          __call: 'search.getResults',
+          _format: 'json',
+          _marker: '0',
+          cc: (countryCode || 'IN').toLowerCase(),
+          includeMetaTags: '1',
+          p: Math.max(1, Number(page) || 1),
+          n: Math.min(Math.max(limit, 1), 40),
+          q: query,
+        },
+        signal,
       },
-      timeout: 5500,
-    });
+      5500
+    );
 
     const items = Array.isArray(data?.results) ? data.results : [];
     const results = [];
@@ -398,22 +461,27 @@ async function fetchSaavnFullTracks(query, countryCode = 'IN', limit = 40, page 
   }
 }
 
-async function fetchSaavnPages(query, countryCode = 'IN', { pages = 4, perPage = 40 } = {}) {
+async function fetchSaavnPages(query, countryCode = 'IN', { pages = 4, perPage = 40, signal = undefined } = {}) {
   const count = Math.min(Math.max(pages, 1), 7);
-  const batch = [];
+  const factories = [];
   for (let p = 1; p <= count; p += 1) {
-    batch.push(fetchSaavnFullTracks(query, countryCode, perPage, p));
+    factories.push(() => fetchSaavnFullTracks(query, countryCode, perPage, p, signal));
   }
-  const results = await Promise.all(batch);
+  const results = await runWithConcurrency(factories, networkHealthService.getCatalogConcurrency());
   return results.flat();
 }
 
-async function fetchAudiusTracks(query, limit = 12) {
+async function fetchAudiusTracks(query, limit = 12, signal = undefined) {
+  if (signal?.aborted) return [];
   try {
-    const { data } = await safeExternalHttp.get('https://api.audius.co/v1/tracks/search', {
-      params: { query, app_name: 'AirBeats', limit: Math.min(Math.max(limit, 1), 40) },
-      timeout: 4500,
-    });
+    const { data } = await trackedHttpGet(
+      'https://api.audius.co/v1/tracks/search',
+      {
+        params: { query, app_name: 'AirBeats', limit: Math.min(Math.max(limit, 1), 40) },
+        signal,
+      },
+      4800
+    );
     const items = Array.isArray(data?.data) ? data.data : [];
     const results = [];
     for (const item of items) {
@@ -460,9 +528,10 @@ async function fetchAudiusTracks(query, limit = 12) {
 async function fetchCountryChartTitles(countryCode = 'IN', limit = 14) {
   try {
     const cc = (countryCode || 'IN').toLowerCase();
-    const { data } = await safeExternalHttp.get(
+    const { data } = await trackedHttpGet(
       `https://itunes.apple.com/${cc}/rss/topsongs/limit=${Math.min(limit + 4, 25)}/json`,
-      { timeout: 4500 }
+      {},
+      4500
     );
     const entries = Array.isArray(data?.feed?.entry) ? data.feed.entry : [];
     const list = [];
@@ -486,12 +555,12 @@ export const searchProviderRegistry = new SearchProviderRegistry()
   .register({
     id: 'saavn',
     priority: 100,
-    searchTracks: (q, ctx) => fetchSaavnFullTracks(q, ctx.countryCode, ctx.limit || 22),
+    searchTracks: (q, ctx) => fetchSaavnFullTracks(q, ctx.countryCode, ctx.limit || 22, 1, ctx.signal),
   })
   .register({
     id: 'audius',
     priority: 60,
-    searchTracks: (q, ctx) => fetchAudiusTracks(q, ctx.limit || 12),
+    searchTracks: (q, ctx) => fetchAudiusTracks(q, ctx.limit || 12, ctx.signal),
   });
 
 export const trackScoringPipeline = new ScoringPipeline()
@@ -719,23 +788,68 @@ export const openCatalogService = {
     return STARTER_TRACKS.slice(0, limit);
   },
 
+  async searchOfflineLibrary(query, limit = 25) {
+    const cleanQ = mediaSafety.sanitizeText(query, 100, '').toLowerCase();
+    await offlineDownloadManager.init().catch(() => {});
+    const downloaded = offlineDownloadManager.getSnapshot().completed.map((rec) => rec.track).filter(Boolean);
+    const pool = [...downloaded];
+    const seen = new Set(pool.map((t) => String(t.id)));
+    for (const cached of trackCache.values()) {
+      if (cached?.id && !seen.has(String(cached.id)) && offlineDownloadManager.isDownloaded(cached)) {
+        seen.add(String(cached.id));
+        pool.push(cached);
+      }
+    }
+    if (!cleanQ) return pool.slice(0, limit);
+    return pool
+      .filter(
+        (t) =>
+          (t.title || '').toLowerCase().includes(cleanQ) ||
+          (t.artistName || '').toLowerCase().includes(cleanQ) ||
+          (t.albumName || '').toLowerCase().includes(cleanQ) ||
+          (t.genre || '').toLowerCase().includes(cleanQ)
+      )
+      .slice(0, limit);
+  },
+
   /**
    * Loads up to 300 top hit songs for the selected location and refreshes ONLY once per
    * location change (persisted cleanly across app launches) unless forceRefresh is true.
    */
   async getLocationTopHits(location = DEFAULT_LOCATION, { forceRefresh = false, targetLimit = 300 } = {}) {
     const cap = Math.min(300, Math.max(10, Number(targetLimit) || 300));
-    if (!forceRefresh) {
-      const persisted = await locationTop10Store.getForLocation(location);
+    const persisted = await locationTop10Store.getForLocation(location);
+    if (!forceRefresh && persisted && persisted.length > 0) {
+      this.cacheTracks(persisted);
+      return persisted.slice(0, cap);
+    }
+
+    await networkHealthService.refreshConnectivity().catch(() => {});
+    if (networkHealthService.isOffline) {
       if (persisted && persisted.length > 0) {
         this.cacheTracks(persisted);
         return persisted.slice(0, cap);
       }
+      const offlineTracks = await this.searchOfflineLibrary('', cap);
+      return offlineTracks.length > 0 ? offlineTracks : STARTER_TRACKS.slice(0, cap);
     }
 
     const cc = (location?.countryCode || 'IN').toUpperCase();
     const countryName = getCountryDisplayName(location?.countryName || cc);
     const stateTag = location?.musicTag || `${location?.state || ''} hits`;
+    const isSlow = networkHealthService.isSlowConnection;
+
+    const batchResults = await runWithConcurrency(
+      [
+        () => fetchCountryChartTitles(cc, isSlow ? 10 : 24),
+        () => searchYouTubeVerified(`${location?.state || ''} ${countryName} ${stateTag} official song`, location, isSlow ? 6 : 12),
+        () => fetchSaavnPages(stateTag, cc, { pages: isSlow ? 2 : 4, perPage: isSlow ? 30 : 40 }),
+        () => fetchSaavnPages(`${countryName} top hits`, cc, { pages: isSlow ? 1 : 3, perPage: isSlow ? 30 : 40 }),
+        () => isSlow ? Promise.resolve([]) : fetchSaavnPages(`${stateTag} melody romance party`, cc, { pages: 2, perPage: 40 }),
+        () => fetchAudiusTracks(`${stateTag} ${countryName}`, isSlow ? 10 : 30),
+      ],
+      isSlow ? 1 : 3
+    );
 
     const [
       chartEntries,
@@ -744,14 +858,7 @@ export const openCatalogService = {
       countryHitsPages,
       trendingPages,
       audiusPool,
-    ] = await Promise.all([
-      fetchCountryChartTitles(cc, 24),
-      searchYouTubeVerified(`${location?.state || ''} ${countryName} ${stateTag} official song`, location, 12),
-      fetchSaavnPages(stateTag, cc, { pages: 4, perPage: 40 }),
-      fetchSaavnPages(`${countryName} top hits`, cc, { pages: 3, perPage: 40 }),
-      fetchSaavnPages(`${stateTag} melody romance party`, cc, { pages: 2, perPage: 40 }),
-      fetchAudiusTracks(`${stateTag} ${countryName}`, 30),
-    ]);
+    ] = batchResults;
 
     const chartQueries = [];
     for (let i = 0; i < Math.max(chartEntries.length, ytRegional.length); i += 1) {
@@ -763,8 +870,9 @@ export const openCatalogService = {
       }
     }
 
-    const resolvedFromCharts = await Promise.all(
-      chartQueries.slice(0, 16).map((q) => fetchSaavnFullTracks(q, cc, 2, 1))
+    const resolvedFromCharts = await runWithConcurrency(
+      chartQueries.slice(0, isSlow ? 5 : 16).map((q) => () => fetchSaavnFullTracks(q, cc, 2, 1)),
+      isSlow ? 1 : 3
     );
 
     const picked = [];
@@ -806,7 +914,7 @@ export const openCatalogService = {
     return this.getLocationTopHits(location, { ...options, targetLimit: options.targetLimit || 300 });
   },
 
-  async searchOpenProviders(query, limit = 20, location = DEFAULT_LOCATION) {
+  async searchOpenProviders(query, limit = 20, location = DEFAULT_LOCATION, { signal = undefined } = {}) {
     const cleanQuery = mediaSafety.sanitizeText(query, 100, '');
     if (!cleanQuery) return this.getLocationTop10(location);
 
@@ -817,14 +925,28 @@ export const openCatalogService = {
       return cached.tracks.slice(0, limit);
     }
 
+    if (networkHealthService.isOffline) {
+      return this.searchOfflineLibrary(cleanQuery, limit);
+    }
+
+    const isSlow = networkHealthService.isSlowConnection;
     const providers = searchProviderRegistry.getAll();
     const [ytVerified, ...providerBatches] = await Promise.all([
-      searchYouTubeVerified(cleanQuery, location, 8),
-      ...providers.map((p) => p.searchTracks(cleanQuery, { countryCode: cc, limit: 20, location })),
+      searchYouTubeVerified(cleanQuery, location, isSlow ? 4 : 8, signal),
+      ...providers.map((p) =>
+        p.searchTracks(cleanQuery, {
+          countryCode: cc,
+          limit: isSlow ? 14 : 20,
+          location,
+          signal,
+        })
+      ),
     ]);
 
+    if (signal?.aborted) return [];
+
     const extraQueries = [];
-    for (let i = 0; i < Math.min(2, ytVerified.length); i += 1) {
+    for (let i = 0; i < Math.min(isSlow ? 1 : 2, ytVerified.length); i += 1) {
       const cq = `${ytVerified[i].canonicalTitle} ${ytVerified[i].canonicalArtist}`.trim();
       if (
         cq &&
@@ -840,9 +962,14 @@ export const openCatalogService = {
     }
 
     const extraBatches =
-      extraQueries.length > 0
-        ? await Promise.all(extraQueries.map((q) => fetchSaavnFullTracks(q, cc, 8)))
+      extraQueries.length > 0 && !signal?.aborted
+        ? await runWithConcurrency(
+            extraQueries.map((q) => () => fetchSaavnFullTracks(q, cc, 8, 1, signal)),
+            networkHealthService.getCatalogConcurrency()
+          )
         : [];
+
+    if (signal?.aborted) return [];
 
     const merged = [];
     const seen = new Set();
@@ -1116,7 +1243,7 @@ export const openCatalogService = {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), networkHealthService.getHttpTimeoutMs(4000));
     try {
       const res = await fetch(safeInitial, {
         method: 'HEAD',

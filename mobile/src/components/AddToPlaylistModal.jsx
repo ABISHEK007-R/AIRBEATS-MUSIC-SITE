@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { FluidPressable } from './LivingFlowUI';
+import { useDownloads } from '../context/DownloadContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
@@ -24,12 +25,17 @@ export function AddToPlaylistModal() {
     addTrackToPlaylist,
     createPlaylist,
   } = useLibrary();
+  const { getTrackDownloadState, downloadTrack } = useDownloads();
   const { queueNextTrack } = usePlayer();
 
   const [newTitle, setNewTitle] = useState('');
   const [busy, setBusy] = useState(false);
 
   if (!addTargetTrack) return null;
+
+  const dlState = getTrackDownloadState(addTargetTrack);
+  const isDlDone = dlState.status === 'DOWNLOADED';
+  const isDlBusy = dlState.status === 'DOWNLOADING' || dlState.status === 'QUEUED';
 
   const handleSelectPlaylist = async (playlistPublicId, playlistName) => {
     setBusy(true);
@@ -92,17 +98,43 @@ export function AddToPlaylistModal() {
             </View>
           </View>
 
-          <FluidPressable
-            style={styles.playNextBtn}
-            onPress={() => {
-              queueNextTrack(addTargetTrack);
-              Alert.alert('Queued Next', `"${addTargetTrack.title}" will play next in Upcoming Songs.`);
-              closeAddToPlaylist();
-            }}
-          >
-            <Ionicons name="play-skip-forward" size={16} color={COLORS.primaryGlow} />
-            <Text style={styles.playNextText}>Play Next in Upcoming Queue</Text>
-          </FluidPressable>
+          <View style={styles.quickActionRow}>
+            <FluidPressable
+              style={[styles.playNextBtn, { flex: 1 }]}
+              onPress={() => {
+                queueNextTrack(addTargetTrack);
+                Alert.alert('Queued Next', `"${addTargetTrack.title}" will play next in Upcoming Songs.`);
+                closeAddToPlaylist();
+              }}
+            >
+              <Ionicons name="play-skip-forward" size={16} color={COLORS.primaryGlow} />
+              <Text style={styles.playNextText}>Play Next</Text>
+            </FluidPressable>
+
+            <FluidPressable
+              style={[styles.playNextBtn, { flex: 1 }, isDlDone && styles.dlDoneQuickBtn]}
+              disabled={isDlDone || isDlBusy}
+              onPress={async () => {
+                await downloadTrack(addTargetTrack).catch(() => {});
+                closeAddToPlaylist();
+              }}
+            >
+              <Ionicons
+                name={isDlDone ? 'checkmark-done' : 'arrow-down-circle-outline'}
+                size={16}
+                color={isDlDone ? COLORS.syncAccent : COLORS.primaryGlow}
+              />
+              <Text style={[styles.playNextText, isDlDone && { color: COLORS.syncAccent }]}>
+                {isDlDone
+                  ? 'Downloaded'
+                  : dlState.status === 'QUEUED'
+                    ? 'Queued'
+                    : dlState.status === 'DOWNLOADING'
+                      ? `${dlState.progressPct}%`
+                      : 'Download'}
+              </Text>
+            </FluidPressable>
+          </View>
 
           <View style={styles.createRow}>
             <TextInput
@@ -273,12 +305,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 7,
     backgroundColor: COLORS.primaryMuted,
     borderWidth: 1,
     borderColor: COLORS.borderActive,
     borderRadius: RADII.pill,
     paddingVertical: 11,
+  },
+  quickActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  dlDoneQuickBtn: {
+    backgroundColor: COLORS.syncMuted,
+    borderColor: COLORS.syncBorder,
   },
   playNextText: {
     color: COLORS.primaryGlow,

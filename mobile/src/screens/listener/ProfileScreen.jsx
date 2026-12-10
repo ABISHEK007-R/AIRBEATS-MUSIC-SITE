@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Constants from 'expo-constants';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
@@ -20,6 +21,7 @@ import {
   LivingAmbientBackdrop,
 } from '../../components/LivingFlowUI';
 import { useAuth } from '../../context/AuthContext';
+import { useDownloads } from '../../context/DownloadContext';
 import { useGroupSync } from '../../context/GroupSyncContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
@@ -33,9 +35,11 @@ function formatBytes(bytes) {
 
 export function ProfileScreen() {
   const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
+  const { downloadStats, isOffline, isSlowConnection } = useDownloads();
   const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
+  const appVersion = Constants.expoConfig?.version || '1.4.2';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apkUpdates, setApkUpdates] = useState([]);
@@ -164,8 +168,19 @@ export function ProfileScreen() {
             <AirBeatsLogo size={50} elevated />
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>ColorOS 17 Living Flow • v1.4.1</Text>
+              <Text style={styles.meta}>ColorOS 17 Living Flow • v{appVersion}</Text>
             </View>
+          </View>
+          <View style={styles.statsStrip}>
+            <Text style={styles.statsStripText}>
+              {downloadStats.completedCount} offline songs ({formatBytes(downloadStats.totalBytes)}) •{' '}
+              {playlists.length} playlists • {favorites.length} favorites
+            </Text>
+            {(isOffline || isSlowConnection) && (
+              <Text style={[styles.statsStripText, { color: COLORS.gold, marginTop: 2 }]}>
+                {isOffline ? 'Offline Mode Active' : 'Slow-Connection Adaptive Mode'}
+              </Text>
+            )}
           </View>
         </AcrylicCard>
 
@@ -378,6 +393,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  statsStrip: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderSubtle,
+    paddingTop: 10,
+  },
+  statsStripText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600' },
   name: { color: COLORS.text, fontSize: 17.5, fontWeight: '700' },
   meta: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '600', marginTop: 2 },
   cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

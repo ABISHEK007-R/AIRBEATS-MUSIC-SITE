@@ -2,6 +2,7 @@ import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './context/AuthContext';
+import { DownloadProvider } from './context/DownloadContext';
 import { GroupSyncProvider } from './context/GroupSyncContext';
 import { LibraryProvider } from './context/LibraryContext';
 import { LocationProvider } from './context/LocationContext';
@@ -16,16 +17,18 @@ export default function App() {
     <SafeAreaProvider>
       <AuthProvider>
         <LocationProvider>
-          <LibraryProvider>
-            <GroupSyncProvider>
-              <PlayerProvider>
-                <StatusBar style="light" backgroundColor={COLORS.bg} translucent={false} />
-                <RootNavigator />
-                <LocationPickerModal />
-                <AddToPlaylistModal />
-              </PlayerProvider>
-            </GroupSyncProvider>
-          </LibraryProvider>
+          <DownloadProvider>
+            <LibraryProvider>
+              <GroupSyncProvider>
+                <PlayerProvider>
+                  <StatusBar style="light" backgroundColor={COLORS.bg} translucent={false} />
+                  <RootNavigator />
+                  <LocationPickerModal />
+                  <AddToPlaylistModal />
+                </PlayerProvider>
+              </GroupSyncProvider>
+            </LibraryProvider>
+          </DownloadProvider>
         </LocationProvider>
       </AuthProvider>
     </SafeAreaProvider>

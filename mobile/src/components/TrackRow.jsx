@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { FluidPressable } from './LivingFlowUI';
+import { useDownloads } from '../context/DownloadContext';
 import { COLORS, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
@@ -14,10 +15,27 @@ export const TrackRow = React.memo(function TrackRow({
   onToggleFavorite,
   onAddToPlaylist,
   onRemove,
+  showDownloadControl = true,
+  onRemoveDownload,
 }) {
+  const { getTrackDownloadState, downloadTrack, isOffline } = useDownloads();
+  const dlState = getTrackDownloadState(track);
+  const isDownloaded = dlState.status === 'DOWNLOADED';
+  const isBusy = dlState.status === 'DOWNLOADING' || dlState.status === 'QUEUED';
+  const offlineUnavailable = isOffline && !isDownloaded;
+
+  const handleDownloadPress = () => {
+    if (isDownloaded || isBusy) return;
+    downloadTrack(track).catch(() => {});
+  };
+
   return (
     <FluidPressable
-      style={[styles.row, isActive && styles.rowActive]}
+      style={[
+        styles.row,
+        isActive && styles.rowActive,
+        offlineUnavailable && styles.rowOfflineDim,
+      ]}
       onPress={() => onPlay(track)}
       scaleTo={0.98}
     >
@@ -29,7 +47,7 @@ export const TrackRow = React.memo(function TrackRow({
       )}
 
       {track.albumArtUrl ? (
-        <Image source={{ uri: track.albumArtUrl }} style={styles.art} />
+        <Image source={{ uri: track.albumArtUrl }} style={styles.art} fadeDuration={140} />
       ) : (
         <View style={styles.artPlaceholder}>
           <Ionicons name="musical-notes" size={18} color={COLORS.primaryGlow} />
@@ -43,16 +61,65 @@ export const TrackRow = React.memo(function TrackRow({
         >
           {track.title}
         </Text>
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {track.artistName} • {formatDurationMs(track.durationMs)}
-        </Text>
+        <View style={styles.subLine}>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {track.artistName} • {formatDurationMs(track.durationMs)}
+          </Text>
+          {isDownloaded && (
+            <View style={styles.downloadedTag}>
+              <Ionicons name="checkmark-circle" size={11} color={COLORS.syncAccent} />
+              <Text style={styles.downloadedTagText}>Downloaded</Text>
+            </View>
+          )}
+          {!isDownloaded && offlineUnavailable && (
+            <Text style={styles.offlineTagText}>Offline N/A</Text>
+          )}
+        </View>
       </View>
+
+      {showDownloadControl && (
+        isDownloaded ? (
+          onRemoveDownload ? (
+            <TouchableOpacity
+              onPress={() => onRemoveDownload(track)}
+              style={styles.iconAction}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              accessibilityLabel="Delete offline download"
+            >
+              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.lockedDlBtn} accessibilityLabel="Downloaded">
+              <Ionicons name="checkmark-done" size={15} color={COLORS.syncAccent} />
+            </View>
+          )
+        ) : isBusy ? (
+          <View style={styles.busyDlPill}>
+            <Text style={styles.busyDlText}>
+              {dlState.status === 'QUEUED' ? 'Queue' : `${dlState.progressPct}%`}
+            </Text>
+          </View>
+        ) : (
+          <TouchableOpacity
+            onPress={handleDownloadPress}
+            style={styles.iconAction}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+            accessibilityLabel="Download song for offline playback"
+          >
+            <Ionicons
+              name={dlState.status === 'FAILED' ? 'refresh-circle-outline' : 'arrow-down-circle-outline'}
+              size={20}
+              color={dlState.status === 'FAILED' ? COLORS.gold : COLORS.primaryGlow}
+            />
+          </TouchableOpacity>
+        )
+      )}
 
       {onToggleFavorite && (
         <TouchableOpacity
           onPress={() => onToggleFavorite(track)}
           style={styles.iconAction}
-          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
         >
           <Ionicons
             name={isFavorite ? 'heart' : 'heart-outline'}
@@ -66,7 +133,7 @@ export const TrackRow = React.memo(function TrackRow({
         <TouchableOpacity
           onPress={() => onAddToPlaylist(track)}
           style={styles.iconAction}
-          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
         >
           <Ionicons name="ellipsis-horizontal" size={19} color={COLORS.textMuted} />
         </TouchableOpacity>
@@ -76,7 +143,7 @@ export const TrackRow = React.memo(function TrackRow({
         <TouchableOpacity
           onPress={() => onRemove(track)}
           style={styles.iconAction}
-          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
         >
           <Ionicons name="remove-circle-outline" size={20} color={COLORS.textSubtle} />
         </TouchableOpacity>
@@ -95,12 +162,15 @@ const styles = StyleSheet.create({
     borderRadius: RADII.tile,
     borderWidth: 1,
     borderColor: 'transparent',
-    gap: 12,
+    gap: 10,
     overflow: 'hidden',
   },
   rowActive: {
     backgroundColor: COLORS.surfaceElevated,
     borderColor: 'rgba(158, 184, 255, 0.28)',
+  },
+  rowOfflineDim: {
+    opacity: 0.62,
   },
   activeSheen: {
     position: 'absolute',
@@ -111,7 +181,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.acrylicSpecularTop,
   },
   rank: {
-    minWidth: 26,
+    minWidth: 24,
     color: COLORS.textSubtle,
     fontSize: 12.5,
     fontWeight: '700',
@@ -122,14 +192,14 @@ const styles = StyleSheet.create({
     color: COLORS.primaryGlow,
   },
   art: {
-    width: 50,
-    height: 50,
+    width: 48,
+    height: 48,
     borderRadius: 12,
     backgroundColor: COLORS.surface,
   },
   artPlaceholder: {
-    width: 50,
-    height: 50,
+    width: 48,
+    height: 48,
     borderRadius: 12,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
@@ -141,16 +211,65 @@ const styles = StyleSheet.create({
   },
   title: {
     color: COLORS.text,
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '600',
     letterSpacing: -0.15,
   },
   titleActive: {
     color: COLORS.primaryGlow,
   },
+  subLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   subtitle: {
     color: COLORS.textMuted,
-    fontSize: 12.5,
+    fontSize: 12,
+    flexShrink: 1,
+  },
+  downloadedTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.syncMuted,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+  },
+  downloadedTagText: {
+    color: COLORS.syncAccent,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  offlineTagText: {
+    color: COLORS.textSubtle,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  lockedDlBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.syncMuted,
+    borderWidth: 1,
+    borderColor: COLORS.syncBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  busyDlPill: {
+    minWidth: 42,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.primaryMuted,
+    alignItems: 'center',
+  },
+  busyDlText: {
+    color: COLORS.primaryGlow,
+    fontSize: 10.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   iconAction: {
     padding: 4,

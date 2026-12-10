@@ -18,6 +18,7 @@ import {
   FluidPressable,
   LivingAmbientBackdrop,
 } from './LivingFlowUI';
+import { useDownloads } from '../context/DownloadContext';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
@@ -42,6 +43,7 @@ export function NowPlayingModal() {
   } = usePlayer();
   const { positionSec, durationSec, isBuffering } = usePlayerProgress();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+  const { getTrackDownloadState, downloadTrack } = useDownloads();
   const { isHosting, isClientConnected, localSyncStatus, readySummary } = useGroupSync();
 
   const [barWidth, setBarWidth] = useState(0);
@@ -52,6 +54,9 @@ export function NowPlayingModal() {
 
   const progressRatio = durationSec > 0 ? Math.min(1, Math.max(0, positionSec / durationSec)) : 0;
   const liked = isFavorite(currentTrack.id);
+  const dlState = getTrackDownloadState(currentTrack);
+  const isTrackDownloaded = dlState.status === 'DOWNLOADED';
+  const isTrackDlBusy = dlState.status === 'DOWNLOADING' || dlState.status === 'QUEUED';
   const syncActive = isHosting || isClientConnected;
 
   let syncBannerLabel = `${grantedQualityKbps || 320} KBPS LIVING AUDIO`;
@@ -238,17 +243,48 @@ export function NowPlayingModal() {
               </Text>
             ) : null}
           </View>
-          <FluidPressable
-            style={[styles.heartBtn, liked && styles.heartBtnActive]}
-            onPress={() => toggleFavorite(currentTrack)}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <Ionicons
-              name={liked ? 'heart' : 'heart-outline'}
-              size={22}
-              color={liked ? COLORS.favorite : COLORS.textMuted}
-            />
-          </FluidPressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <FluidPressable
+              style={[
+                styles.dlActionBtn,
+                isTrackDownloaded && styles.dlActionDone,
+              ]}
+              disabled={isTrackDownloaded || isTrackDlBusy}
+              onPress={() => downloadTrack(currentTrack).catch(() => {})}
+            >
+              <Ionicons
+                name={isTrackDownloaded ? 'checkmark-done' : 'arrow-down-circle-outline'}
+                size={17}
+                color={isTrackDownloaded ? COLORS.syncAccent : COLORS.text}
+              />
+              <Text
+                style={[
+                  styles.dlActionText,
+                  isTrackDownloaded && { color: COLORS.syncAccent },
+                ]}
+              >
+                {isTrackDownloaded
+                  ? 'Downloaded'
+                  : dlState.status === 'QUEUED'
+                    ? 'Queued'
+                    : dlState.status === 'DOWNLOADING'
+                      ? `${dlState.progressPct}%`
+                      : 'Save'}
+              </Text>
+            </FluidPressable>
+
+            <FluidPressable
+              style={[styles.heartBtn, liked && styles.heartBtnActive]}
+              onPress={() => toggleFavorite(currentTrack)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons
+                name={liked ? 'heart' : 'heart-outline'}
+                size={22}
+                color={liked ? COLORS.favorite : COLORS.textMuted}
+              />
+            </FluidPressable>
+          </View>
         </View>
 
         <View style={styles.progressSection}>
@@ -525,18 +561,38 @@ const styles = StyleSheet.create({
     ...LIVING_SHADOWS.luminous,
   },
   artwork: {
-    width: 294,
-    height: 294,
+    width: 276,
+    height: 276,
     borderRadius: 22,
     backgroundColor: COLORS.surfaceElevated,
   },
   artworkFallback: {
-    width: 294,
-    height: 294,
+    width: 276,
+    height: 276,
     borderRadius: 22,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dlActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    height: 38,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  dlActionDone: {
+    backgroundColor: COLORS.syncMuted,
+    borderColor: COLORS.syncBorder,
+  },
+  dlActionText: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '700',
   },
   metaRow: {
     flexDirection: 'row',

@@ -18,9 +18,17 @@ import {
   LivingAmbientBackdrop,
 } from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
+import { DownloadsScreen } from './DownloadsScreen';
+import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { COLORS, RADII } from '../../theme/colors';
+
+function formatStorageMb(bytes) {
+  const num = Number(bytes) || 0;
+  if (num < 1024 * 1024) return `${Math.max(0, Math.round(num / 1024))} KB`;
+  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function LibraryScreen({ navigation }) {
   const {
@@ -32,9 +40,10 @@ export function LibraryScreen({ navigation }) {
     refreshAll,
     createPlaylist,
   } = useLibrary();
+  const { downloadStats } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
 
-  const [section, setSection] = useState('PLAYLISTS'); // PLAYLISTS | FAVORITES
+  const [section, setSection] = useState('PLAYLISTS'); // PLAYLISTS | DOWNLOADS | FAVORITES
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -67,7 +76,7 @@ export function LibraryScreen({ navigation }) {
           <Text style={styles.eyebrow}>PERSONAL MIXES</Text>
           <Text style={styles.title}>Your Library</Text>
           <Text style={styles.subtitle}>
-            {playlists.length} playlists • {favorites.length} liked
+            {playlists.length} playlists • {downloadStats.completedCount} offline • {favorites.length} liked
           </Text>
         </View>
         <FluidPressable style={styles.newBtn} onPress={() => setModalOpen(true)}>
@@ -89,6 +98,17 @@ export function LibraryScreen({ navigation }) {
           </Text>
         </FluidPressable>
         <FluidPressable
+          style={[styles.segmentBtn, section === 'DOWNLOADS' && styles.segmentBtnActive]}
+          onPress={() => setSection('DOWNLOADS')}
+          scaleTo={0.97}
+        >
+          <Text
+            style={[styles.segmentText, section === 'DOWNLOADS' && styles.segmentTextActive]}
+          >
+            Downloads ({downloadStats.completedCount})
+          </Text>
+        </FluidPressable>
+        <FluidPressable
           style={[styles.segmentBtn, section === 'FAVORITES' && styles.segmentBtnActive]}
           onPress={() => setSection('FAVORITES')}
           scaleTo={0.97}
@@ -105,25 +125,46 @@ export function LibraryScreen({ navigation }) {
         <FlatList
           data={playlists}
           keyExtractor={(item) => item.publicId}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={5}
           contentContainerStyle={[
             styles.list,
             { paddingBottom: currentTrack ? 172 : 104 },
           ]}
           ListHeaderComponent={
-            <FluidPressable onPress={() => navigation.navigate('Favorites')}>
-              <AcrylicCard elevated style={styles.favoritesCard}>
-                <View style={styles.heartBadge}>
-                  <Ionicons name="heart" size={20} color="#FFFFFF" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>Favorite Songs</Text>
-                  <Text style={styles.cardSub}>
-                    {favorites.length} {favorites.length === 1 ? 'saved track' : 'saved tracks'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
-              </AcrylicCard>
-            </FluidPressable>
+            <View style={{ gap: 10, marginBottom: 4 }}>
+              <FluidPressable onPress={() => navigation.navigate('Downloads')}>
+                <AcrylicCard elevated style={styles.downloadsHeroCard}>
+                  <View style={styles.dlBadge}>
+                    <Ionicons name="cloud-done" size={20} color={COLORS.ctaText} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>Downloaded Songs</Text>
+                    <Text style={styles.cardSub}>
+                      {downloadStats.completedCount} offline • {formatStorageMb(downloadStats.totalBytes)}
+                      {downloadStats.activeCount > 0 ? ` • ${downloadStats.activeCount} queued` : ''}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+                </AcrylicCard>
+              </FluidPressable>
+
+              <FluidPressable onPress={() => navigation.navigate('Favorites')}>
+                <AcrylicCard elevated style={styles.favoritesCard}>
+                  <View style={styles.heartBadge}>
+                    <Ionicons name="heart" size={20} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>Favorite Songs</Text>
+                    <Text style={styles.cardSub}>
+                      {favorites.length} {favorites.length === 1 ? 'saved track' : 'saved tracks'}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+                </AcrylicCard>
+              </FluidPressable>
+            </View>
           }
           ListEmptyComponent={
             <Text style={styles.empty}>No playlists yet. Tap "New" to create one.</Text>
@@ -157,6 +198,8 @@ export function LibraryScreen({ navigation }) {
             );
           }}
         />
+      ) : section === 'DOWNLOADS' ? (
+        <DownloadsScreen navigation={navigation} embedded />
       ) : (
         <FlatList
           data={favorites}
@@ -281,8 +324,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 14,
     gap: 13,
-    marginBottom: 10,
+    marginBottom: 8,
     borderColor: 'rgba(255, 84, 120, 0.28)',
+  },
+  downloadsHeroCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    gap: 13,
+    borderColor: COLORS.syncBorder,
+  },
+  dlBadge: {
+    width: 50,
+    height: 50,
+    borderRadius: 15,
+    backgroundColor: COLORS.syncAccent,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heartBadge: {
     width: 50,

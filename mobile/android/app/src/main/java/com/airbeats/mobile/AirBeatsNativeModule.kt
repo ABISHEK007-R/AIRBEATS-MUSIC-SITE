@@ -127,11 +127,13 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
 
   override fun getName(): String = "AirBeatsNative"
 
+  @Suppress("UNUSED_PARAMETER")
   @ReactMethod
   fun addListener(eventName: String?) {
     // Required for RN NativeEventEmitter
   }
 
+  @Suppress("UNUSED_PARAMETER")
   @ReactMethod
   fun removeListeners(count: Int) {
     // Required for RN NativeEventEmitter
@@ -294,6 +296,11 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
       val cm = reactContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
       val activeCaps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
       val wifiConnected = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+      val internetConnected = activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+          activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+      val isMetered = cm?.isActiveNetworkMetered == true
+      val downstreamBandwidthKbps = activeCaps?.linkDownstreamBandwidthKbps ?: 0
 
       val interfaces = enumerateLanInterfaces()
       val apInterface = interfaces.firstOrNull { it.isHotspotAp }
@@ -306,6 +313,9 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
       val map = Arguments.createMap().apply {
         putBoolean("wifiEnabled", wifi?.isWifiEnabled == true)
         putBoolean("wifiConnected", wifiConnected)
+        putBoolean("internetConnected", internetConnected)
+        putBoolean("isMetered", isMetered)
+        putInt("downstreamBandwidthKbps", downstreamBandwidthKbps)
         putBoolean("hotspotActive", hotspotActive)
         putString("localIp", preferred?.ip ?: "")
         putString("gatewayIp", gatewayIp ?: "")

@@ -19,6 +19,7 @@ import {
   LivingAmbientBackdrop,
 } from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
+import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { COLORS, RADII } from '../../theme/colors';
@@ -28,6 +29,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
   const { currentTrack, playTrack } = usePlayer();
   const { isFavorite, toggleFavorite, renamePlaylist, deletePlaylist, removeTrackFromPlaylist } =
     useLibrary();
+  const { isOffline, isDownloaded, getMissingPlaylistInfo, downloadMissingPlaylist } = useDownloads();
 
   const [playlist, setPlaylist] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -102,7 +104,59 @@ export function PlaylistDetailScreen({ route, navigation }) {
     );
   }
 
-  const tracks = (playlist?.tracks || []).map((item) => item.track);
+  const tracks = (playlist?.tracks || []).map((item) => item.track).filter(Boolean);
+  const downloadedPlaylistTracks = tracks.filter((t) => isDownloaded(t));
+  const missingInfo = getMissingPlaylistInfo(playlist);
+  const missingCount = missingInfo.missingTracks.length;
+  const activeBatchCount = missingInfo.alreadyActiveCount;
+
+  const handlePlayPlaylist = () => {
+    if (tracks.length === 0) return;
+    if (isOffline) {
+      if (downloadedPlaylistTracks.length === 0) {
+        Alert.alert(
+          'Offline Playlist',
+          'None of the songs in this playlist are downloaded yet. Connect to the internet and tap "Download Missing" first.'
+        );
+        return;
+      }
+      playTrack(downloadedPlaylistTracks[0], downloadedPlaylistTracks);
+      return;
+    }
+    playTrack(tracks[0], tracks);
+  };
+
+  const handlePlayTrackFromPlaylist = (t) => {
+    if (isOffline) {
+      if (!isDownloaded(t)) {
+        Alert.alert(
+          'Offline Mode',
+          `"${t.title}" is not downloaded. Playing only downloaded songs is available offline.`
+        );
+        return;
+      }
+      playTrack(t, downloadedPlaylistTracks.length > 0 ? downloadedPlaylistTracks : [t]);
+      return;
+    }
+    playTrack(t, tracks);
+  };
+
+  const handleDownloadMissing = async () => {
+    if (missingCount === 0) return;
+    if (isOffline) {
+      Alert.alert('Offline', 'Connect to the internet to download missing songs.');
+      return;
+    }
+    try {
+      const stats = await downloadMissingPlaylist(playlist);
+      Alert.alert(
+        'Playlist Downloads Queued',
+        `Queued ${stats.queuedCount} missing ${stats.queuedCount === 1 ? 'song' : 'songs'} (${stats.skippedDownloadedCount} already downloaded skipped).`
+      );
+    } catch (err) {
+      Alert.alert('Download Error', err.message || 'Unable to queue playlist downloads.');
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>
@@ -116,7 +170,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>{playlist?.name}</Text>
               <Text style={styles.count}>
-                {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
+                {tracks.length} {tracks.length === 1 ? 'song' : 'songs'} • {downloadedPlaylistTracks.length} downloaded
               </Text>
             </View>
             <View style={styles.headerActions}>
@@ -131,14 +185,52 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
           {playlist?.description ? <Text style={styles.desc}>{playlist.description}</Text> : null}
 
+          {isOffline && tracks.length > 0 && (
+            <View style={styles.offlineBanner}>
+              <Ionicons name="cloud-offline-outline" size={14} color={COLORS.gold} />
+              <Text style={styles.offlineBannerText}>
+                Offline Mode • {downloadedPlaylistTracks.length} of {tracks.length} songs playable locally
+              </Text>
+            </View>
+          )}
+
           {tracks.length > 0 && (
-            <FluidPressable
-              style={styles.playAllBtn}
-              onPress={() => playTrack(tracks[0], tracks)}
-            >
-              <Ionicons name="play" size={16} color={COLORS.ctaText} />
-              <Text style={styles.playAllText}>Play Playlist</Text>
-            </FluidPressable>
+            <View style={styles.actionBarRow}>
+              <FluidPressable style={styles.playAllBtn} onPress={handlePlayPlaylist}>
+                <Ionicons name="play" size={16} color={COLORS.ctaText} />
+                <Text style={styles.playAllText}>
+                  {isOffline ? `Play Offline (${downloadedPlaylistTracks.length})` : 'Play Playlist'}
+                </Text>
+              </FluidPressable>
+
+              <FluidPressable
+                style={[
+                  styles.dlMissingBtn,
+                  missingCount === 0 && styles.dlMissingDoneBtn,
+                ]}
+                disabled={missingCount === 0 && activeBatchCount >= 0}
+                onPress={handleDownloadMissing}
+              >
+                <Ionicons
+                  name={missingCount === 0 && activeBatchCount === 0 ? 'checkmark-done' : 'arrow-down-circle-outline'}
+                  size={16}
+                  color={missingCount === 0 && activeBatchCount === 0 ? COLORS.syncAccent : COLORS.text}
+                />
+                <Text
+                  style={[
+                    styles.dlMissingText,
+                    missingCount === 0 && activeBatchCount === 0 && { color: COLORS.syncAccent },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {activeBatchCount > 0 && missingCount === 0
+                    ? `Downloading (${activeBatchCount})`
+                    : missingCount > 0
+                      ? `Download Missing (${missingCount})`
+                      : 'All Downloaded'}
+                </Text>
+              </FluidPressable>
+            </View>
           )}
         </AcrylicCard>
       </View>
@@ -146,6 +238,9 @@ export function PlaylistDetailScreen({ route, navigation }) {
       <FlatList
         data={tracks}
         keyExtractor={(item, idx) => `${item.id}-${idx}`}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={5}
         contentContainerStyle={[
           styles.list,
           { paddingBottom: currentTrack ? 172 : 104 },
@@ -161,7 +256,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
             rank={index + 1}
             isActive={currentTrack?.id === item.id}
             isFavorite={isFavorite(item.id)}
-            onPlay={(t) => playTrack(t, tracks)}
+            onPlay={handlePlayTrackFromPlaylist}
             onToggleFavorite={toggleFavorite}
             onRemove={handleRemoveTrack}
           />
@@ -237,16 +332,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  actionBarRow: {
+    flexDirection: 'row',
+    gap: 9,
+  },
   playAllBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.ctaBg,
-    height: 46,
+    height: 44,
     borderRadius: RADII.pill,
   },
-  playAllText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
+  playAllText: { color: COLORS.ctaText, fontSize: 13.5, fontWeight: '700' },
+  dlMissingBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    height: 44,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+  },
+  dlMissingDoneBtn: {
+    backgroundColor: COLORS.syncMuted,
+    borderColor: COLORS.syncBorder,
+  },
+  dlMissingText: { color: COLORS.text, fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: 'rgba(246, 194, 82, 0.12)',
+    borderRadius: RADII.xs,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  offlineBannerText: { color: COLORS.gold, fontSize: 12, fontWeight: '600' },
   list: { paddingHorizontal: 14 },
   empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 42, fontSize: 13.5, paddingHorizontal: 24 },
   modalOverlay: {

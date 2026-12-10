@@ -1,12 +1,15 @@
 import { ENV } from '../config/env';
 import { apiClient } from './apiClient';
 import { DEFAULT_LOCATION } from '../services/locationStore';
+import { networkHealthService } from '../services/networkHealthService';
+import { offlineDownloadManager } from '../services/offlineDownloadManager';
 import { openCatalogService } from '../services/openCatalogService';
 import { mediaSafety } from '../utils/mediaSafety';
 
 export const musicApi = {
   async getFeatured(limit = 300, location = DEFAULT_LOCATION, options = {}) {
-    if (ENV.HAS_REMOTE_BACKEND) {
+    await networkHealthService.refreshConnectivity().catch(() => {});
+    if (ENV.HAS_REMOTE_BACKEND && !networkHealthService.isOffline) {
       try {
         const { data } = await apiClient.get('/tracks/featured', {
           params: {
@@ -14,7 +17,7 @@ export const musicApi = {
             country: location?.countryCode,
             state: location?.state,
           },
-          timeout: 3000,
+          timeout: networkHealthService.getHttpTimeoutMs(3000),
         });
         const safe = (Array.isArray(data) ? data : [])
           .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
@@ -30,9 +33,14 @@ export const musicApi = {
     return openCatalogService.getLocationTopHits(location, { ...options, targetLimit: limit });
   },
 
-  async search(query, limit = 20, location = DEFAULT_LOCATION) {
+  async search(query, limit = 20, location = DEFAULT_LOCATION, options = {}) {
     const cleanQuery = mediaSafety.sanitizeText(query, 100, '');
     if (!cleanQuery) return this.getFeatured(300, location);
+
+    await networkHealthService.refreshConnectivity().catch(() => {});
+    if (networkHealthService.isOffline) {
+      return openCatalogService.searchOfflineLibrary(cleanQuery, limit);
+    }
 
     if (ENV.HAS_REMOTE_BACKEND) {
       try {
@@ -43,7 +51,8 @@ export const musicApi = {
             country: location?.countryCode,
             state: location?.state,
           },
-          timeout: 3500,
+          timeout: networkHealthService.getHttpTimeoutMs(3500),
+          signal: options?.signal,
         });
         const safe = (Array.isArray(data) ? data : [])
           .map((t) => mediaSafety.sanitizeTrack(t, { filterRingtones: true }))
@@ -57,7 +66,7 @@ export const musicApi = {
       }
     }
 
-    return openCatalogService.searchOpenProviders(cleanQuery, limit, location);
+    return openCatalogService.searchOpenProviders(cleanQuery, limit, location, options);
   },
 
   async getAuthorTopSongs(authorName, subquery = '', location = DEFAULT_LOCATION, limit = 220) {
@@ -73,6 +82,26 @@ export const musicApi = {
   },
 
   async getStreamAccess(track) {
+    // Always prefer verified offline downloaded file first for zero-latency offline & slow-kbps playback
+    const localUri = await offlineDownloadManager.getVerifiedLocalUri(track).catch(() => null);
+    if (localUri) {
+      return {
+        trackId: track.id,
+        title: track.title,
+        artistName: track.artistName,
+        streamUrl: localUri,
+        isLocalOffline: true,
+        grantedQualityKbps: track.audioQualityKbps || 320,
+        adFree: true,
+        premiumOnly: false,
+      };
+    }
+
+    await networkHealthService.refreshConnectivity().catch(() => {});
+    if (networkHealthService.isOffline) {
+      throw new Error(`Offline — "${track?.title || 'this song'}" is not downloaded yet.`);
+    }
+
     if (track?.playbackUrl) {
       const verified = await openCatalogService.verifyStreamUrl(track.playbackUrl);
       if (verified) {
@@ -81,6 +110,7 @@ export const musicApi = {
           title: track.title,
           artistName: track.artistName,
           streamUrl: verified,
+          isLocalOffline: false,
           grantedQualityKbps: track.audioQualityKbps || 320,
           adFree: true,
           premiumOnly: false,
@@ -88,14 +118,18 @@ export const musicApi = {
       }
     }
 
+    if (!ENV.HAS_REMOTE_BACKEND) {
+      throw new Error('Unable to resolve trusted stream for this track.');
+    }
+
     const { data } = await apiClient.get(`/tracks/${track.id}/stream`, {
       params: { quality: 320 },
-      timeout: 5000,
+      timeout: networkHealthService.getHttpTimeoutMs(5000),
     });
     const safeUrl = mediaSafety.validateTrustedAudioUrl(data?.streamUrl);
     if (!safeUrl) {
       throw new Error('Blocked untrusted or invalid audio stream URL.');
     }
-    return { ...data, streamUrl: safeUrl };
+    return { ...data, streamUrl: safeUrl, isLocalOffline: false };
   },
 };
