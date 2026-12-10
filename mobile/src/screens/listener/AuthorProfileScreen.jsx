@@ -12,6 +12,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
@@ -105,42 +110,44 @@ export function AuthorProfileScreen({ route, navigation }) {
   const listHeader = useMemo(
     () => (
       <View style={styles.headerBlock}>
-        <View style={styles.heroRow}>
-          {author?.imageUrl ? (
-            <Image source={{ uri: author.imageUrl }} style={styles.portrait} />
-          ) : (
-            <View style={styles.portraitFallback}>
-              <Ionicons name="person" size={38} color={COLORS.primaryGlow} />
+        <AcrylicCard elevated style={styles.heroCard}>
+          <View style={styles.heroRow}>
+            {author?.imageUrl ? (
+              <Image source={{ uri: author.imageUrl }} style={styles.portrait} />
+            ) : (
+              <View style={styles.portraitFallback}>
+                <Ionicons name="person" size={38} color={COLORS.primaryGlow} />
+              </View>
+            )}
+            <View style={styles.heroInfo}>
+              <Text style={styles.authorName}>{authorName}</Text>
+              {author?.role ? <Text style={styles.authorRole}>{author.role}</Text> : null}
+              {author?.bio ? (
+                <Text style={styles.authorBio} numberOfLines={3}>
+                  {author.bio}
+                </Text>
+              ) : null}
             </View>
-          )}
-          <View style={styles.heroInfo}>
-            <Text style={styles.authorName}>{authorName}</Text>
-            {author?.role ? <Text style={styles.authorRole}>{author.role}</Text> : null}
-            {author?.bio ? (
-              <Text style={styles.authorBio} numberOfLines={3}>
-                {author.bio}
-              </Text>
-            ) : null}
           </View>
-        </View>
 
-        <View style={styles.actionsRow}>
-          {songs.length > 0 && (
-            <TouchableOpacity
-              style={styles.playAllBtn}
-              onPress={() => playTrack(songs[0], songs)}
-            >
-              <Ionicons name="play" size={16} color={COLORS.ctaText} />
-              <Text style={styles.playAllText}>Play ({songs.length})</Text>
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity style={styles.backPill} onPress={() => navigation.goBack()}>
-            <Text style={styles.backText}>Back</Text>
-          </TouchableOpacity>
-        </View>
+          <View style={styles.actionsRow}>
+            {songs.length > 0 && (
+              <FluidPressable
+                style={styles.playAllBtn}
+                onPress={() => playTrack(songs[0], songs)}
+              >
+                <Ionicons name="play" size={16} color={COLORS.ctaText} />
+                <Text style={styles.playAllText}>Play ({songs.length})</Text>
+              </FluidPressable>
+            )}
+            <FluidPressable style={styles.backPill} onPress={() => navigation.goBack()}>
+              <Text style={styles.backText}>Back</Text>
+            </FluidPressable>
+          </View>
+        </AcrylicCard>
 
-        <View style={styles.searchBar}>
-          <Ionicons name="search" size={17} color={COLORS.textMuted} />
+        <AcrylicCard style={styles.searchBar}>
+          <Ionicons name="search" size={17} color={COLORS.primaryGlow} />
           <TextInput
             style={styles.input}
             placeholder={`Filter ${authorName} tracks`}
@@ -154,7 +161,7 @@ export function AuthorProfileScreen({ route, navigation }) {
               <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
             </TouchableOpacity>
           )}
-        </View>
+        </AcrylicCard>
 
         <Text style={styles.sectionTitle}>
           {subquery.trim()
@@ -168,10 +175,14 @@ export function AuthorProfileScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+      <LivingAmbientBackdrop variant="blue" />
       <FlatList
         data={visibleSongs}
         keyExtractor={keyExtractor}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[
+          styles.list,
+          { paddingBottom: currentTrack ? 172 : 104 },
+        ]}
         ListHeaderComponent={listHeader}
         initialNumToRender={12}
         maxToRenderPerBatch={12}
@@ -192,11 +203,11 @@ export function AuthorProfileScreen({ route, navigation }) {
         }
         ListFooterComponent={
           hasMore ? (
-            <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore}>
+            <FluidPressable style={styles.loadMoreBtn} onPress={handleLoadMore}>
               <Text style={styles.loadMoreText}>
                 Load More ({songs.length - visibleCount} remaining)
               </Text>
-            </TouchableOpacity>
+            </FluidPressable>
           ) : null
         }
         renderItem={renderSongItem}
@@ -207,25 +218,26 @@ export function AuthorProfileScreen({ route, navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  list: { paddingHorizontal: 16, paddingBottom: 28 },
+  list: { paddingHorizontal: 16 },
   headerBlock: { gap: 14, paddingTop: 6, marginBottom: 10 },
+  heroCard: { padding: 16, gap: 14 },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   portrait: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
+    width: 86,
+    height: 86,
+    borderRadius: 43,
     backgroundColor: COLORS.surface,
   },
   portraitFallback: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: COLORS.surface,
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroInfo: { flex: 1, gap: 3 },
-  authorName: { color: COLORS.text, fontSize: 23, fontWeight: '800', letterSpacing: -0.4 },
+  authorName: { color: COLORS.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
   authorRole: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '600' },
   authorBio: { color: COLORS.textMuted, fontSize: 12.5, lineHeight: 17, marginTop: 2 },
   actionsRow: { flexDirection: 'row', gap: 10 },
@@ -242,6 +254,8 @@ const styles = StyleSheet.create({
   playAllText: { color: COLORS.ctaText, fontSize: 13.5, fontWeight: '700' },
   backPill: {
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 18,
     height: 44,
     borderRadius: RADII.pill,
@@ -252,8 +266,7 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.tile,
+    borderRadius: 16,
     paddingHorizontal: 14,
     gap: 9,
   },
@@ -264,6 +277,8 @@ const styles = StyleSheet.create({
   loadMoreBtn: {
     marginTop: 10,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     paddingVertical: 12,
     alignItems: 'center',

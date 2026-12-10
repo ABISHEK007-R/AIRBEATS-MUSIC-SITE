@@ -15,6 +15,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useAuth } from '../../context/AuthContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -25,7 +30,7 @@ import {
   loadFamousAuthorsWithPortraits,
 } from '../../services/famousAuthorsCatalog';
 import { getCountryDisplayName } from '../../services/locationStore';
-import { COLORS, RADII } from '../../theme/colors';
+import { COLORS, LIVING_SHADOWS, RADII } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
 
 const HOME_PAGE_CHUNK = 25;
@@ -147,20 +152,24 @@ export function HomeScreen({ navigation }) {
     () => (
       <View style={styles.sectionsWrap}>
         {spotlightTrack && (
-          <View style={styles.spotlightCard}>
+          <AcrylicCard elevated style={styles.spotlightCard}>
             <View style={styles.spotlightRow}>
-              {spotlightTrack.albumArtUrl ? (
-                <Image source={{ uri: spotlightTrack.albumArtUrl }} style={styles.spotlightArt} />
-              ) : (
-                <View style={styles.spotlightArtFallback}>
-                  <Ionicons name="musical-notes" size={30} color={COLORS.primaryGlow} />
-                </View>
-              )}
+              <View style={styles.spotlightArtGlow}>
+                {spotlightTrack.albumArtUrl ? (
+                  <Image source={{ uri: spotlightTrack.albumArtUrl }} style={styles.spotlightArt} />
+                ) : (
+                  <View style={styles.spotlightArtFallback}>
+                    <Ionicons name="musical-notes" size={30} color={COLORS.primaryGlow} />
+                  </View>
+                )}
+              </View>
 
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={styles.spotlightOverline}>
-                  #1 IN {String(location.state || 'REGION').toUpperCase()}
-                </Text>
+                <View style={styles.overlinePill}>
+                  <Text style={styles.spotlightOverline}>
+                    #1 IN {String(location.state || 'REGION').toUpperCase()}
+                  </Text>
+                </View>
                 <Text style={styles.spotlightTitle} numberOfLines={2}>
                   {spotlightTrack.title}
                 </Text>
@@ -174,18 +183,18 @@ export function HomeScreen({ navigation }) {
             </View>
 
             <View style={styles.spotlightActions}>
-              <TouchableOpacity
+              <FluidPressable
                 style={styles.spotlightPlayBtn}
                 onPress={() => playTrack(spotlightTrack, topTracks)}
               >
                 <Ionicons name="play" size={16} color={COLORS.ctaText} />
                 <Text style={styles.spotlightPlayText}>Play Top Charts</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.spotlightSecBtn} onPress={jumpToAuthors}>
+              </FluidPressable>
+              <FluidPressable style={styles.spotlightSecBtn} onPress={jumpToAuthors}>
                 <Text style={styles.spotlightSecText}>Artists</Text>
-              </TouchableOpacity>
+              </FluidPressable>
             </View>
-          </View>
+          </AcrylicCard>
         )}
 
         <View style={styles.sectionBlock}>
@@ -197,9 +206,12 @@ export function HomeScreen({ navigation }) {
           </View>
 
           {recentTracks.length === 0 ? (
-            <Text style={styles.recentEmpty}>
-              Songs you listen to will appear here for one-tap replay.
-            </Text>
+            <AcrylicCard style={styles.recentEmptyCard}>
+              <Ionicons name="sparkles-outline" size={16} color={COLORS.primaryGlow} />
+              <Text style={styles.recentEmpty}>
+                Songs you play will shimmer here for one-tap replay.
+              </Text>
+            </AcrylicCard>
           ) : (
             <ScrollView
               horizontal
@@ -209,11 +221,10 @@ export function HomeScreen({ navigation }) {
               {recentTracks.map((item, idx) => {
                 const active = currentTrack?.id === item.id;
                 return (
-                  <TouchableOpacity
+                  <FluidPressable
                     key={`${item.id}-${idx}`}
-                    style={styles.recentTile}
+                    style={[styles.recentTile, active && styles.recentTileActive]}
                     onPress={() => playTrack(item, recentTracks)}
-                    activeOpacity={0.8}
                   >
                     {item.albumArtUrl ? (
                       <Image source={{ uri: item.albumArtUrl }} style={styles.recentTileArt} />
@@ -231,7 +242,7 @@ export function HomeScreen({ navigation }) {
                     <Text style={styles.recentTileSub} numberOfLines={1}>
                       {item.artistName}
                     </Text>
-                  </TouchableOpacity>
+                  </FluidPressable>
                 );
               })}
             </ScrollView>
@@ -264,11 +275,11 @@ export function HomeScreen({ navigation }) {
     () => (
       <View>
         {hasMore && (
-          <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore}>
+          <FluidPressable style={styles.loadMoreBtn} onPress={handleLoadMore}>
             <Text style={styles.loadMoreText}>
               Load More ({topTracks.length - visibleCount} remaining)
             </Text>
-          </TouchableOpacity>
+          </FluidPressable>
         )}
 
         <View style={styles.authorsSection}>
@@ -283,7 +294,7 @@ export function HomeScreen({ navigation }) {
             contentContainerStyle={styles.authorsCarousel}
           >
             {famousAuthors.map((author) => (
-              <TouchableOpacity
+              <FluidPressable
                 key={author.name}
                 style={styles.authorCard}
                 onPress={() =>
@@ -291,16 +302,17 @@ export function HomeScreen({ navigation }) {
                     author: { ...author, location },
                   })
                 }
-                activeOpacity={0.8}
               >
-                <AuthorAvatar imageUrl={author.imageUrl} name={author.name} />
+                <View style={styles.authorRing}>
+                  <AuthorAvatar imageUrl={author.imageUrl} name={author.name} />
+                </View>
                 <Text style={styles.authorName} numberOfLines={1}>
                   {author.name}
                 </Text>
                 <Text style={styles.authorRole} numberOfLines={1}>
                   {author.role}
                 </Text>
-              </TouchableOpacity>
+              </FluidPressable>
             ))}
           </ScrollView>
         </View>
@@ -320,10 +332,14 @@ export function HomeScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      <LivingAmbientBackdrop variant="blue" />
       <View style={styles.header}>
         <View style={styles.brandLeft}>
-          <AirBeatsLogo size={34} />
-          <Text style={styles.greeting}>Discover</Text>
+          <AirBeatsLogo size={36} elevated />
+          <View>
+            <Text style={styles.eyebrow}>LIVING FLOW</Text>
+            <Text style={styles.greeting}>Discover</Text>
+          </View>
         </View>
 
         <View style={styles.headerRight}>
@@ -335,17 +351,16 @@ export function HomeScreen({ navigation }) {
               <Text style={styles.adminReturnText}>Admin</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity
+          <FluidPressable
             style={styles.locationBtn}
             onPress={() => setPickerVisible(true)}
-            activeOpacity={0.8}
           >
             <Ionicons name="location-sharp" size={13} color={COLORS.primaryGlow} />
             <Text style={styles.locationBtnText} numberOfLines={1}>
               {location.state}, {countryDisplay}
             </Text>
             <Ionicons name="chevron-down" size={13} color={COLORS.textMuted} />
-          </TouchableOpacity>
+          </FluidPressable>
         </View>
       </View>
 
@@ -361,7 +376,10 @@ export function HomeScreen({ navigation }) {
           renderItem={renderTrackItem}
           ListHeaderComponent={renderHomeHeader}
           ListFooterComponent={renderAuthorsFooter}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: currentTrack ? 172 : 104 },
+          ]}
           initialNumToRender={12}
           maxToRenderPerBatch={12}
           windowSize={7}
@@ -393,15 +411,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 10,
     paddingBottom: 12,
     gap: 10,
   },
   brandLeft: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  eyebrow: {
+    color: COLORS.primaryGlow,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
   greeting: {
     color: COLORS.text,
-    fontSize: 25,
+    fontSize: 24,
     fontWeight: '800',
     letterSpacing: -0.6,
   },
@@ -409,6 +433,8 @@ const styles = StyleSheet.create({
   adminReturnBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.16)',
     borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
@@ -418,50 +444,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: RADII.pill,
-    maxWidth: 200,
+    maxWidth: 192,
   },
   locationBtnText: {
     color: COLORS.text,
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '600',
     flexShrink: 1,
   },
   loaderWrap: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  listContent: { paddingHorizontal: 16, paddingBottom: 30 },
-  sectionsWrap: { gap: 24, marginBottom: 12 },
+  listContent: { paddingHorizontal: 16 },
+  sectionsWrap: { gap: 22, marginBottom: 12 },
   spotlightCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
     padding: 16,
     gap: 14,
   },
   spotlightRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
+  spotlightArtGlow: {
+    borderRadius: RADII.tile,
+    ...LIVING_SHADOWS.luminous,
+  },
   spotlightArt: {
-    width: 88,
-    height: 88,
+    width: 90,
+    height: 90,
     borderRadius: RADII.tile,
     backgroundColor: COLORS.surfaceElevated,
   },
   spotlightArtFallback: {
-    width: 88,
-    height: 88,
+    width: 90,
+    height: 90,
     borderRadius: RADII.tile,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  overlinePill: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.primaryMuted,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+  },
   spotlightOverline: {
     color: COLORS.primaryGlow,
-    fontSize: 10.5,
-    fontWeight: '700',
-    letterSpacing: 1.1,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
   },
   spotlightTitle: {
     color: COLORS.text,
-    fontSize: 18.5,
+    fontSize: 18,
     fontWeight: '800',
     letterSpacing: -0.35,
   },
@@ -476,14 +513,17 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: COLORS.ctaBg,
     borderRadius: RADII.pill,
-    height: 42,
+    height: 44,
+    paddingHorizontal: 18,
   },
   spotlightPlayText: { color: COLORS.ctaText, fontSize: 13.5, fontWeight: '700' },
   spotlightSecBtn: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
-    paddingHorizontal: 18,
-    height: 42,
+    paddingHorizontal: 20,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -502,61 +542,87 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   sectionMeta: { color: COLORS.textSubtle, fontSize: 12.5, fontWeight: '600' },
-  recentEmpty: { color: COLORS.textMuted, fontSize: 13.5, paddingHorizontal: 4 },
-  recentCarousel: { gap: 14, paddingHorizontal: 4 },
-  recentTile: { width: 126 },
-  recentTileArt: {
-    width: 126,
-    height: 126,
-    borderRadius: RADII.tile,
+  recentEmptyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 14,
+  },
+  recentEmpty: { flex: 1, color: COLORS.textMuted, fontSize: 13 },
+  recentCarousel: { gap: 12, paddingHorizontal: 2 },
+  recentTile: {
+    width: 132,
     backgroundColor: COLORS.surface,
+    borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 8,
+  },
+  recentTileActive: {
+    borderColor: COLORS.borderActive,
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  recentTileArt: {
+    width: 114,
+    height: 114,
+    borderRadius: 12,
+    backgroundColor: COLORS.bgDeep,
     marginBottom: 8,
   },
   recentTileArtFallback: {
-    width: 126,
-    height: 126,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.surface,
+    width: 114,
+    height: 114,
+    borderRadius: 12,
+    backgroundColor: COLORS.bgDeep,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
   },
-  recentTileTitle: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
-  recentTileSub: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
+  recentTileTitle: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
+  recentTileSub: { color: COLORS.textMuted, fontSize: 11.5, marginTop: 2 },
   featuredHeader: { paddingHorizontal: 4, gap: 2 },
   locationSub: { color: COLORS.textMuted, fontSize: 12.5 },
   loadMoreBtn: {
     marginTop: 14,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     paddingVertical: 13,
     alignItems: 'center',
   },
-  loadMoreText: { color: COLORS.text, fontWeight: '600', fontSize: 13.5 },
-  authorsSection: { marginTop: 28, gap: 14, marginBottom: 10 },
+  loadMoreText: { color: COLORS.text, fontWeight: '700', fontSize: 13.5 },
+  authorsSection: { marginTop: 26, gap: 14, marginBottom: 10 },
   authorsCarousel: { gap: 14, paddingHorizontal: 4 },
   authorCard: {
-    width: 130,
+    width: 124,
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
   },
-  authorAvatar: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
+  authorRing: {
+    padding: 3,
+    borderRadius: 56,
+    borderWidth: 1,
+    borderColor: 'rgba(158, 184, 255, 0.25)',
     backgroundColor: COLORS.surface,
   },
+  authorAvatar: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: COLORS.surfaceElevated,
+  },
   authorAvatarFallback: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
+    width: 100,
+    height: 100,
+    borderRadius: 50,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
   authorInitials: { color: COLORS.primaryGlow, fontSize: 28, fontWeight: '800' },
-  authorName: { color: COLORS.text, fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  authorRole: { color: COLORS.textMuted, fontSize: 12, textAlign: 'center' },
+  authorName: { color: COLORS.text, fontSize: 13.5, fontWeight: '700', textAlign: 'center' },
+  authorRole: { color: COLORS.textMuted, fontSize: 11.5, textAlign: 'center' },
   emptyText: {
     color: COLORS.textMuted,
     textAlign: 'center',

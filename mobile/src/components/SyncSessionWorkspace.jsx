@@ -15,10 +15,15 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from './LivingFlowUI';
+import { SYNC_CONFIG } from '../config/syncConfig';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { usePlayer } from '../context/PlayerContext';
-import { COLORS, RADII } from '../theme/colors';
-import { SYNC_CONFIG } from '../config/syncConfig';
+import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
 
 function formatSignedMs(val) {
   const num = Math.round(Number(val) || 0);
@@ -28,19 +33,36 @@ function formatSignedMs(val) {
 function getDeviceBadgeInfo(dev) {
   const st = dev?.readyState || 'IDLE';
   const pct = Math.min(100, Math.max(0, Math.round(Number(dev?.downloadPct) || 0)));
-  if (st === 'PLAYING') return { label: 'Playing • 100%', tone: 'ready' };
-  if (st === 'READY') return { label: 'Ready to Sync • 100%', tone: 'ready' };
-  if (st === 'DOWNLOADING') return { label: `Downloading ${pct}%`, tone: 'downloading' };
+  if (st === 'PLAYING') {
+    return pct < 100
+      ? { label: `Playing • ${pct}%`, tone: 'ready' }
+      : { label: 'Playing • 100%', tone: 'ready' };
+  }
+  if (st === 'READY') {
+    return pct < 100
+      ? { label: `Ready • ${pct}% (>=30%)`, tone: 'ready' }
+      : { label: 'Ready • 100%', tone: 'ready' };
+  }
+  if (st === 'DOWNLOADING') {
+    return { label: `Buffering ${pct}%`, tone: 'downloading' };
+  }
   if (st === 'ERROR') return { label: 'Error', tone: 'error' };
   return { label: 'Waiting', tone: 'idle' };
 }
 
-function getSyncLockQuality({ isHosting, isClientConnected, diag }) {
+function getSyncLockQuality({ isHosting, isClientConnected, isReconnecting, diag }) {
+  if (isReconnecting) {
+    return {
+      label: 'RECONNECTING',
+      tone: 'warn',
+      sub: 'Preserving Hotspot session across background transition...',
+    };
+  }
   if (isHosting) {
     return {
       label: 'MASTER CLOCK',
       tone: 'good',
-      sub: 'Authoritative timeline host',
+      sub: 'Keep-alive active • Starts synced playback at 30%',
     };
   }
   if (!isClientConnected) {
@@ -52,11 +74,11 @@ function getSyncLockQuality({ isHosting, isClientConnected, diag }) {
   }
   const absDrift = Math.abs(Number(diag?.lastDriftMs) || 0);
   const samples = Number(diag?.acceptedSampleCount) || 0;
-  if (samples < 3) {
+  if (samples < 2) {
     return {
       label: 'CALIBRATING',
       tone: 'warn',
-      sub: 'Locking NTP clock offset...',
+      sub: 'Locking NTP clock offset (TCP fallback ready)...',
     };
   }
   if (absDrift <= SYNC_CONFIG.deadbandMs) {
@@ -70,7 +92,7 @@ function getSyncLockQuality({ isHosting, isClientConnected, diag }) {
     return {
       label: 'TRIMMING RATE',
       tone: 'warn',
-      sub: `${Number(diag?.activeRate || 1).toFixed(3)}x smooth catch-up`,
+      sub: `${Number(diag?.activeRate || 1).toFixed(4)}x smooth catch-up`,
     };
   }
   return {
@@ -80,11 +102,20 @@ function getSyncLockQuality({ isHosting, isClientConnected, diag }) {
   };
 }
 
+function getEngineLabel(activeEngine) {
+  const str = String(activeEngine || '');
+  if (str.includes('OBOE')) return 'Oboe Low-Latency';
+  if (str.includes('PROGRESSIVE_30')) return '30% Progressive';
+  if (str.includes('RNTP')) return 'ExoPlayer Background';
+  return 'Expo AV Balanced';
+}
+
 export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) {
   const { currentTrack } = usePlayer();
   const {
     isHosting,
     isClientConnected,
+    isReconnecting,
     hostEndpoint,
     credentials,
     connectedPeers,
@@ -126,9 +157,11 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
   const [showTelemetry, setShowTelemetry] = useState(true);
   const [sliderWidth, setSliderWidth] = useState(240);
 
-  const sessionActive = isHosting || isClientConnected;
+  const sessionActive = isHosting || isClientConnected || isReconnecting;
+  const thresholdPct = SYNC_CONFIG.syncStartThresholdPct || 30;
 
-  const manualOffsetMs = Math.round(Number(syncDiagnostics?.manualOffsetMs) || 0);
+  const outLatency = syncDiagnostics?.outputLatency || {};
+  const manualOffsetMs = Math.round(Number(outLatency.manualCalibrationOffsetMs) || 0);
   const manualOffsetPct = Math.min(
     100,
     Math.max(
@@ -138,6 +171,11 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
         100
     )
   );
+  const totalLatencyMs = Math.round(Number(outLatency.totalOutputLatencyMs) || 32);
+  const hardwareLatencyMs = Math.round(Number(outLatency.measuredOutputLatencyMs) || 32);
+  const audioRoute = outLatency.route || 'SPEAKER';
+  const activeEngineCode = syncDiagnostics?.activeEngine || 'EXPO_AV_FALLBACK';
+  const clockTransport = syncDiagnostics?.transportType || 'IDLE';
 
   const handleSliderLocation = (locationX) => {
     if (!sliderWidth) return;
@@ -172,7 +210,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
           Alert.alert('Drift Log Saved', `Saved to Downloads: ${savedPath || fileName}`);
           return;
         } catch {
-          // Fallback to OS Share sheet if Downloads write is denied
+          // Fallback to OS Share sheet
         }
       }
       await Share.share({
@@ -274,7 +312,12 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
     if (match?.address) kickPeer(match.address);
   };
 
-  const lockInfo = getSyncLockQuality({ isHosting, isClientConnected, diag: syncDiagnostics });
+  const lockInfo = getSyncLockQuality({
+    isHosting,
+    isClientConnected,
+    isReconnecting,
+    diag: syncDiagnostics,
+  });
   const playingTrack =
     nowPlaying ||
     (currentTrack
@@ -288,20 +331,32 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
 
   return (
     <View style={styles.container}>
+      <LivingAmbientBackdrop variant="sync" />
+
       <View style={styles.topBar}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>HOTSPOT LAN SYNC</Text>
+          <Text style={styles.eyebrow}>HOTSPOT LIVING FLOW SYNC</Text>
           <Text style={styles.heading}>Group Playback</Text>
         </View>
         {onClose && (
-          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+          <FluidPressable style={styles.closeBtn} onPress={onClose}>
             <Ionicons name="close" size={20} color={COLORS.text} />
-          </TouchableOpacity>
+          </FluidPressable>
         )}
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.lockHero}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingBottom: onClose ? 40 : currentTrack ? 172 : 108 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <AcrylicCard
+          elevated
+          accentColor={lockInfo.tone === 'good' ? COLORS.syncBorder : null}
+          style={styles.lockHero}
+        >
           <View style={styles.lockLeft}>
             <View
               style={[
@@ -319,7 +374,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
           </View>
 
           <View style={styles.telemetryToggleWrap}>
-            <Text style={styles.telemetryToggleLabel}>Telemetry</Text>
+            <Text style={styles.telemetryToggleLabel}>HUD</Text>
             <Switch
               value={showTelemetry}
               onValueChange={setShowTelemetry}
@@ -327,28 +382,28 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               thumbColor={showTelemetry ? COLORS.syncAccent : COLORS.textMuted}
             />
           </View>
-        </View>
+        </AcrylicCard>
 
         {extraEvent?.securityAlert ? (
-          <View style={styles.errorBanner}>
+          <AcrylicCard accentColor={COLORS.danger} style={styles.errorBanner}>
             <Ionicons name="shield-outline" size={16} color={COLORS.danger} />
             <Text style={styles.errorText}>{extraEvent.securityAlert}</Text>
-          </View>
+          </AcrylicCard>
         ) : null}
 
         {scanError ? (
-          <View style={styles.errorBanner}>
+          <AcrylicCard accentColor={COLORS.danger} style={styles.errorBanner}>
             <Ionicons name="alert-circle-outline" size={16} color={COLORS.danger} />
             <Text style={styles.errorText}>{scanError}</Text>
-          </View>
+          </AcrylicCard>
         ) : null}
 
         {netState && netState.locationEnabled === false && !sessionActive && (
-          <View style={styles.errorBanner}>
+          <AcrylicCard accentColor={COLORS.gold} style={styles.errorBanner}>
             <Ionicons name="location-outline" size={16} color={COLORS.gold} />
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={[styles.errorText, { color: COLORS.text }]}>
-                Android Location helps auto-discover Hosts over Hotspot Wi-Fi.
+                Android Location enables automatic Host discovery over Hotspot Wi-Fi.
               </Text>
               <TouchableOpacity
                 style={styles.smallTextBtn}
@@ -357,13 +412,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 <Text style={styles.smallTextBtnLabel}>Open Location Settings</Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </AcrylicCard>
         )}
 
         {!sessionActive ? (
           <>
             <View style={styles.segmentWrap}>
-              <TouchableOpacity
+              <FluidPressable
                 style={[styles.segmentBtn, roleTab === 'HOST' && styles.segmentBtnActive]}
                 onPress={() => setRoleTab('HOST')}
               >
@@ -377,8 +432,8 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 >
                   Host Session
                 </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </FluidPressable>
+              <FluidPressable
                 style={[styles.segmentBtn, roleTab === 'JOIN' && styles.segmentBtnActive]}
                 onPress={() => setRoleTab('JOIN')}
               >
@@ -392,14 +447,14 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 >
                   Join Listener
                 </Text>
-              </TouchableOpacity>
+              </FluidPressable>
             </View>
 
             {roleTab === 'HOST' ? (
-              <View style={styles.panel}>
+              <AcrylicCard style={styles.panel}>
                 <Text style={styles.panelTitle}>Broadcast Master Clock over Hotspot</Text>
                 <Text style={styles.panelCopy}>
-                  Enable Personal Hotspot so friends connect over local Wi-Fi. All phones cache each song to 100% locally before synchronized start.
+                  Enable Personal Hotspot so friends connect over local Wi-Fi. Devices start synced playback once everyone reaches {thresholdPct}% while the remaining 70% streams cleanly in background.
                 </Text>
 
                 <View style={styles.infoStrip}>
@@ -409,15 +464,15 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   </Text>
                 </View>
 
-                <TouchableOpacity
+                <FluidPressable
                   style={styles.secondaryPillBtn}
                   onPress={() => openHotspotSettings().catch(() => {})}
                 >
                   <Ionicons name="settings-outline" size={16} color={COLORS.text} />
                   <Text style={styles.secondaryPillText}>Personal Hotspot Settings</Text>
-                </TouchableOpacity>
+                </FluidPressable>
 
-                <TouchableOpacity
+                <FluidPressable
                   style={styles.primaryCtaBtn}
                   onPress={handleHostStart}
                   disabled={busy}
@@ -430,13 +485,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                       <Text style={styles.primaryCtaText}>Start Hosting Session</Text>
                     </>
                   )}
-                </TouchableOpacity>
-              </View>
+                </FluidPressable>
+              </AcrylicCard>
             ) : (
-              <View style={styles.panel}>
+              <AcrylicCard style={styles.panel}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.panelTitle}>Connect to Hotspot Host</Text>
-                  <TouchableOpacity
+                  <FluidPressable
                     style={styles.scanPill}
                     onPress={isScanning ? () => stopDiscovery().catch(() => {}) : runDiscoveryScan}
                   >
@@ -446,20 +501,20 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                       <Ionicons name="refresh" size={14} color={COLORS.syncAccent} />
                     )}
                     <Text style={styles.scanPillText}>{isScanning ? 'Scanning...' : 'Rescan'}</Text>
-                  </TouchableOpacity>
+                  </FluidPressable>
                 </View>
 
                 <Text style={styles.panelCopy}>
                   Wi-Fi: {netState?.wifiConnected ? `Connected (${netState.localIp || 'LAN'})` : 'Join the Host’s Hotspot Wi-Fi first.'}
                 </Text>
 
-                <TouchableOpacity
+                <FluidPressable
                   style={styles.secondaryPillBtn}
                   onPress={() => openWifiSettings().catch(() => {})}
                 >
                   <Ionicons name="wifi-outline" size={16} color={COLORS.text} />
                   <Text style={styles.secondaryPillText}>Open Wi-Fi Settings</Text>
-                </TouchableOpacity>
+                </FluidPressable>
 
                 {discoveredHosts.length > 0 ? (
                   <View style={{ gap: 8 }}>
@@ -467,7 +522,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                       const active =
                         selectedAddress === host.address || manualHostIp === host.address;
                       return (
-                        <TouchableOpacity
+                        <FluidPressable
                           key={host.address}
                           style={[styles.hostRow, active && styles.hostRowActive]}
                           onPress={() => handleSelectHost(host)}
@@ -484,7 +539,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                           <Text style={styles.hostTypeBadge}>
                             {host.beaconVerified ? host.sessionId || 'Verified' : 'Gateway'}
                           </Text>
-                        </TouchableOpacity>
+                        </FluidPressable>
                       );
                     })}
                   </View>
@@ -517,7 +572,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   onChangeText={setPinInput}
                 />
 
-                <TouchableOpacity
+                <FluidPressable
                   style={styles.primaryCtaBtn}
                   onPress={handleJoinHost}
                   disabled={busy}
@@ -530,20 +585,25 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                       <Text style={styles.primaryCtaText}>Request Authenticated Join</Text>
                     </>
                   )}
-                </TouchableOpacity>
-              </View>
+                </FluidPressable>
+              </AcrylicCard>
             )}
           </>
         ) : (
           <View style={styles.sessionStack}>
-            <View style={styles.panel}>
+            <AcrylicCard style={styles.panel}>
               <View style={styles.rowBetween}>
-                <Text style={styles.panelTitle}>
-                  {isHosting ? 'Session Credentials' : 'Connected to Master Host'}
-                </Text>
-                <TouchableOpacity style={styles.endChip} onPress={stopSession}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.panelTitle}>
+                    {isHosting ? 'Session Credentials' : 'Connected to Master Host'}
+                  </Text>
+                  <Text style={styles.keepAliveNote}>
+                    Background Keep-Alive Active • Safe to minimize app
+                  </Text>
+                </View>
+                <FluidPressable style={styles.endChip} onPress={stopSession}>
                   <Text style={styles.endChipText}>{isHosting ? 'End' : 'Leave'}</Text>
-                </TouchableOpacity>
+                </FluidPressable>
               </View>
 
               <View style={styles.credsGrid}>
@@ -571,9 +631,9 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   Host Endpoint: {hostEndpoint || 'Turn ON Personal Hotspot'}
                 </Text>
               )}
-            </View>
+            </AcrylicCard>
 
-            <View style={styles.panel}>
+            <AcrylicCard style={styles.panel}>
               <Text style={styles.metricLabel}>CURRENTLY PLAYING</Text>
               {playingTrack ? (
                 <View style={styles.nowPlayingRow}>
@@ -598,18 +658,18 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 </View>
               ) : (
                 <Text style={styles.panelCopy}>
-                  Pick any song in Discover or Search. Playback begins only after devices reach 100% cached.
+                  Pick any song in Discover or Search. Sync starts at {thresholdPct}% and finishes caching the remaining 70% in the background.
                 </Text>
               )}
-            </View>
+            </AcrylicCard>
 
-            <View style={styles.panel}>
+            <AcrylicCard style={styles.panel}>
               <View style={styles.rowBetween}>
                 <Text style={styles.panelTitle}>
                   Devices ({readySummary?.readyCount || 0}/{readySummary?.totalCount || sessionDevices.length} Ready)
                 </Text>
                 {readySummary?.allReady && sessionDevices.length > 0 && (
-                  <Text style={styles.readyAllText}>All Ready to Sync</Text>
+                  <Text style={styles.readyAllText}>30%+ Ready to Sync</Text>
                 )}
               </View>
 
@@ -668,6 +728,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                           badge.tone === 'error' && { backgroundColor: COLORS.danger },
                         ]}
                       />
+                      <View style={[styles.thresholdTick, { left: `${thresholdPct}%` }]} />
                     </View>
                   </View>
                 );
@@ -677,13 +738,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 readySummary?.hostReady &&
                 !readySummary?.allReady &&
                 connectedPeers.length > 0 && (
-                  <TouchableOpacity
+                  <FluidPressable
                     style={styles.primaryCtaBtn}
                     onPress={forceStartReadySession}
                   >
                     <Ionicons name="play" size={16} color={COLORS.ctaText} />
                     <Text style={styles.primaryCtaText}>Start Ready Devices Now</Text>
-                  </TouchableOpacity>
+                  </FluidPressable>
                 )}
 
               {isHosting && pendingPeers.length > 0 && (
@@ -711,12 +772,12 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   ))}
                 </View>
               )}
-            </View>
+            </AcrylicCard>
           </View>
         )}
 
         {showTelemetry && (
-          <View style={styles.panel}>
+          <AcrylicCard style={styles.panel}>
             <View style={styles.rowBetween}>
               <Text style={styles.panelTitle}>Live Sync Telemetry</Text>
               <Text style={styles.telemetryModeBadge}>
@@ -766,11 +827,9 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               </View>
               <View style={styles.telemetryCard}>
                 <Text style={styles.metricLabel}>OUTPUT LATENCY</Text>
-                <Text style={styles.telemetryVal}>
-                  {Math.round(syncDiagnostics?.outputLatencyMs || 0)} ms
-                </Text>
+                <Text style={styles.telemetryVal}>{totalLatencyMs} ms</Text>
                 <Text style={styles.telemetryHint}>
-                  HW {Math.round(syncDiagnostics?.hardwareLatencyMs || 0)}ms • {syncDiagnostics?.audioRoute || 'SPEAKER'}
+                  HW {hardwareLatencyMs}ms • {audioRoute}
                 </Text>
               </View>
               <View style={styles.telemetryCard}>
@@ -783,19 +842,19 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               <View style={styles.telemetryCard}>
                 <Text style={styles.metricLabel}>AUDIO ENGINE</Text>
                 <Text style={styles.telemetryVal} numberOfLines={1}>
-                  {syncDiagnostics?.engineName === 'OBOE_LOW_LATENCY' ? 'Oboe Native' : 'Expo AV'}
+                  {getEngineLabel(activeEngineCode)}
                 </Text>
-                <Text style={styles.telemetryHint}>
-                  {syncDiagnostics?.engineName || 'EXPO_AV_FALLBACK'}
+                <Text style={styles.telemetryHint} numberOfLines={1}>
+                  {activeEngineCode}
                 </Text>
               </View>
               <View style={styles.telemetryCard}>
                 <Text style={styles.metricLabel}>CLOCK TRANSPORT</Text>
                 <Text style={styles.telemetryVal} numberOfLines={1}>
-                  {syncDiagnostics?.clockTransport === 'UDP_NATIVE' ? 'UDP Binary' : 'TCP LAN'}
+                  {clockTransport === 'UDP_NATIVE' ? 'UDP Binary' : clockTransport === 'TCP_FALLBACK' ? 'TCP LAN' : 'Standby'}
                 </Text>
                 <Text style={styles.telemetryHint}>
-                  P95 {syncDiagnostics?.p95RttMs || 0}ms • {syncDiagnostics?.clockTransport || 'TCP_FALLBACK'}
+                  P95 {syncDiagnostics?.p95RttMs || 0}ms • {clockTransport}
                 </Text>
               </View>
             </View>
@@ -818,7 +877,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               </View>
               <View style={styles.hudBtnRow}>
                 {[-10, -2, 0, 2, 10].map((delta) => (
-                  <TouchableOpacity
+                  <FluidPressable
                     key={`cal-${delta}`}
                     style={styles.hudChipBtn}
                     onPress={() =>
@@ -828,29 +887,29 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                     <Text style={styles.hudChipBtnText}>
                       {delta === 0 ? 'Reset 0' : `${delta > 0 ? '+' : ''}${delta}ms`}
                     </Text>
-                  </TouchableOpacity>
+                  </FluidPressable>
                 ))}
               </View>
             </View>
 
             <View style={styles.hudBtnRow}>
               {isHosting && (
-                <TouchableOpacity style={styles.hudChipBtnAccent} onPress={handleRunSyncTest}>
+                <FluidPressable style={styles.hudChipBtnAccent} onPress={handleRunSyncTest}>
                   <Text style={styles.hudChipBtnAccentText}>Sync Test Mode</Text>
-                </TouchableOpacity>
+                </FluidPressable>
               )}
-              <TouchableOpacity
+              <FluidPressable
                 style={styles.hudChipBtn}
                 onPress={() => handleExportTelemetry('csv')}
               >
                 <Text style={styles.hudChipBtnText}>Export CSV</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </FluidPressable>
+              <FluidPressable
                 style={styles.hudChipBtn}
                 onPress={() => handleExportTelemetry('json')}
               >
                 <Text style={styles.hudChipBtnText}>Export JSON</Text>
-              </TouchableOpacity>
+              </FluidPressable>
             </View>
 
             {(syncDiagnostics?.logs || []).length > 0 && (
@@ -862,7 +921,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 ))}
               </View>
             )}
-          </View>
+          </AcrylicCard>
         )}
       </ScrollView>
     </View>
@@ -874,49 +933,47 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 12,
     paddingBottom: 10,
   },
   eyebrow: {
     color: COLORS.syncAccent,
     fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.4,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
-  heading: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
+  heading: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.6 },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32, gap: 14 },
+  scroll: { paddingHorizontal: 16, gap: 14 },
   lockHero: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
     paddingHorizontal: 15,
-    paddingVertical: 13,
+    paddingVertical: 14,
     gap: 10,
   },
   lockLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 11 },
   lockDot: { width: 10, height: 10, borderRadius: 5 },
-  lockTitle: { color: COLORS.text, fontSize: 13, fontWeight: '800', letterSpacing: 0.4 },
+  lockTitle: { color: COLORS.text, fontSize: 13.5, fontWeight: '800', letterSpacing: 0.4 },
   lockSub: { color: COLORS.textMuted, fontSize: 11.5, marginTop: 1 },
   telemetryToggleWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  telemetryToggleLabel: { color: COLORS.textMuted, fontSize: 11.5, fontWeight: '600' },
+  telemetryToggleLabel: { color: COLORS.textMuted, fontSize: 11.5, fontWeight: '700' },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
-    backgroundColor: COLORS.dangerMuted,
-    borderRadius: RADII.tile,
-    padding: 12,
+    padding: 13,
   },
   errorText: { flex: 1, color: COLORS.danger, fontSize: 12.5, fontWeight: '600' },
   smallTextBtn: { alignSelf: 'flex-start', paddingVertical: 3 },
@@ -924,6 +981,8 @@ const styles = StyleSheet.create({
   segmentWrap: {
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     padding: 4,
     gap: 4,
@@ -942,12 +1001,11 @@ const styles = StyleSheet.create({
   segmentTextActive: { color: COLORS.ctaText },
   sessionStack: { gap: 14 },
   panel: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
     padding: 16,
     gap: 12,
   },
   panelTitle: { color: COLORS.text, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
+  keepAliveNote: { color: COLORS.syncAccent, fontSize: 11, fontWeight: '600', marginTop: 2 },
   panelCopy: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
   rowBetween: {
     flexDirection: 'row',
@@ -961,38 +1019,43 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  infoStripText: { color: COLORS.text, fontSize: 12.5, fontWeight: '600', flex: 1 },
-  primaryCtaBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.pill,
-    height: 48,
-  },
-  primaryCtaText: { color: COLORS.ctaText, fontSize: 14.5, fontWeight: '700' },
+  infoStripText: { color: COLORS.textMuted, fontSize: 12.5, flex: 1 },
   secondaryPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     height: 44,
   },
-  secondaryPillText: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
+  secondaryPillText: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
+  primaryCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.syncAccent,
+    borderRadius: RADII.pill,
+    height: 48,
+    ...LIVING_SHADOWS.card,
+  },
+  primaryCtaText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '800' },
   scanPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: COLORS.syncMuted,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 6,
+    borderRadius: RADII.pill,
   },
   scanPillText: { color: COLORS.syncAccent, fontSize: 12, fontWeight: '700' },
   hostRow: {
@@ -1001,24 +1064,31 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
     padding: 12,
   },
-  hostRowActive: { backgroundColor: COLORS.syncMuted },
+  hostRowActive: {
+    borderColor: COLORS.syncBorder,
+    backgroundColor: COLORS.surfaceElevated,
+  },
   hostName: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
-  hostAddr: { color: COLORS.textMuted, fontSize: 12 },
-  hostTypeBadge: { color: COLORS.syncAccent, fontSize: 11.5, fontWeight: '700' },
+  hostAddr: { color: COLORS.textMuted, fontSize: 11.5 },
+  hostTypeBadge: { color: COLORS.syncAccent, fontSize: 11, fontWeight: '700' },
   mutedCenter: { color: COLORS.textSubtle, fontSize: 12.5, textAlign: 'center', paddingVertical: 8 },
   input: {
     backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.tile,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 14,
     paddingVertical: 12,
     color: COLORS.text,
-    fontSize: 14.5,
+    fontSize: 14,
   },
   endChip: {
     backgroundColor: COLORS.dangerMuted,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 6,
     borderRadius: RADII.pill,
   },
@@ -1028,8 +1098,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
     padding: 12,
-    gap: 3,
+    gap: 4,
   },
   metricLabel: {
     color: COLORS.textSubtle,
@@ -1037,15 +1109,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1,
   },
-  credBig: { color: COLORS.text, fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  credSmall: { color: COLORS.syncAccent, fontSize: 13.5, fontWeight: '700', marginTop: 2 },
+  credBig: {
+    color: COLORS.text,
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  credSmall: { color: COLORS.primaryGlow, fontSize: 13, fontWeight: '700' },
   hostEndpointNote: { color: COLORS.textMuted, fontSize: 12 },
   nowPlayingRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  nowArt: { width: 48, height: 48, borderRadius: RADII.xs },
+  nowArt: { width: 48, height: 48, borderRadius: 12 },
   nowArtFallback: {
     width: 48,
     height: 48,
-    borderRadius: RADII.xs,
+    borderRadius: 12,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1063,7 +1141,9 @@ const styles = StyleSheet.create({
   deviceCard: {
     backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.tile,
-    padding: 11,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    padding: 12,
     gap: 8,
   },
   deviceTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
@@ -1076,16 +1156,24 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
   },
   devicePillReady: { backgroundColor: COLORS.syncMuted },
-  devicePillWarn: { backgroundColor: 'rgba(245, 184, 65, 0.16)' },
+  devicePillWarn: { backgroundColor: 'rgba(246, 194, 82, 0.16)' },
   devicePillError: { backgroundColor: COLORS.dangerMuted },
   devicePillText: { color: COLORS.textMuted, fontSize: 10.5, fontWeight: '700' },
   barTrack: {
-    height: 4,
+    height: 5,
     backgroundColor: COLORS.surfaceElevated,
-    borderRadius: 2,
+    borderRadius: 3,
     overflow: 'hidden',
+    position: 'relative',
   },
-  barFill: { height: '100%', backgroundColor: COLORS.syncAccent, borderRadius: 2 },
+  barFill: { height: '100%', backgroundColor: COLORS.syncAccent, borderRadius: 3 },
+  thresholdTick: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.5)',
+  },
   pendingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1119,13 +1207,15 @@ const styles = StyleSheet.create({
     minWidth: '47%',
     flexGrow: 1,
     backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.tile,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
     padding: 12,
     gap: 3,
   },
   telemetryVal: {
     color: COLORS.text,
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
@@ -1140,6 +1230,8 @@ const styles = StyleSheet.create({
   calibrationBox: {
     backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
     padding: 12,
     gap: 10,
   },
@@ -1170,6 +1262,8 @@ const styles = StyleSheet.create({
   },
   hudChipBtn: {
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     paddingHorizontal: 11,
     paddingVertical: 7,
@@ -1181,6 +1275,8 @@ const styles = StyleSheet.create({
   },
   hudChipBtnAccent: {
     backgroundColor: COLORS.syncMuted,
+    borderWidth: 1,
+    borderColor: COLORS.syncBorder,
     borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 7,

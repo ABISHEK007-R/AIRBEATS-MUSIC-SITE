@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { FluidPressable } from './LivingFlowUI';
 import { COLORS, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
@@ -15,11 +16,12 @@ export const TrackRow = React.memo(function TrackRow({
   onRemove,
 }) {
   return (
-    <TouchableOpacity
+    <FluidPressable
       style={[styles.row, isActive && styles.rowActive]}
       onPress={() => onPlay(track)}
-      activeOpacity={0.74}
+      scaleTo={0.98}
     >
+      {isActive && <View pointerEvents="none" style={styles.activeSheen} />}
       {rank !== undefined && (
         <Text style={[styles.rank, isActive && styles.rankActive]}>
           {String(rank).padStart(2, '0')}
@@ -30,7 +32,7 @@ export const TrackRow = React.memo(function TrackRow({
         <Image source={{ uri: track.albumArtUrl }} style={styles.art} />
       ) : (
         <View style={styles.artPlaceholder}>
-          <Ionicons name="musical-notes" size={18} color={COLORS.textMuted} />
+          <Ionicons name="musical-notes" size={18} color={COLORS.primaryGlow} />
         </View>
       )}
 
@@ -79,7 +81,7 @@ export const TrackRow = React.memo(function TrackRow({
           <Ionicons name="remove-circle-outline" size={20} color={COLORS.textSubtle} />
         </TouchableOpacity>
       )}
-    </TouchableOpacity>
+    </FluidPressable>
   );
 });
 
@@ -87,14 +89,26 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    marginBottom: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 4,
     borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: 'transparent',
     gap: 12,
+    overflow: 'hidden',
   },
   rowActive: {
     backgroundColor: COLORS.surfaceElevated,
+    borderColor: 'rgba(158, 184, 255, 0.28)',
+  },
+  activeSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 14,
+    right: 14,
+    height: 1,
+    backgroundColor: COLORS.acrylicSpecularTop,
   },
   rank: {
     minWidth: 26,
@@ -110,13 +124,13 @@ const styles = StyleSheet.create({
   art: {
     width: 50,
     height: 50,
-    borderRadius: RADII.xs,
+    borderRadius: 12,
     backgroundColor: COLORS.surface,
   },
   artPlaceholder: {
     width: 50,
     height: 50,
-    borderRadius: RADII.xs,
+    borderRadius: 12,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -139,6 +153,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
   },
   iconAction: {
-    padding: 5,
+    padding: 4,
   },
 });

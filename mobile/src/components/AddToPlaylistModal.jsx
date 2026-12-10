@@ -7,11 +7,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { FluidPressable } from './LivingFlowUI';
 import { useLibrary } from '../context/LibraryContext';
 import { COLORS, RADII } from '../theme/colors';
 
@@ -67,9 +67,9 @@ export function AddToPlaylistModal() {
 
           <View style={styles.header}>
             <Text style={styles.heading}>Add to Playlist</Text>
-            <TouchableOpacity style={styles.closeBtn} onPress={closeAddToPlaylist}>
+            <FluidPressable style={styles.closeBtn} onPress={closeAddToPlaylist}>
               <Ionicons name="close" size={19} color={COLORS.textMuted} />
-            </TouchableOpacity>
+            </FluidPressable>
           </View>
 
           <View style={styles.trackPreview}>
@@ -77,7 +77,7 @@ export function AddToPlaylistModal() {
               <Image source={{ uri: addTargetTrack.albumArtUrl }} style={styles.art} />
             ) : (
               <View style={styles.artFallback}>
-                <Ionicons name="musical-note" size={18} color={COLORS.textMuted} />
+                <Ionicons name="musical-note" size={18} color={COLORS.primaryGlow} />
               </View>
             )}
             <View style={{ flex: 1 }}>
@@ -99,13 +99,13 @@ export function AddToPlaylistModal() {
               onChangeText={setNewTitle}
               editable={!busy}
             />
-            <TouchableOpacity
+            <FluidPressable
               style={[styles.createBtn, !newTitle.trim() && styles.createBtnDisabled]}
               disabled={!newTitle.trim() || busy}
               onPress={handleCreateAndAdd}
             >
               <Text style={styles.createBtnText}>Create</Text>
-            </TouchableOpacity>
+            </FluidPressable>
           </View>
 
           <ScrollView contentContainerStyle={styles.list}>
@@ -120,15 +120,14 @@ export function AddToPlaylistModal() {
                       item?.track?.externalTrackId === addTargetTrack.externalTrackId)
                 );
                 return (
-                  <TouchableOpacity
+                  <FluidPressable
                     key={pl.publicId}
                     style={styles.playlistRow}
                     disabled={busy || alreadyIn}
                     onPress={() => handleSelectPlaylist(pl.publicId, pl.name)}
-                    activeOpacity={0.76}
                   >
                     <View style={styles.plIconBox}>
-                      <Ionicons name="albums-outline" size={18} color={COLORS.textMuted} />
+                      <Ionicons name="albums-outline" size={18} color={COLORS.primaryGlow} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.plName} numberOfLines={1}>
@@ -143,7 +142,7 @@ export function AddToPlaylistModal() {
                     ) : (
                       <Ionicons name="add-circle-outline" size={20} color={COLORS.textMuted} />
                     )}
-                  </TouchableOpacity>
+                  </FluidPressable>
                 );
               })
             )}
@@ -157,14 +156,16 @@ export function AddToPlaylistModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    backgroundColor: 'rgba(4, 6, 12, 0.78)',
     justifyContent: 'flex-end',
   },
   sheet: {
     maxHeight: '78%',
-    backgroundColor: COLORS.bgDeep,
+    backgroundColor: COLORS.floatingIslandBg,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 20,
     paddingBottom: 20,
     gap: 12,
@@ -173,17 +174,19 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(255,255,255,0.22)',
     alignSelf: 'center',
     marginTop: 10,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heading: { color: COLORS.text, fontSize: 19, fontWeight: '800' },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -192,14 +195,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.surface,
     borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 10,
     gap: 11,
   },
-  art: { width: 44, height: 44, borderRadius: RADII.xs },
+  art: { width: 44, height: 44, borderRadius: 10 },
   artFallback: {
     width: 44,
     height: 44,
-    borderRadius: RADII.xs,
+    borderRadius: 10,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
@@ -210,6 +215,8 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     paddingHorizontal: 15,
     paddingVertical: 10,
@@ -220,6 +227,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.ctaBg,
     borderRadius: RADII.pill,
     paddingHorizontal: 18,
+    height: 44,
     justifyContent: 'center',
   },
   createBtnDisabled: { opacity: 0.45 },
@@ -230,6 +238,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.tile,
     paddingVertical: 10,
     paddingHorizontal: 11,
@@ -238,8 +248,8 @@ const styles = StyleSheet.create({
   plIconBox: {
     width: 40,
     height: 40,
-    borderRadius: RADII.xs,
-    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 10,
+    backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },

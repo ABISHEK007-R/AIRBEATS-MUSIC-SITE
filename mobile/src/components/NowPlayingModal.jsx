@@ -12,10 +12,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { HotspotSyncModal } from './HotspotSyncModal';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from './LivingFlowUI';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
-import { COLORS, RADII } from '../theme/colors';
+import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
 import { formatDurationSeconds } from '../utils/formatDuration';
 
 export function NowPlayingModal() {
@@ -43,10 +48,13 @@ export function NowPlayingModal() {
   const liked = isFavorite(currentTrack.id);
   const syncActive = isHosting || isClientConnected;
 
-  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS FULL AUDIO`;
+  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS LIVING AUDIO`;
   if (syncActive) {
+    const pct = Math.min(100, Math.max(0, Math.round(Number(localSyncStatus?.downloadPct) || 0)));
     if (localSyncStatus?.readyState === 'DOWNLOADING') {
-      syncBannerLabel = `CACHING ${localSyncStatus.downloadPct || 0}%`;
+      syncBannerLabel = `BUFFERING ${pct}% (STARTS AT 30%)`;
+    } else if (pct < 100) {
+      syncBannerLabel = `SYNC PLAY • BG CACHE ${pct}%`;
     } else if (readySummary?.totalCount > 1) {
       syncBannerLabel = `SYNCED • ${readySummary.readyCount}/${readySummary.totalCount} READY`;
     } else {
@@ -64,51 +72,54 @@ export function NowPlayingModal() {
   return (
     <Modal visible={nowPlayingOpen} animationType="slide" presentationStyle="fullScreen">
       <SafeAreaView style={styles.root} edges={['top', 'bottom', 'left', 'right']}>
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
-            <Ionicons name="chevron-down" size={24} color={COLORS.text} />
-          </TouchableOpacity>
+        <LivingAmbientBackdrop variant={syncActive ? 'sync' : 'blue'} />
 
-          <TouchableOpacity
-            style={styles.statusChip}
+        <View style={styles.header}>
+          <FluidPressable style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
+            <Ionicons name="chevron-down" size={22} color={COLORS.text} />
+          </FluidPressable>
+
+          <FluidPressable
+            style={[styles.statusChip, syncActive && { borderColor: COLORS.syncBorder }]}
             onPress={() => setSyncModalOpen(true)}
-            activeOpacity={0.8}
           >
             {syncActive && <View style={styles.syncDot} />}
             <Text style={[styles.headerLabel, syncActive && { color: COLORS.syncAccent }]}>
               {syncBannerLabel}
             </Text>
-          </TouchableOpacity>
+          </FluidPressable>
 
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setSyncModalOpen(true)}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <FluidPressable style={styles.headerBtn} onPress={() => setSyncModalOpen(true)}>
               <Ionicons
-                name="wifi"
-                size={20}
+                name="radio"
+                size={19}
                 color={syncActive ? COLORS.syncAccent : COLORS.textMuted}
               />
-            </TouchableOpacity>
-            <TouchableOpacity
+            </FluidPressable>
+            <FluidPressable
               style={styles.headerBtn}
               onPress={() => {
                 setNowPlayingOpen(false);
                 openAddToPlaylist(currentTrack);
               }}
             >
-              <Ionicons name="add-circle-outline" size={21} color={COLORS.textMuted} />
-            </TouchableOpacity>
+              <Ionicons name="add" size={21} color={COLORS.text} />
+            </FluidPressable>
           </View>
         </View>
         <HotspotSyncModal visible={syncModalOpen} onClose={() => setSyncModalOpen(false)} />
 
         <View style={styles.artworkStage}>
-          {currentTrack.albumArtUrl ? (
-            <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
-          ) : (
-            <View style={styles.artworkFallback}>
-              <Ionicons name="musical-notes" size={76} color={COLORS.textSubtle} />
-            </View>
-          )}
+          <AcrylicCard elevated style={styles.artworkCard}>
+            {currentTrack.albumArtUrl ? (
+              <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
+            ) : (
+              <View style={styles.artworkFallback}>
+                <Ionicons name="musical-notes" size={76} color={COLORS.primaryGlow} />
+              </View>
+            )}
+          </AcrylicCard>
         </View>
 
         <View style={styles.metaRow}>
@@ -125,17 +136,17 @@ export function NowPlayingModal() {
               </Text>
             ) : null}
           </View>
-          <TouchableOpacity
-            style={styles.heartBtn}
+          <FluidPressable
+            style={[styles.heartBtn, liked && styles.heartBtnActive]}
             onPress={() => toggleFavorite(currentTrack)}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Ionicons
               name={liked ? 'heart' : 'heart-outline'}
-              size={25}
+              size={22}
               color={liked ? COLORS.favorite : COLORS.textMuted}
             />
-          </TouchableOpacity>
+          </FluidPressable>
         </View>
 
         <View style={styles.progressSection}>
@@ -150,6 +161,15 @@ export function NowPlayingModal() {
                   styles.progressFill,
                   {
                     width: `${progressRatio * 100}%`,
+                    backgroundColor: syncActive ? COLORS.syncAccent : COLORS.primaryGlow,
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.scrubberThumb,
+                  {
+                    left: `${progressRatio * 100}%`,
                     backgroundColor: syncActive ? COLORS.syncAccent : COLORS.ctaBg,
                   },
                 ]}
@@ -164,40 +184,44 @@ export function NowPlayingModal() {
         </View>
 
         <View style={styles.controls}>
-          <TouchableOpacity
+          <FluidPressable
             style={styles.seekBtn}
             onPress={() => seekTo(Math.max(0, positionSec - 15))}
           >
-            <Ionicons name="play-back-outline" size={19} color={COLORS.textMuted} />
+            <Ionicons name="play-back-outline" size={18} color={COLORS.textMuted} />
             <Text style={styles.seekLabel}>15s</Text>
-          </TouchableOpacity>
+          </FluidPressable>
 
-          <TouchableOpacity style={styles.skipBtn} onPress={skipPrevious}>
-            <Ionicons name="play-skip-back" size={28} color={COLORS.text} />
-          </TouchableOpacity>
+          <FluidPressable style={styles.skipBtn} onPress={skipPrevious}>
+            <Ionicons name="play-skip-back" size={26} color={COLORS.text} />
+          </FluidPressable>
 
-          <TouchableOpacity
-            style={[styles.playBtn, syncActive && { backgroundColor: COLORS.syncAccent }]}
+          <FluidPressable
+            style={[
+              styles.playBtn,
+              syncActive && { backgroundColor: COLORS.syncAccent },
+            ]}
             onPress={togglePlayPause}
+            scaleTo={0.93}
           >
             {isBuffering && !isPlaying ? (
               <ActivityIndicator size="large" color={COLORS.ctaText} />
             ) : (
               <Ionicons name={isPlaying ? 'pause' : 'play'} size={32} color={COLORS.ctaText} />
             )}
-          </TouchableOpacity>
+          </FluidPressable>
 
-          <TouchableOpacity style={styles.skipBtn} onPress={skipNext}>
-            <Ionicons name="play-skip-forward" size={28} color={COLORS.text} />
-          </TouchableOpacity>
+          <FluidPressable style={styles.skipBtn} onPress={skipNext}>
+            <Ionicons name="play-skip-forward" size={26} color={COLORS.text} />
+          </FluidPressable>
 
-          <TouchableOpacity
+          <FluidPressable
             style={styles.seekBtn}
             onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}
           >
             <Text style={styles.seekLabel}>15s</Text>
-            <Ionicons name="play-forward-outline" size={19} color={COLORS.textMuted} />
-          </TouchableOpacity>
+            <Ionicons name="play-forward-outline" size={18} color={COLORS.textMuted} />
+          </FluidPressable>
         </View>
       </SafeAreaView>
     </Modal>
@@ -210,7 +234,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
     paddingHorizontal: 24,
     justifyContent: 'space-between',
-    paddingBottom: 30,
+    paddingBottom: 28,
   },
   header: {
     flexDirection: 'row',
@@ -222,6 +246,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -230,8 +257,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: RADII.pill,
   },
   syncDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.syncAccent },
@@ -244,45 +273,93 @@ const styles = StyleSheet.create({
   artworkStage: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 8,
+    marginVertical: 6,
+  },
+  artworkCard: {
+    padding: 6,
+    borderRadius: 28,
+    ...LIVING_SHADOWS.luminous,
   },
   artwork: {
-    width: 300,
-    height: 300,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surface,
+    width: 294,
+    height: 294,
+    borderRadius: 22,
+    backgroundColor: COLORS.surfaceElevated,
   },
   artworkFallback: {
-    width: 300,
-    height: 300,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surface,
+    width: 294,
+    height: 294,
+    borderRadius: 22,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  title: { color: COLORS.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
-  artist: { color: COLORS.textMuted, fontSize: 16, fontWeight: '500', marginTop: 4 },
-  album: { color: COLORS.textSubtle, fontSize: 12.5, marginTop: 2 },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  title: {
+    color: COLORS.text,
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  artist: {
+    color: COLORS.primaryGlow,
+    fontSize: 15.5,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  album: {
+    color: COLORS.textSubtle,
+    fontSize: 12.5,
+    marginTop: 2,
+  },
   heartBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressSection: { gap: 4 },
-  scrubberHitArea: { paddingVertical: 10 },
-  progressTrack: {
-    height: 4.5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    overflow: 'hidden',
+  heartBtnActive: {
+    backgroundColor: COLORS.favoriteMuted,
+    borderColor: 'rgba(255, 84, 120, 0.35)',
   },
-  progressFill: { height: '100%', borderRadius: 999 },
-  timeRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  progressSection: {
+    gap: 6,
+  },
+  scrubberHitArea: {
+    paddingVertical: 12,
+  },
+  progressTrack: {
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  scrubberThumb: {
+    position: 'absolute',
+    marginLeft: -7,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
   timeText: {
-    color: COLORS.textSubtle,
+    color: COLORS.textMuted,
     fontSize: 12,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
@@ -291,23 +368,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 6,
+    paddingHorizontal: 4,
   },
   seekBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: RADII.pill,
   },
-  seekLabel: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600' },
-  skipBtn: { padding: 10 },
+  seekLabel: {
+    color: COLORS.textMuted,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  skipBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   playBtn: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     backgroundColor: COLORS.ctaBg,
     alignItems: 'center',
     justifyContent: 'center',
+    ...LIVING_SHADOWS.luminous,
   },
 });

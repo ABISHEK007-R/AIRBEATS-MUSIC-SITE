@@ -14,9 +14,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import { HotspotSyncModal } from '../../components/HotspotSyncModal';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from '../../components/LivingFlowUI';
 import { useAuth } from '../../context/AuthContext';
 import { useGroupSync } from '../../context/GroupSyncContext';
 import { useLibrary } from '../../context/LibraryContext';
+import { usePlayer } from '../../context/PlayerContext';
 import { libraryBackupManager } from '../../services/libraryBackupManager';
 import { COLORS, RADII } from '../../theme/colors';
 
@@ -29,6 +35,7 @@ export function ProfileScreen() {
   const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
   const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
+  const { currentTrack } = usePlayer();
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apkUpdates, setApkUpdates] = useState([]);
@@ -139,37 +146,50 @@ export function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>Settings</Text>
-
-        <View style={styles.card}>
-          <View style={styles.profileTop}>
-            <AirBeatsLogo size={48} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Full-length open audio • v1.2.0</Text>
-            </View>
-          </View>
+      <LivingAmbientBackdrop variant="blue" />
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          { paddingBottom: currentTrack ? 172 : 108 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View>
+          <Text style={styles.eyebrow}>LIVING FLOW SYSTEM</Text>
+          <Text style={styles.title}>Settings</Text>
         </View>
 
-        <View style={styles.card}>
+        <AcrylicCard elevated style={styles.card}>
+          <View style={styles.profileTop}>
+            <AirBeatsLogo size={50} elevated />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
+              <Text style={styles.meta}>ColorOS 17 Living Flow • v1.4.0</Text>
+            </View>
+          </View>
+        </AcrylicCard>
+
+        <AcrylicCard
+          accentColor={isHosting || isClientConnected ? COLORS.syncBorder : null}
+          style={styles.card}
+        >
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="wifi" size={19} color={COLORS.syncAccent} />
+            <Ionicons name="radio" size={19} color={COLORS.syncAccent} />
             <Text style={styles.cardHeading}>Hotspot & Wi-Fi Sync</Text>
           </View>
           <Text style={styles.shieldItem}>
             {isHosting
-              ? `Hosting master clock session (${connectedPeers.length} connected)`
+              ? `Hosting master clock session (${connectedPeers.length} connected, keep-alive active)`
               : isClientConnected
-              ? 'Synced to Host Hotspot Wi-Fi session'
-              : 'Use the Sync tab or open here to launch Master Clock Hotspot playback.'}
+              ? 'Synced to Host Hotspot Wi-Fi session (keep-alive active)'
+              : 'Launch Master Clock playback: starts at 30% buffered and keeps active across backgrounding.'}
           </Text>
-          <TouchableOpacity style={styles.syncBtn} onPress={() => setSyncModalOpen(true)}>
+          <FluidPressable style={styles.syncBtn} onPress={() => setSyncModalOpen(true)}>
             <Text style={styles.syncBtnText}>Open Sync Studio</Text>
-          </TouchableOpacity>
-        </View>
+          </FluidPressable>
+        </AcrylicCard>
 
-        <View style={styles.card}>
+        <AcrylicCard style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="download-outline" size={19} color={COLORS.primaryGlow} />
             <Text style={styles.cardHeading}>App Updates & Data Merger</Text>
@@ -179,7 +199,7 @@ export function ProfileScreen() {
           </Text>
 
           <View style={styles.btnGrid}>
-            <TouchableOpacity
+            <FluidPressable
               style={styles.actionBtn}
               onPress={handleScanDownloads}
               disabled={scanningApks}
@@ -192,23 +212,23 @@ export function ProfileScreen() {
                   <Text style={styles.actionBtnText}>Scan Downloads for APKs</Text>
                 </>
               )}
-            </TouchableOpacity>
+            </FluidPressable>
 
             <View style={styles.twoCol}>
-              <TouchableOpacity
+              <FluidPressable
                 style={styles.secondaryBtn}
                 onPress={handleExportBackup}
                 disabled={backingUp}
               >
                 <Text style={styles.secondaryBtnText}>Export Backup</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </FluidPressable>
+              <FluidPressable
                 style={styles.secondaryBtn}
                 onPress={handleMergeBackup}
                 disabled={backingUp}
               >
                 <Text style={styles.secondaryBtnText}>Merge Backup</Text>
-              </TouchableOpacity>
+              </FluidPressable>
             </View>
 
             <TouchableOpacity
@@ -227,7 +247,7 @@ export function ProfileScreen() {
                 </Text>
               ) : (
                 apkUpdates.map((apk) => (
-                  <TouchableOpacity
+                  <FluidPressable
                     key={apk.path}
                     style={styles.apkRow}
                     onPress={() => handleInstallApk(apk)}
@@ -240,14 +260,14 @@ export function ProfileScreen() {
                       <Text style={styles.apkMeta}>{formatBytes(apk.sizeBytes)}</Text>
                     </View>
                     <Text style={styles.installLabel}>Install & Merge</Text>
-                  </TouchableOpacity>
+                  </FluidPressable>
                 ))
               )}
             </View>
           )}
-        </View>
+        </AcrylicCard>
 
-        <View style={styles.card}>
+        <AcrylicCard style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="shield-checkmark" size={19} color={COLORS.syncAccent} />
             <Text style={styles.cardHeading}>Security & Privacy</Text>
@@ -255,9 +275,22 @@ export function ProfileScreen() {
           <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
           <Text style={styles.shieldItem}>• Executable & script payloads blocked</Text>
           <Text style={styles.shieldItem}>• HMAC-SHA256 signed LAN sync & anti-replay</Text>
-        </View>
+        </AcrylicCard>
 
-        <View style={styles.card}>
+        <AcrylicCard elevated style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="sparkles" size={18} color={COLORS.primaryGlow} />
+            <Text style={styles.cardHeading}>Creator Credit</Text>
+          </View>
+          <View style={styles.creatorRow}>
+            <Text style={styles.creatorLabel}>Created & Engineered By</Text>
+            <View style={styles.creatorBadge}>
+              <Text style={styles.creatorName}>ITACHIAK</Text>
+            </View>
+          </View>
+        </AcrylicCard>
+
+        <AcrylicCard style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="information-circle" size={19} color={COLORS.textMuted} />
             <Text style={styles.cardHeading}>Educational Notice</Text>
@@ -265,27 +298,27 @@ export function ProfileScreen() {
           <Text style={[styles.shieldItem, { color: COLORS.text, fontWeight: '600' }]}>
             Disclaimer: AirBeats is created for educational purposes only.
           </Text>
-        </View>
+        </AcrylicCard>
 
         {isAdmin ? (
           <>
-            <TouchableOpacity
+            <FluidPressable
               style={styles.adminBtn}
               onPress={() => setAdminPreviewListenerMode(false)}
             >
               <Text style={styles.adminBtnText}>Return to Admin Console</Text>
-            </TouchableOpacity>
+            </FluidPressable>
             <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
               <Text style={styles.logoutText}>Sign Out of Admin</Text>
             </TouchableOpacity>
           </>
         ) : (
-          <TouchableOpacity
+          <FluidPressable
             style={styles.operatorBtn}
             onPress={() => setAdminModalOpen(true)}
           >
             <Text style={styles.operatorBtnText}>Operator / Admin Sign-In (Optional)</Text>
-          </TouchableOpacity>
+          </FluidPressable>
         )}
       </ScrollView>
 
@@ -293,7 +326,7 @@ export function ProfileScreen() {
 
       <Modal visible={adminModalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <AcrylicCard elevated style={styles.modalCard}>
             <Text style={styles.modalTitle}>Admin Sign-In</Text>
             <TextInput
               style={styles.input}
@@ -315,15 +348,15 @@ export function ProfileScreen() {
               <TouchableOpacity onPress={() => setAdminModalOpen(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.confirmBtn} onPress={handleAdminSignIn} disabled={submitting}>
+              <FluidPressable style={styles.confirmBtn} onPress={handleAdminSignIn} disabled={submitting}>
                 {submitting ? (
                   <ActivityIndicator color={COLORS.ctaText} />
                 ) : (
                   <Text style={styles.confirmBtnText}>Sign In</Text>
                 )}
-              </TouchableOpacity>
+              </FluidPressable>
             </View>
-          </View>
+          </AcrylicCard>
         </View>
       </Modal>
     </SafeAreaView>
@@ -332,29 +365,59 @@ export function ProfileScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  container: { padding: 18, gap: 14, paddingBottom: 30 },
+  container: { paddingHorizontal: 16, paddingTop: 10, gap: 14 },
+  eyebrow: {
+    color: COLORS.primaryGlow,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
   title: { color: COLORS.text, fontSize: 27, fontWeight: '800', letterSpacing: -0.6 },
   card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
     padding: 16,
     gap: 10,
   },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   name: { color: COLORS.text, fontSize: 17.5, fontWeight: '700' },
-  meta: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  meta: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '600', marginTop: 2 },
   cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardHeading: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
   shieldItem: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
+  creatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  creatorLabel: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
+  creatorBadge: {
+    backgroundColor: COLORS.primaryMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderActive,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  creatorName: {
+    color: COLORS.text,
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 1.8,
+  },
   btnGrid: { gap: 8, marginTop: 2 },
   syncBtn: {
     backgroundColor: COLORS.syncAccent,
     borderRadius: RADII.pill,
-    height: 44,
+    height: 45,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  syncBtnText: { color: COLORS.bg, fontWeight: '700', fontSize: 13.5 },
+  syncBtnText: { color: COLORS.ctaText, fontWeight: '800', fontSize: 13.5 },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -362,13 +425,15 @@ const styles = StyleSheet.create({
     gap: 7,
     backgroundColor: COLORS.ctaBg,
     borderRadius: RADII.pill,
-    height: 44,
+    height: 45,
   },
   actionBtnText: { color: COLORS.ctaText, fontWeight: '700', fontSize: 13.5 },
   twoCol: { flexDirection: 'row', gap: 8 },
   secondaryBtn: {
     flex: 1,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     height: 42,
     alignItems: 'center',
@@ -385,6 +450,8 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
     padding: 11,
   },
   apkName: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
@@ -392,6 +459,8 @@ const styles = StyleSheet.create({
   installLabel: { color: COLORS.primaryGlow, fontSize: 12, fontWeight: '700' },
   operatorBtn: {
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     height: 48,
     alignItems: 'center',
@@ -410,20 +479,21 @@ const styles = StyleSheet.create({
   logoutText: { color: COLORS.danger, fontWeight: '600' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(4, 6, 12, 0.78)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.surface,
     borderRadius: RADII.sheet,
     padding: 20,
     gap: 12,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   input: {
     backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
     padding: 13,
     color: COLORS.text,
   },

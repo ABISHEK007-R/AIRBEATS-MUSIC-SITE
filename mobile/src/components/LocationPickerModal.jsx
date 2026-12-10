@@ -4,11 +4,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { FluidPressable } from './LivingFlowUI';
 import { useLocation } from '../context/LocationContext';
 import { COUNTRIES_AND_STATES } from '../services/locationStore';
 import { COLORS, RADII } from '../theme/colors';
@@ -46,9 +46,9 @@ export function LocationPickerModal() {
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>Select Location</Text>
-            <TouchableOpacity style={styles.closeBtn} onPress={() => setPickerVisible(false)}>
+            <FluidPressable style={styles.closeBtn} onPress={() => setPickerVisible(false)}>
               <Ionicons name="close" size={19} color={COLORS.textMuted} />
-            </TouchableOpacity>
+            </FluidPressable>
           </View>
           <Text style={styles.subtitle}>
             Switch country or state to tailor your charts and artists.
@@ -59,16 +59,15 @@ export function LocationPickerModal() {
             {COUNTRIES_AND_STATES.map((c) => {
               const active = c.countryCode === selectedCountry.countryCode;
               return (
-                <TouchableOpacity
+                <FluidPressable
                   key={c.countryCode}
                   style={[styles.chip, active && styles.chipActive]}
                   onPress={() => handleOpenCountry(c.countryCode)}
-                  activeOpacity={0.8}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
                     {c.countryName}
                   </Text>
-                </TouchableOpacity>
+                </FluidPressable>
               );
             })}
           </View>
@@ -82,7 +81,7 @@ export function LocationPickerModal() {
                 location.countryCode === selectedCountry.countryCode &&
                 location.state === st.name;
               return (
-                <TouchableOpacity
+                <FluidPressable
                   key={st.name}
                   style={[styles.stateCard, isCurrent && styles.stateCardActive]}
                   onPress={() => handlePickState(selectedCountry, st)}
@@ -98,7 +97,7 @@ export function LocationPickerModal() {
                   ) : (
                     <Ionicons name="chevron-forward" size={18} color={COLORS.textSubtle} />
                   )}
-                </TouchableOpacity>
+                </FluidPressable>
               );
             })}
           </ScrollView>
@@ -111,14 +110,16 @@ export function LocationPickerModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    backgroundColor: 'rgba(4, 6, 12, 0.78)',
     justifyContent: 'flex-end',
   },
   sheet: {
     maxHeight: '88%',
-    backgroundColor: COLORS.bgDeep,
+    backgroundColor: COLORS.floatingIslandBg,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 20,
     paddingBottom: 20,
   },
@@ -126,7 +127,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(255,255,255,0.22)',
     alignSelf: 'center',
     marginTop: 10,
     marginBottom: 14,
@@ -134,10 +135,12 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -155,8 +158,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  chipActive: { backgroundColor: COLORS.ctaBg },
+  chipActive: { backgroundColor: COLORS.ctaBg, borderColor: COLORS.ctaBg },
   chipText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
   chipTextActive: { color: COLORS.ctaText, fontWeight: '700' },
   statesScroll: { maxHeight: 330 },
@@ -165,11 +170,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.tile,
     paddingHorizontal: 15,
     paddingVertical: 13,
   },
-  stateCardActive: { backgroundColor: COLORS.surfaceElevated },
+  stateCardActive: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderColor: COLORS.borderActive,
+  },
   stateName: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
   stateFlavor: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
 });

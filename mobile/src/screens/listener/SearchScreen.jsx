@@ -12,6 +12,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
@@ -73,23 +78,26 @@ export function SearchScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      <LivingAmbientBackdrop variant="violet" />
       <View style={styles.header}>
         <View style={styles.topRow}>
-          <Text style={styles.title}>Search</Text>
-          <TouchableOpacity
+          <View>
+            <Text style={styles.eyebrow}>OPEN CATALOG</Text>
+            <Text style={styles.title}>Search</Text>
+          </View>
+          <FluidPressable
             style={styles.locationBtn}
             onPress={() => setPickerVisible(true)}
-            activeOpacity={0.8}
           >
             <Ionicons name="location-sharp" size={13} color={COLORS.primaryGlow} />
             <Text style={styles.locationBtnText} numberOfLines={1}>
               {location.state}, {countryDisplay}
             </Text>
-          </TouchableOpacity>
+          </FluidPressable>
         </View>
 
-        <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color={COLORS.textMuted} />
+        <AcrylicCard style={styles.searchBar}>
+          <Ionicons name="search" size={18} color={COLORS.primaryGlow} />
           <TextInput
             style={styles.input}
             placeholder="Songs, artists, or albums"
@@ -103,7 +111,7 @@ export function SearchScreen({ navigation }) {
               <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
             </TouchableOpacity>
           )}
-        </View>
+        </AcrylicCard>
 
         <ScrollView
           horizontal
@@ -113,13 +121,13 @@ export function SearchScreen({ navigation }) {
           {quickTags.map((tag) => {
             const active = query.trim().toLowerCase() === tag.toLowerCase();
             return (
-              <TouchableOpacity
+              <FluidPressable
                 key={tag}
                 style={[styles.tagPill, active && styles.tagPillActive]}
                 onPress={() => setQuery(tag)}
               >
                 <Text style={[styles.tagText, active && styles.tagTextActive]}>{tag}</Text>
-              </TouchableOpacity>
+              </FluidPressable>
             );
           })}
         </ScrollView>
@@ -133,11 +141,13 @@ export function SearchScreen({ navigation }) {
         <FlatList
           data={results}
           keyExtractor={(item, idx) => `${item.id}-${idx}`}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[
+            styles.list,
+            { paddingBottom: currentTrack ? 172 : 104 },
+          ]}
           ListHeaderComponent={
             matchedAuthorName ? (
-              <TouchableOpacity
-                style={styles.authorBanner}
+              <FluidPressable
                 onPress={() =>
                   navigation.navigate('AuthorProfile', {
                     author: {
@@ -148,31 +158,32 @@ export function SearchScreen({ navigation }) {
                     },
                   })
                 }
-                activeOpacity={0.8}
               >
-                <View style={styles.authorBadge}>
-                  <Ionicons name="person" size={17} color={COLORS.ctaText} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.authorBannerTitle}>{matchedAuthorName}</Text>
-                  <Text style={styles.authorBannerSub}>View artist catalog & search songs</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
-              </TouchableOpacity>
+                <AcrylicCard elevated style={styles.authorBanner}>
+                  <View style={styles.authorBadge}>
+                    <Ionicons name="person" size={17} color={COLORS.ctaText} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.authorBannerTitle}>{matchedAuthorName}</Text>
+                    <Text style={styles.authorBannerSub}>View artist catalog & filter songs</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+                </AcrylicCard>
+              </FluidPressable>
             ) : null
           }
           ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Ionicons name="search-outline" size={30} color={COLORS.textSubtle} />
+            <AcrylicCard style={styles.emptyBox}>
+              <Ionicons name="search-outline" size={30} color={COLORS.primaryGlow} />
               <Text style={styles.emptyTitle}>
                 {query.trim() ? 'No matching full tracks' : `Search ${location.state}`}
               </Text>
               <Text style={styles.empty}>
                 {query.trim()
                   ? 'Try another song title or artist name.'
-                  : 'Tap any mood chip above or search your favorite artist.'}
+                  : 'Tap any mood capsule above or search your favorite artist.'}
               </Text>
-            </View>
+            </AcrylicCard>
           }
           renderItem={({ item }) => (
             <TrackRow
@@ -192,12 +203,18 @@ export function SearchScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  header: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 10, gap: 12 },
+  header: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 10, gap: 12 },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  eyebrow: {
+    color: COLORS.primaryGlow,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
   title: { color: COLORS.text, fontSize: 27, fontWeight: '800', letterSpacing: -0.6 },
   locationBtn: {
@@ -205,53 +222,68 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: RADII.pill,
-    maxWidth: 190,
+    maxWidth: 192,
   },
   locationBtnText: { color: COLORS.text, fontSize: 12, fontWeight: '600', flexShrink: 1 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.tile,
+    borderRadius: 18,
     paddingHorizontal: 14,
     gap: 10,
   },
-  input: { flex: 1, color: COLORS.text, paddingVertical: 12, fontSize: 15 },
+  input: {
+    flex: 1,
+    color: COLORS.text,
+    fontSize: 15,
+    paddingVertical: 13,
+  },
   tagsRow: { gap: 8, paddingVertical: 2 },
   tagPill: {
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: RADII.pill,
   },
-  tagPillActive: { backgroundColor: COLORS.ctaBg },
+  tagPillActive: {
+    backgroundColor: COLORS.ctaBg,
+    borderColor: COLORS.ctaBg,
+  },
   tagText: { color: COLORS.textMuted, fontSize: 12.5, fontWeight: '600' },
-  tagTextActive: { color: COLORS.ctaText },
+  tagTextActive: { color: COLORS.ctaText, fontWeight: '700' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  list: { paddingHorizontal: 14, paddingBottom: 24 },
+  list: { paddingHorizontal: 16 },
   authorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
-    padding: 13,
-    marginBottom: 12,
     gap: 12,
+    padding: 14,
+    marginBottom: 12,
   },
   authorBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.ctaBg,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.primaryGlow,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  authorBannerTitle: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
-  authorBannerSub: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
-  emptyBox: { alignItems: 'center', paddingTop: 64, paddingHorizontal: 28, gap: 8 },
-  emptyTitle: { color: COLORS.text, fontSize: 17, fontWeight: '700', marginTop: 4 },
-  empty: { color: COLORS.textMuted, textAlign: 'center', fontSize: 13.5, lineHeight: 20 },
+  authorBannerTitle: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
+  authorBannerSub: { color: COLORS.textMuted, fontSize: 12 },
+  emptyBox: {
+    alignItems: 'center',
+    paddingHorizontal: 28,
+    paddingVertical: 32,
+    marginTop: 28,
+    gap: 8,
+  },
+  emptyTitle: { color: COLORS.text, fontSize: 16, fontWeight: '700' },
+  empty: { color: COLORS.textMuted, fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
 });

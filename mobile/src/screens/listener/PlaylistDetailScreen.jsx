@@ -13,6 +13,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { playlistApi } from '../../api/playlistApi';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
@@ -101,44 +106,50 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+      <LivingAmbientBackdrop variant="violet" />
       <View style={styles.headerBlock}>
-        <View style={styles.headerRow}>
-          <View style={styles.coverBadge}>
-            <Ionicons name="albums" size={24} color={COLORS.primaryGlow} />
+        <AcrylicCard elevated style={styles.headerCard}>
+          <View style={styles.headerRow}>
+            <View style={styles.coverBadge}>
+              <Ionicons name="albums" size={24} color={COLORS.primaryGlow} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>{playlist?.name}</Text>
+              <Text style={styles.count}>
+                {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
+              </Text>
+            </View>
+            <View style={styles.headerActions}>
+              <FluidPressable style={styles.iconBtn} onPress={handleOpenRename}>
+                <Ionicons name="pencil-outline" size={18} color={COLORS.text} />
+              </FluidPressable>
+              <FluidPressable style={styles.iconBtnDanger} onPress={handleDeletePlaylist}>
+                <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+              </FluidPressable>
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>{playlist?.name}</Text>
-            <Text style={styles.count}>
-              {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
-            </Text>
-          </View>
-          <View style={styles.headerActions}>
-            <TouchableOpacity style={styles.iconBtn} onPress={handleOpenRename}>
-              <Ionicons name="pencil-outline" size={18} color={COLORS.text} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.iconBtnDanger} onPress={handleDeletePlaylist}>
-              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
-            </TouchableOpacity>
-          </View>
-        </View>
 
-        {playlist?.description ? <Text style={styles.desc}>{playlist.description}</Text> : null}
+          {playlist?.description ? <Text style={styles.desc}>{playlist.description}</Text> : null}
 
-        {tracks.length > 0 && (
-          <TouchableOpacity
-            style={styles.playAllBtn}
-            onPress={() => playTrack(tracks[0], tracks)}
-          >
-            <Ionicons name="play" size={16} color={COLORS.ctaText} />
-            <Text style={styles.playAllText}>Play Playlist</Text>
-          </TouchableOpacity>
-        )}
+          {tracks.length > 0 && (
+            <FluidPressable
+              style={styles.playAllBtn}
+              onPress={() => playTrack(tracks[0], tracks)}
+            >
+              <Ionicons name="play" size={16} color={COLORS.ctaText} />
+              <Text style={styles.playAllText}>Play Playlist</Text>
+            </FluidPressable>
+          )}
+        </AcrylicCard>
       </View>
 
       <FlatList
         data={tracks}
         keyExtractor={(item, idx) => `${item.id}-${idx}`}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[
+          styles.list,
+          { paddingBottom: currentTrack ? 172 : 104 },
+        ]}
         ListEmptyComponent={
           <Text style={styles.empty}>
             This playlist is empty. Tap the options button on any song to add it here.
@@ -159,7 +170,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
       <Modal visible={renameOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <AcrylicCard elevated style={styles.modalCard}>
             <Text style={styles.modalTitle}>Rename Playlist</Text>
             <TextInput
               style={styles.input}
@@ -179,11 +190,11 @@ export function PlaylistDetailScreen({ route, navigation }) {
               <TouchableOpacity onPress={() => setRenameOpen(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveRename}>
+              <FluidPressable style={styles.saveBtn} onPress={handleSaveRename}>
                 <Text style={styles.saveBtnText}>Save</Text>
-              </TouchableOpacity>
+              </FluidPressable>
             </View>
-          </View>
+          </AcrylicCard>
         </View>
       </Modal>
     </SafeAreaView>
@@ -193,13 +204,14 @@ export function PlaylistDetailScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   center: { flex: 1, backgroundColor: COLORS.bg, justifyContent: 'center', alignItems: 'center' },
-  headerBlock: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 14, gap: 12 },
+  headerBlock: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 12 },
+  headerCard: { padding: 16, gap: 12 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
   coverBadge: {
     width: 54,
     height: 54,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -212,6 +224,8 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: 19,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -233,24 +247,25 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
   },
   playAllText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
-  list: { paddingHorizontal: 14, paddingBottom: 24 },
+  list: { paddingHorizontal: 14 },
   empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 42, fontSize: 13.5, paddingHorizontal: 24 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(4, 6, 12, 0.78)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.surface,
     borderRadius: RADII.sheet,
     padding: 20,
     gap: 12,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   input: {
     backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
     padding: 13,
     color: COLORS.text,
   },

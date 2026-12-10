@@ -12,6 +12,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  AcrylicCard,
+  FluidPressable,
+  LivingAmbientBackdrop,
+} from '../../components/LivingFlowUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
@@ -56,64 +61,69 @@ export function LibraryScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      <LivingAmbientBackdrop variant="rose" />
       <View style={styles.header}>
         <View>
+          <Text style={styles.eyebrow}>PERSONAL MIXES</Text>
           <Text style={styles.title}>Your Library</Text>
           <Text style={styles.subtitle}>
             {playlists.length} playlists • {favorites.length} liked
           </Text>
         </View>
-        <TouchableOpacity style={styles.newBtn} onPress={() => setModalOpen(true)}>
+        <FluidPressable style={styles.newBtn} onPress={() => setModalOpen(true)}>
           <Ionicons name="add" size={18} color={COLORS.ctaText} />
           <Text style={styles.newBtnText}>New</Text>
-        </TouchableOpacity>
+        </FluidPressable>
       </View>
 
       <View style={styles.segmentWrap}>
-        <TouchableOpacity
+        <FluidPressable
           style={[styles.segmentBtn, section === 'PLAYLISTS' && styles.segmentBtnActive]}
           onPress={() => setSection('PLAYLISTS')}
+          scaleTo={0.97}
         >
           <Text
             style={[styles.segmentText, section === 'PLAYLISTS' && styles.segmentTextActive]}
           >
             Playlists
           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
+        </FluidPressable>
+        <FluidPressable
           style={[styles.segmentBtn, section === 'FAVORITES' && styles.segmentBtnActive]}
           onPress={() => setSection('FAVORITES')}
+          scaleTo={0.97}
         >
           <Text
             style={[styles.segmentText, section === 'FAVORITES' && styles.segmentTextActive]}
           >
             Favorites ({favorites.length})
           </Text>
-        </TouchableOpacity>
+        </FluidPressable>
       </View>
 
       {section === 'PLAYLISTS' ? (
         <FlatList
           data={playlists}
           keyExtractor={(item) => item.publicId}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[
+            styles.list,
+            { paddingBottom: currentTrack ? 172 : 104 },
+          ]}
           ListHeaderComponent={
-            <TouchableOpacity
-              style={styles.favoritesCard}
-              onPress={() => navigation.navigate('Favorites')}
-              activeOpacity={0.8}
-            >
-              <View style={styles.heartBadge}>
-                <Ionicons name="heart" size={20} color="#FFFFFF" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>Favorite Songs</Text>
-                <Text style={styles.cardSub}>
-                  {favorites.length} {favorites.length === 1 ? 'saved track' : 'saved tracks'}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
-            </TouchableOpacity>
+            <FluidPressable onPress={() => navigation.navigate('Favorites')}>
+              <AcrylicCard elevated style={styles.favoritesCard}>
+                <View style={styles.heartBadge}>
+                  <Ionicons name="heart" size={20} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>Favorite Songs</Text>
+                  <Text style={styles.cardSub}>
+                    {favorites.length} {favorites.length === 1 ? 'saved track' : 'saved tracks'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+              </AcrylicCard>
+            </FluidPressable>
           }
           ListEmptyComponent={
             <Text style={styles.empty}>No playlists yet. Tap "New" to create one.</Text>
@@ -121,29 +131,29 @@ export function LibraryScreen({ navigation }) {
           renderItem={({ item }) => {
             const thumb = item.coverImageUrl || item.tracks?.[0]?.track?.albumArtUrl;
             return (
-              <TouchableOpacity
-                style={styles.card}
+              <FluidPressable
                 onPress={() => navigation.navigate('PlaylistDetail', { publicId: item.publicId })}
-                activeOpacity={0.78}
               >
-                {thumb ? (
-                  <Image source={{ uri: thumb }} style={styles.cover} />
-                ) : (
-                  <View style={styles.iconBox}>
-                    <Ionicons name="musical-notes" size={20} color={COLORS.textMuted} />
+                <AcrylicCard style={styles.card}>
+                  {thumb ? (
+                    <Image source={{ uri: thumb }} style={styles.cover} />
+                  ) : (
+                    <View style={styles.iconBox}>
+                      <Ionicons name="musical-notes" size={20} color={COLORS.primaryGlow} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text style={styles.cardSub} numberOfLines={1}>
+                      {item.trackCount} {item.trackCount === 1 ? 'song' : 'songs'}
+                      {item.description ? ` • ${item.description}` : ''}
+                    </Text>
                   </View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                  <Text style={styles.cardSub} numberOfLines={1}>
-                    {item.trackCount} {item.trackCount === 1 ? 'song' : 'songs'}
-                    {item.description ? ` • ${item.description}` : ''}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={COLORS.textSubtle} />
-              </TouchableOpacity>
+                  <Ionicons name="chevron-forward" size={18} color={COLORS.textSubtle} />
+                </AcrylicCard>
+              </FluidPressable>
             );
           }}
         />
@@ -151,16 +161,19 @@ export function LibraryScreen({ navigation }) {
         <FlatList
           data={favorites}
           keyExtractor={(item, idx) => `${item.id}-${idx}`}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[
+            styles.list,
+            { paddingBottom: currentTrack ? 172 : 104 },
+          ]}
           ListHeaderComponent={
             favorites.length > 0 ? (
-              <TouchableOpacity
+              <FluidPressable
                 style={styles.playAllFavBtn}
                 onPress={() => playTrack(favorites[0], favorites)}
               >
                 <Ionicons name="play" size={16} color={COLORS.ctaText} />
                 <Text style={styles.playAllFavText}>Play All Favorites</Text>
-              </TouchableOpacity>
+              </FluidPressable>
             ) : null
           }
           ListEmptyComponent={
@@ -183,7 +196,7 @@ export function LibraryScreen({ navigation }) {
 
       <Modal visible={modalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <AcrylicCard elevated style={styles.modalCard}>
             <Text style={styles.modalTitle}>Create Playlist</Text>
             <TextInput
               style={styles.input}
@@ -203,11 +216,11 @@ export function LibraryScreen({ navigation }) {
               <TouchableOpacity onPress={() => setModalOpen(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.createBtn} onPress={handleCreate}>
+              <FluidPressable style={styles.createBtn} onPress={handleCreate}>
                 <Text style={styles.createBtnText}>Create</Text>
-              </TouchableOpacity>
+              </FluidPressable>
             </View>
-          </View>
+          </AcrylicCard>
         </View>
       </Modal>
     </SafeAreaView>
@@ -220,9 +233,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 12,
     paddingBottom: 12,
+  },
+  eyebrow: {
+    color: COLORS.primaryGlow,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
   title: { color: COLORS.text, fontSize: 27, fontWeight: '800', letterSpacing: -0.6 },
   subtitle: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
@@ -230,8 +249,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.ctaBg,
-    paddingHorizontal: 15,
-    paddingVertical: 9,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: RADII.pill,
     gap: 4,
   },
@@ -239,8 +258,10 @@ const styles = StyleSheet.create({
   segmentWrap: {
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     marginHorizontal: 18,
-    marginBottom: 12,
+    marginBottom: 14,
     borderRadius: RADII.pill,
     padding: 4,
     gap: 4,
@@ -251,27 +272,43 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: RADII.pill,
   },
-  segmentBtnActive: { backgroundColor: COLORS.surfacePressed },
+  segmentBtnActive: { backgroundColor: COLORS.ctaBg },
   segmentText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '700' },
-  segmentTextActive: { color: COLORS.text },
-  list: { paddingHorizontal: 16, paddingBottom: 24, gap: 6 },
+  segmentTextActive: { color: COLORS.ctaText },
+  list: { paddingHorizontal: 16, gap: 10 },
   favoritesCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
-    padding: 13,
-    marginBottom: 8,
+    padding: 14,
     gap: 13,
+    marginBottom: 10,
+    borderColor: 'rgba(255, 84, 120, 0.28)',
   },
   heartBadge: {
     width: 50,
     height: 50,
-    borderRadius: RADII.tile,
+    borderRadius: 15,
     backgroundColor: COLORS.favorite,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    gap: 13,
+  },
+  cover: { width: 50, height: 50, borderRadius: 14 },
+  iconBox: {
+    width: 50,
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: COLORS.primaryMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
+  cardSub: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
   playAllFavBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -279,45 +316,28 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: COLORS.ctaBg,
     borderRadius: RADII.pill,
-    height: 44,
-    marginBottom: 8,
+    height: 46,
+    marginBottom: 12,
   },
   playAllFavText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 44, fontSize: 13.5 },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    gap: 13,
-  },
-  cover: { width: 54, height: 54, borderRadius: RADII.tile },
-  iconBox: {
-    width: 54,
-    height: 54,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: { color: COLORS.text, fontSize: 15.5, fontWeight: '600' },
-  cardSub: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 38, fontSize: 14 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(4, 6, 12, 0.78)',
     justifyContent: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: COLORS.surface,
     borderRadius: RADII.sheet,
     padding: 20,
     gap: 12,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   input: {
     backgroundColor: COLORS.bgDeep,
-    borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
     padding: 13,
     color: COLORS.text,
   },
