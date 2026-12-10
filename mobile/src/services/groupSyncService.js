@@ -1,5 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { NativeModules, Platform } from 'react-native';
+
+const secureOffsetStorage = {
+  getItem: (key) => SecureStore.getItemAsync(String(key).replace(/[^a-zA-Z0-9._-]/g, '_')),
+  setItem: (key, val) =>
+    SecureStore.setItemAsync(String(key).replace(/[^a-zA-Z0-9._-]/g, '_'), String(val)),
+};
 import {
   DEVICE_READY_STATES,
   SYNC_PACKET_TYPES,
@@ -27,7 +33,7 @@ export class GroupSyncEngine {
     this.clockSync = new ClockSyncService();
     this.outputLatency = new OutputLatencyService({
       nativeBridge: NativeModules?.AirBeatsNative || null,
-      storage: AsyncStorage,
+      storage: secureOffsetStorage,
       platform: Platform?.OS || 'android',
     });
     this.trackCache = new TrackCacheManager({

@@ -1,6 +1,6 @@
 import { SYNC_CONFIG } from '../config/syncConfig.js';
 
-const STORAGE_KEY_MANUAL_OFFSET = '@airbeats_sync_manual_latency_ms';
+const STORAGE_KEY_MANUAL_OFFSET = 'airbeats_sync_manual_latency_ms';
 
 /**
  * Tracks per-device audio pipeline output latency (hardware AudioTrack/Oboe or iOS AVAudioSession)
