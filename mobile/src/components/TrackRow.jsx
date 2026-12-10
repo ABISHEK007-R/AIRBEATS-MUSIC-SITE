@@ -18,30 +18,21 @@ export const TrackRow = React.memo(function TrackRow({
     <TouchableOpacity
       style={[styles.row, isActive && styles.rowActive]}
       onPress={() => onPlay(track)}
-      activeOpacity={0.76}
+      activeOpacity={0.74}
     >
-      {isActive && <View style={styles.activeRail} />}
-
       {rank !== undefined && (
         <Text style={[styles.rank, isActive && styles.rankActive]}>
           {String(rank).padStart(2, '0')}
         </Text>
       )}
 
-      <View style={styles.artWrap}>
-        {track.albumArtUrl ? (
-          <Image source={{ uri: track.albumArtUrl }} style={styles.art} />
-        ) : (
-          <View style={styles.artPlaceholder}>
-            <Ionicons name="musical-notes" size={18} color={COLORS.textMuted} />
-          </View>
-        )}
-        {isActive && (
-          <View style={styles.playingBadge}>
-            <Ionicons name="volume-high" size={10} color="#FFFFFF" />
-          </View>
-        )}
-      </View>
+      {track.albumArtUrl ? (
+        <Image source={{ uri: track.albumArtUrl }} style={styles.art} />
+      ) : (
+        <View style={styles.artPlaceholder}>
+          <Ionicons name="musical-notes" size={18} color={COLORS.textMuted} />
+        </View>
+      )}
 
       <View style={styles.info}>
         <Text
@@ -64,7 +55,7 @@ export const TrackRow = React.memo(function TrackRow({
           <Ionicons
             name={isFavorite ? 'heart' : 'heart-outline'}
             size={19}
-            color={isFavorite ? COLORS.favorite : COLORS.textMuted}
+            color={isFavorite ? COLORS.favorite : COLORS.textSubtle}
           />
         </TouchableOpacity>
       )}
@@ -75,7 +66,7 @@ export const TrackRow = React.memo(function TrackRow({
           style={styles.iconAction}
           hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
         >
-          <Ionicons name="add-circle-outline" size={20} color={COLORS.textMuted} />
+          <Ionicons name="ellipsis-horizontal" size={19} color={COLORS.textMuted} />
         </TouchableOpacity>
       )}
 
@@ -97,87 +88,57 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 10,
-    marginBottom: 4,
+    paddingVertical: 9,
+    marginBottom: 2,
     borderRadius: RADII.tile,
-    backgroundColor: 'rgba(17, 21, 33, 0.55)',
-    borderWidth: 1,
-    borderColor: 'transparent',
-    gap: 11,
+    gap: 12,
   },
   rowActive: {
     backgroundColor: COLORS.surfaceElevated,
-    borderColor: COLORS.borderActive,
-  },
-  activeRail: {
-    position: 'absolute',
-    left: 0,
-    top: 12,
-    bottom: 12,
-    width: 3,
-    borderTopRightRadius: 3,
-    borderBottomRightRadius: 3,
-    backgroundColor: COLORS.primary,
   },
   rank: {
-    minWidth: 28,
+    minWidth: 26,
     color: COLORS.textSubtle,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 12.5,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
   rankActive: {
     color: COLORS.primaryGlow,
   },
-  artWrap: {
-    position: 'relative',
-  },
   art: {
-    width: 48,
-    height: 48,
-    borderRadius: RADII.xs + 2,
+    width: 50,
+    height: 50,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.surface,
   },
   artPlaceholder: {
-    width: 48,
-    height: 48,
-    borderRadius: RADII.xs + 2,
-    backgroundColor: COLORS.surfaceElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playingBadge: {
-    position: 'absolute',
-    right: -3,
-    bottom: -3,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: COLORS.primary,
-    borderWidth: 1.5,
-    borderColor: COLORS.bg,
+    width: 50,
+    height: 50,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   info: {
     flex: 1,
+    gap: 3,
   },
   title: {
     color: COLORS.text,
-    fontSize: 14.5,
-    fontWeight: '700',
-    letterSpacing: -0.1,
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.15,
   },
   titleActive: {
     color: COLORS.primaryGlow,
   },
   subtitle: {
     color: COLORS.textMuted,
-    fontSize: 12,
-    marginTop: 2.5,
+    fontSize: 12.5,
   },
   iconAction: {
-    padding: 4,
+    padding: 5,
   },
 });

@@ -30,16 +30,15 @@ export function FavoritesScreen({ navigation }) {
   }, [favorites, playTrack]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-      <View style={styles.heroCard}>
-        <View style={styles.heroIcon}>
-          <Ionicons name="heart" size={26} color="#FFFFFF" />
+    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+      <View style={styles.headerRow}>
+        <View style={styles.heartIcon}>
+          <Ionicons name="heart" size={24} color="#FFFFFF" />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.overline}>SAVED FAVORITES</Text>
           <Text style={styles.title}>Favorite Songs</Text>
           <Text style={styles.subtitle}>
-            {favorites.length} {favorites.length === 1 ? 'loved track' : 'loved tracks'}
+            {favorites.length} {favorites.length === 1 ? 'saved track' : 'saved tracks'}
           </Text>
         </View>
       </View>
@@ -47,8 +46,8 @@ export function FavoritesScreen({ navigation }) {
       {favorites.length > 0 && (
         <View style={styles.actionBar}>
           <TouchableOpacity style={styles.playAllBtn} onPress={handlePlayAll}>
-            <Ionicons name="play" size={16} color="#FFFFFF" />
-            <Text style={styles.playAllText}>Play All</Text>
+            <Ionicons name="play" size={16} color={COLORS.ctaText} />
+            <Text style={styles.playAllText}>Play</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.shuffleBtn} onPress={handleShufflePlay}>
             <Ionicons name="shuffle" size={17} color={COLORS.text} />
@@ -63,18 +62,16 @@ export function FavoritesScreen({ navigation }) {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <View style={styles.emptyCircle}>
-              <Ionicons name="heart-outline" size={30} color={COLORS.favorite} />
-            </View>
-            <Text style={styles.emptyTitle}>Your liked vault is empty</Text>
+            <Ionicons name="heart-outline" size={32} color={COLORS.favorite} />
+            <Text style={styles.emptyTitle}>No favorite songs yet</Text>
             <Text style={styles.emptySub}>
-              Tap the heart on any song to save it for instant replay and Hotspot sessions.
+              Tap the heart icon on any track to save it here.
             </Text>
             <TouchableOpacity
               style={styles.exploreBtn}
               onPress={() => navigation.navigate('Home')}
             >
-              <Text style={styles.exploreBtnText}>Discover Charts</Text>
+              <Text style={styles.exploreBtnText}>Browse Charts</Text>
             </TouchableOpacity>
           </View>
         }
@@ -95,88 +92,57 @@ export function FavoritesScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  heroCard: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 14,
-    padding: 15,
-    borderRadius: RADII.sheet,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 59, 107, 0.34)',
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 14,
   },
-  heroIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: RADII.card,
+  heartIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.favorite,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  overline: {
-    color: COLORS.favorite,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 1.3,
-  },
-  title: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
-  subtitle: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 1 },
-  actionBar: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 16,
-    marginBottom: 12,
-  },
+  title: { color: COLORS.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  subtitle: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  actionBar: { flexDirection: 'row', gap: 10, paddingHorizontal: 18, marginBottom: 12 },
   playAllBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 11.5,
+    backgroundColor: COLORS.ctaBg,
+    height: 44,
     borderRadius: RADII.pill,
   },
-  playAllText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  playAllText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
   shuffleBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: 11.5,
+    backgroundColor: COLORS.surface,
+    height: 44,
     borderRadius: RADII.pill,
   },
-  shuffleText: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
+  shuffleText: { color: COLORS.text, fontSize: 14, fontWeight: '600' },
   list: { paddingHorizontal: 14, paddingBottom: 24 },
-  emptyBox: {
-    alignItems: 'center',
-    paddingHorizontal: 28,
-    paddingTop: 58,
-    gap: 10,
-  },
-  emptyCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: COLORS.favoriteMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800', marginTop: 4 },
+  emptyBox: { alignItems: 'center', paddingHorizontal: 28, paddingTop: 64, gap: 10 },
+  emptyTitle: { color: COLORS.text, fontSize: 17, fontWeight: '700', marginTop: 4 },
   emptySub: { color: COLORS.textMuted, fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
   exploreBtn: {
     marginTop: 8,
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.ctaBg,
     paddingHorizontal: 20,
     paddingVertical: 11,
     borderRadius: RADII.pill,
   },
-  exploreBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13.5 },
+  exploreBtnText: { color: COLORS.ctaText, fontWeight: '700', fontSize: 13.5 },
 });

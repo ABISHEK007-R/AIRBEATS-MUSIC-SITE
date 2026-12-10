@@ -1,0 +1,989 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useGroupSync } from '../context/GroupSyncContext';
+import { usePlayer } from '../context/PlayerContext';
+import { COLORS, RADII } from '../theme/colors';
+
+function formatSignedMs(val) {
+  const num = Math.round(Number(val) || 0);
+  return `${num >= 0 ? '+' : ''}${num} ms`;
+}
+
+function getDeviceBadgeInfo(dev) {
+  const st = dev?.readyState || 'IDLE';
+  const pct = Math.min(100, Math.max(0, Math.round(Number(dev?.downloadPct) || 0)));
+  if (st === 'PLAYING') return { label: 'Playing • 100%', tone: 'ready' };
+  if (st === 'READY') return { label: 'Ready to Sync • 100%', tone: 'ready' };
+  if (st === 'DOWNLOADING') return { label: `Downloading ${pct}%`, tone: 'downloading' };
+  if (st === 'ERROR') return { label: 'Error', tone: 'error' };
+  return { label: 'Waiting', tone: 'idle' };
+}
+
+function getSyncLockQuality({ isHosting, isClientConnected, diag }) {
+  if (isHosting) {
+    return {
+      label: 'MASTER CLOCK',
+      tone: 'good',
+      sub: 'Authoritative timeline host',
+    };
+  }
+  if (!isClientConnected) {
+    return {
+      label: 'STANDBY',
+      tone: 'idle',
+      sub: 'Connect over Host Hotspot Wi-Fi',
+    };
+  }
+  const absDrift = Math.abs(Number(diag?.lastDriftMs) || 0);
+  const samples = Number(diag?.acceptedSampleCount) || 0;
+  if (samples < 3) {
+    return {
+      label: 'CALIBRATING',
+      tone: 'warn',
+      sub: 'Locking NTP clock offset...',
+    };
+  }
+  if (absDrift <= 22) {
+    return {
+      label: 'LOCKED • TIGHT',
+      tone: 'good',
+      sub: `Within ±22 ms deadband (${formatSignedMs(diag?.lastDriftMs)})`,
+    };
+  }
+  if (absDrift <= 135) {
+    return {
+      label: 'TRIMMING RATE',
+      tone: 'warn',
+      sub: `${Number(diag?.activeRate || 1).toFixed(3)}x smooth catch-up`,
+    };
+  }
+  return {
+    label: 'RESYNCING',
+    tone: 'danger',
+    sub: 'Aligning to timeline anchor',
+  };
+}
+
+export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) {
+  const { currentTrack } = usePlayer();
+  const {
+    isHosting,
+    isClientConnected,
+    hostEndpoint,
+    credentials,
+    connectedPeers,
+    pendingPeers,
+    discoveredHosts,
+    isScanning,
+    sessionDevices,
+    nowPlaying,
+    readySummary,
+    syncDiagnostics,
+    extraEvent,
+    startHosting,
+    stopSession,
+    joinHost,
+    approvePeer,
+    rejectPeer,
+    kickPeer,
+    startDiscovery,
+    stopDiscovery,
+    openHotspotSettings,
+    openWifiSettings,
+    openLocationSettings,
+    forceStartReadySession,
+    getNetworkState,
+  } = useGroupSync();
+
+  const [roleTab, setRoleTab] = useState('HOST'); // HOST | JOIN
+  const [selectedAddress, setSelectedAddress] = useState('');
+  const [manualHostIp, setManualHostIp] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [loadingNet, setLoadingNet] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [netState, setNetState] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [showTelemetry, setShowTelemetry] = useState(true);
+
+  const sessionActive = isHosting || isClientConnected;
+
+  const runDiscoveryScan = useCallback(async () => {
+    setLoadingNet(true);
+    setScanError('');
+    try {
+      const info = await getNetworkState();
+      setNetState(info);
+      await startDiscovery();
+    } catch (err) {
+      setScanError(err.message || 'Unable to scan local Wi-Fi.');
+    } finally {
+      setLoadingNet(false);
+    }
+  }, [getNetworkState, startDiscovery]);
+
+  useEffect(() => {
+    if (!isActiveScreen) {
+      stopDiscovery().catch(() => {});
+      return undefined;
+    }
+
+    getNetworkState().then(setNetState).catch(() => {});
+    if (!sessionActive && roleTab === 'JOIN') {
+      runDiscoveryScan();
+    } else if (sessionActive) {
+      stopDiscovery().catch(() => {});
+    }
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && isActiveScreen) {
+        getNetworkState().then(setNetState).catch(() => {});
+        if (!sessionActive && roleTab === 'JOIN') {
+          runDiscoveryScan();
+        }
+      }
+    });
+
+    return () => {
+      sub.remove();
+      stopDiscovery().catch(() => {});
+    };
+  }, [isActiveScreen, sessionActive, roleTab, runDiscoveryScan, stopDiscovery, getNetworkState]);
+
+  const handleHostStart = async () => {
+    setBusy(true);
+    try {
+      const info = await getNetworkState();
+      setNetState(info);
+      await startHosting();
+    } catch (err) {
+      Alert.alert('Host Error', err.message || 'Unable to start Host session.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSelectHost = (host) => {
+    setSelectedAddress(host.address);
+    setManualHostIp(host.address);
+  };
+
+  const handleJoinHost = async () => {
+    const targetAddr = (manualHostIp.trim() || selectedAddress).trim();
+    if (!targetAddr) {
+      Alert.alert('Host Needed', 'Select a detected Host or enter the Host LAN IP.');
+      return;
+    }
+    if (pinInput.trim().length < 4) {
+      Alert.alert('Pairing PIN', 'Enter the 6-digit Pairing PIN shown on the Host phone.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await joinHost({ hostAddress: targetAddr, pairingPin: pinInput.trim() });
+    } catch (err) {
+      Alert.alert(
+        'Connection Failed',
+        err.message || 'Check you are connected to the Host Hotspot Wi-Fi and PIN is valid.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleKickRosterDevice = (dev) => {
+    const match = connectedPeers.find(
+      (p) => (p.deviceId && p.deviceId === dev.deviceId) || p.name === dev.name
+    );
+    if (match?.address) kickPeer(match.address);
+  };
+
+  const lockInfo = getSyncLockQuality({ isHosting, isClientConnected, diag: syncDiagnostics });
+  const playingTrack =
+    nowPlaying ||
+    (currentTrack
+      ? {
+          title: currentTrack.title,
+          artistName: currentTrack.artistName,
+          albumArtUrl: currentTrack.albumArtUrl,
+          stateLabel: 'LOCAL READY',
+        }
+      : null);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.topBar}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.eyebrow}>HOTSPOT LAN SYNC</Text>
+          <Text style={styles.heading}>Group Playback</Text>
+        </View>
+        {onClose && (
+          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <Ionicons name="close" size={20} color={COLORS.text} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View style={styles.lockHero}>
+          <View style={styles.lockLeft}>
+            <View
+              style={[
+                styles.lockDot,
+                lockInfo.tone === 'good' && { backgroundColor: COLORS.syncAccent },
+                lockInfo.tone === 'warn' && { backgroundColor: COLORS.gold },
+                lockInfo.tone === 'danger' && { backgroundColor: COLORS.danger },
+                lockInfo.tone === 'idle' && { backgroundColor: COLORS.textSubtle },
+              ]}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.lockTitle}>{lockInfo.label}</Text>
+              <Text style={styles.lockSub}>{lockInfo.sub}</Text>
+            </View>
+          </View>
+
+          <View style={styles.telemetryToggleWrap}>
+            <Text style={styles.telemetryToggleLabel}>Telemetry</Text>
+            <Switch
+              value={showTelemetry}
+              onValueChange={setShowTelemetry}
+              trackColor={{ false: COLORS.surfacePressed, true: COLORS.syncMuted }}
+              thumbColor={showTelemetry ? COLORS.syncAccent : COLORS.textMuted}
+            />
+          </View>
+        </View>
+
+        {extraEvent?.securityAlert ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="shield-outline" size={16} color={COLORS.danger} />
+            <Text style={styles.errorText}>{extraEvent.securityAlert}</Text>
+          </View>
+        ) : null}
+
+        {scanError ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle-outline" size={16} color={COLORS.danger} />
+            <Text style={styles.errorText}>{scanError}</Text>
+          </View>
+        ) : null}
+
+        {netState && netState.locationEnabled === false && !sessionActive && (
+          <View style={styles.errorBanner}>
+            <Ionicons name="location-outline" size={16} color={COLORS.gold} />
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[styles.errorText, { color: COLORS.text }]}>
+                Android Location helps auto-discover Hosts over Hotspot Wi-Fi.
+              </Text>
+              <TouchableOpacity
+                style={styles.smallTextBtn}
+                onPress={() => openLocationSettings().catch(() => {})}
+              >
+                <Text style={styles.smallTextBtnLabel}>Open Location Settings</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {!sessionActive ? (
+          <>
+            <View style={styles.segmentWrap}>
+              <TouchableOpacity
+                style={[styles.segmentBtn, roleTab === 'HOST' && styles.segmentBtnActive]}
+                onPress={() => setRoleTab('HOST')}
+              >
+                <Ionicons
+                  name="radio"
+                  size={16}
+                  color={roleTab === 'HOST' ? COLORS.ctaText : COLORS.textMuted}
+                />
+                <Text
+                  style={[styles.segmentText, roleTab === 'HOST' && styles.segmentTextActive]}
+                >
+                  Host Session
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.segmentBtn, roleTab === 'JOIN' && styles.segmentBtnActive]}
+                onPress={() => setRoleTab('JOIN')}
+              >
+                <Ionicons
+                  name="wifi"
+                  size={16}
+                  color={roleTab === 'JOIN' ? COLORS.ctaText : COLORS.textMuted}
+                />
+                <Text
+                  style={[styles.segmentText, roleTab === 'JOIN' && styles.segmentTextActive]}
+                >
+                  Join Listener
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {roleTab === 'HOST' ? (
+              <View style={styles.panel}>
+                <Text style={styles.panelTitle}>Broadcast Master Clock over Hotspot</Text>
+                <Text style={styles.panelCopy}>
+                  Enable Personal Hotspot so friends connect over local Wi-Fi. All phones cache each song to 100% locally before synchronized start.
+                </Text>
+
+                <View style={styles.infoStrip}>
+                  <Ionicons name="hardware-chip-outline" size={16} color={COLORS.primaryGlow} />
+                  <Text style={styles.infoStripText}>
+                    Status: {netState?.hotspotActive ? 'Hotspot appears active' : 'Turn Hotspot ON before friends join'}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.secondaryPillBtn}
+                  onPress={() => openHotspotSettings().catch(() => {})}
+                >
+                  <Ionicons name="settings-outline" size={16} color={COLORS.text} />
+                  <Text style={styles.secondaryPillText}>Personal Hotspot Settings</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.primaryCtaBtn}
+                  onPress={handleHostStart}
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <ActivityIndicator color={COLORS.ctaText} />
+                  ) : (
+                    <>
+                      <Ionicons name="radio" size={18} color={COLORS.ctaText} />
+                      <Text style={styles.primaryCtaText}>Start Hosting Session</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.panel}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.panelTitle}>Connect to Hotspot Host</Text>
+                  <TouchableOpacity
+                    style={styles.scanPill}
+                    onPress={isScanning ? () => stopDiscovery().catch(() => {}) : runDiscoveryScan}
+                  >
+                    {loadingNet || isScanning ? (
+                      <ActivityIndicator size="small" color={COLORS.syncAccent} />
+                    ) : (
+                      <Ionicons name="refresh" size={14} color={COLORS.syncAccent} />
+                    )}
+                    <Text style={styles.scanPillText}>{isScanning ? 'Scanning...' : 'Rescan'}</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.panelCopy}>
+                  Wi-Fi: {netState?.wifiConnected ? `Connected (${netState.localIp || 'LAN'})` : 'Join the Host’s Hotspot Wi-Fi first.'}
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.secondaryPillBtn}
+                  onPress={() => openWifiSettings().catch(() => {})}
+                >
+                  <Ionicons name="wifi-outline" size={16} color={COLORS.text} />
+                  <Text style={styles.secondaryPillText}>Open Wi-Fi Settings</Text>
+                </TouchableOpacity>
+
+                {discoveredHosts.length > 0 ? (
+                  <View style={{ gap: 8 }}>
+                    {discoveredHosts.map((host) => {
+                      const active =
+                        selectedAddress === host.address || manualHostIp === host.address;
+                      return (
+                        <TouchableOpacity
+                          key={host.address}
+                          style={[styles.hostRow, active && styles.hostRowActive]}
+                          onPress={() => handleSelectHost(host)}
+                        >
+                          <Ionicons
+                            name={host.beaconVerified ? 'radio' : 'wifi'}
+                            size={18}
+                            color={active ? COLORS.syncAccent : COLORS.textMuted}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.hostName}>{host.hostName}</Text>
+                            <Text style={styles.hostAddr}>{host.address}</Text>
+                          </View>
+                          <Text style={styles.hostTypeBadge}>
+                            {host.beaconVerified ? host.sessionId || 'Verified' : 'Gateway'}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <Text style={styles.mutedCenter}>
+                    {isScanning ? 'Listening for Host beacon over LAN...' : 'No Host beacon detected yet.'}
+                  </Text>
+                )}
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="Host IP (e.g. 192.168.43.1)"
+                  placeholderTextColor={COLORS.textSubtle}
+                  keyboardType="numbers-and-punctuation"
+                  autoCapitalize="none"
+                  value={manualHostIp}
+                  onChangeText={(txt) => {
+                    setManualHostIp(txt);
+                    setSelectedAddress(txt);
+                  }}
+                />
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="6-digit Pairing PIN"
+                  placeholderTextColor={COLORS.textSubtle}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={pinInput}
+                  onChangeText={setPinInput}
+                />
+
+                <TouchableOpacity
+                  style={styles.primaryCtaBtn}
+                  onPress={handleJoinHost}
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <ActivityIndicator color={COLORS.ctaText} />
+                  ) : (
+                    <>
+                      <Ionicons name="lock-closed" size={16} color={COLORS.ctaText} />
+                      <Text style={styles.primaryCtaText}>Request Authenticated Join</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+          </>
+        ) : (
+          <View style={styles.sessionStack}>
+            <View style={styles.panel}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.panelTitle}>
+                  {isHosting ? 'Session Credentials' : 'Connected to Master Host'}
+                </Text>
+                <TouchableOpacity style={styles.endChip} onPress={stopSession}>
+                  <Text style={styles.endChipText}>{isHosting ? 'End' : 'Leave'}</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.credsGrid}>
+                <View style={styles.credCell}>
+                  <Text style={styles.metricLabel}>SESSION ID</Text>
+                  <Text style={styles.credBig}>{credentials.sessionId || 'ACTIVE'}</Text>
+                </View>
+                {isHosting ? (
+                  <View style={styles.credCell}>
+                    <Text style={styles.metricLabel}>PAIRING PIN</Text>
+                    <Text style={[styles.credBig, { color: COLORS.syncAccent }]}>
+                      {credentials.pairingPin}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.credCell}>
+                    <Text style={styles.metricLabel}>HOST IP</Text>
+                    <Text style={styles.credSmall}>{hostEndpoint || 'Hotspot LAN'}</Text>
+                  </View>
+                )}
+              </View>
+
+              {isHosting && (
+                <Text style={styles.hostEndpointNote}>
+                  Host Endpoint: {hostEndpoint || 'Turn ON Personal Hotspot'}
+                </Text>
+              )}
+            </View>
+
+            <View style={styles.panel}>
+              <Text style={styles.metricLabel}>CURRENTLY PLAYING</Text>
+              {playingTrack ? (
+                <View style={styles.nowPlayingRow}>
+                  {playingTrack.albumArtUrl ? (
+                    <Image source={{ uri: playingTrack.albumArtUrl }} style={styles.nowArt} />
+                  ) : (
+                    <View style={styles.nowArtFallback}>
+                      <Ionicons name="musical-notes" size={20} color={COLORS.primaryGlow} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.nowTitle} numberOfLines={1}>
+                      {playingTrack.title}
+                    </Text>
+                    <Text style={styles.nowArtist} numberOfLines={1}>
+                      {playingTrack.artistName}
+                    </Text>
+                  </View>
+                  <View style={styles.stateChip}>
+                    <Text style={styles.stateChipText}>{playingTrack.stateLabel || 'SYNCED'}</Text>
+                  </View>
+                </View>
+              ) : (
+                <Text style={styles.panelCopy}>
+                  Pick any song in Discover or Search. Playback begins only after devices reach 100% cached.
+                </Text>
+              )}
+            </View>
+
+            <View style={styles.panel}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.panelTitle}>
+                  Devices ({readySummary?.readyCount || 0}/{readySummary?.totalCount || sessionDevices.length} Ready)
+                </Text>
+                {readySummary?.allReady && sessionDevices.length > 0 && (
+                  <Text style={styles.readyAllText}>All Ready to Sync</Text>
+                )}
+              </View>
+
+              {sessionDevices.map((dev, idx) => {
+                const isSelf = credentials.localDeviceId && dev.deviceId === credentials.localDeviceId;
+                const badge = getDeviceBadgeInfo(dev);
+                const pct = Math.min(100, Math.max(0, Math.round(Number(dev.downloadPct) || 0)));
+
+                return (
+                  <View key={`${dev.deviceId || dev.name}-${idx}`} style={styles.deviceCard}>
+                    <View style={styles.deviceTop}>
+                      <Ionicons
+                        name={dev.role === 'HOST' ? 'radio' : 'phone-portrait-outline'}
+                        size={17}
+                        color={badge.tone === 'ready' ? COLORS.syncAccent : COLORS.textMuted}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.deviceName} numberOfLines={1}>
+                          {dev.name} {isSelf ? '(You)' : ''}
+                        </Text>
+                        <Text style={styles.deviceMeta}>
+                          {dev.role === 'HOST'
+                            ? 'Master Clock'
+                            : `RTT ${dev.rttMs || 0}ms • Drift ${formatSignedMs(dev.driftMs || 0)}`}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.devicePill,
+                          badge.tone === 'ready' && styles.devicePillReady,
+                          badge.tone === 'downloading' && styles.devicePillWarn,
+                          badge.tone === 'error' && styles.devicePillError,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.devicePillText,
+                            badge.tone === 'ready' && { color: COLORS.syncAccent },
+                            badge.tone === 'error' && { color: COLORS.danger },
+                          ]}
+                        >
+                          {badge.label}
+                        </Text>
+                      </View>
+                      {isHosting && dev.role !== 'HOST' && (
+                        <TouchableOpacity onPress={() => handleKickRosterDevice(dev)}>
+                          <Ionicons name="close-circle-outline" size={20} color={COLORS.danger} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    <View style={styles.barTrack}>
+                      <View
+                        style={[
+                          styles.barFill,
+                          { width: `${pct}%` },
+                          badge.tone === 'error' && { backgroundColor: COLORS.danger },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+
+              {isHosting &&
+                readySummary?.hostReady &&
+                !readySummary?.allReady &&
+                connectedPeers.length > 0 && (
+                  <TouchableOpacity
+                    style={styles.primaryCtaBtn}
+                    onPress={forceStartReadySession}
+                  >
+                    <Ionicons name="play" size={16} color={COLORS.ctaText} />
+                    <Text style={styles.primaryCtaText}>Start Ready Devices Now</Text>
+                  </TouchableOpacity>
+                )}
+
+              {isHosting && pendingPeers.length > 0 && (
+                <View style={{ gap: 8, marginTop: 6 }}>
+                  <Text style={styles.metricLabel}>PENDING APPROVALS ({pendingPeers.length})</Text>
+                  {pendingPeers.map((peer) => (
+                    <View key={peer.address} style={styles.pendingRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.deviceName}>{peer.deviceName}</Text>
+                        <Text style={styles.deviceMeta}>{peer.address}</Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.approveChip}
+                        onPress={() => approvePeer(peer.address)}
+                      >
+                        <Text style={styles.approveChipText}>Approve</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.denyChip}
+                        onPress={() => rejectPeer(peer.address)}
+                      >
+                        <Text style={styles.denyChipText}>Deny</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+
+        {showTelemetry && (
+          <View style={styles.panel}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.panelTitle}>Live Sync Telemetry</Text>
+              <Text style={styles.telemetryModeBadge}>
+                {syncDiagnostics?.lastDriftAction || 'IDLE'}
+              </Text>
+            </View>
+
+            <View style={styles.telemetryGrid}>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>RTT (δ)</Text>
+                <Text style={styles.telemetryVal}>{syncDiagnostics?.rttMs || 0} ms</Text>
+                <Text style={styles.telemetryHint}>
+                  Best {syncDiagnostics?.bestRttMs || 0} • P75 {syncDiagnostics?.p75RttMs || 0}
+                </Text>
+              </View>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>CLOCK OFFSET (θ)</Text>
+                <Text style={styles.telemetryVal}>
+                  {isHosting ? '0 ms' : formatSignedMs(syncDiagnostics?.clockOffsetMs)}
+                </Text>
+                <Text style={styles.telemetryHint}>
+                  {syncDiagnostics?.acceptedSampleCount || 0}/{syncDiagnostics?.sampleCount || 0} clean
+                </Text>
+              </View>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>DRIFT</Text>
+                <Text
+                  style={[
+                    styles.telemetryVal,
+                    Math.abs(syncDiagnostics?.lastDriftMs || 0) <= 22
+                      ? { color: COLORS.syncAccent }
+                      : { color: COLORS.gold },
+                  ]}
+                >
+                  {formatSignedMs(syncDiagnostics?.lastDriftMs)}
+                </Text>
+                <Text style={styles.telemetryHint}>
+                  Rate {Number(syncDiagnostics?.activeRate || 1).toFixed(3)}x
+                </Text>
+              </View>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>SCHEDULE LEAD</Text>
+                <Text style={styles.telemetryVal}>{syncDiagnostics?.leadTimeMs || 0} ms</Text>
+                <Text style={styles.telemetryHint}>
+                  Trims {syncDiagnostics?.rateTrimCount || 0} • Seeks {syncDiagnostics?.seekResyncCount || 0}
+                </Text>
+              </View>
+            </View>
+
+            {(syncDiagnostics?.logs || []).length > 0 && (
+              <View style={styles.logBox}>
+                {syncDiagnostics.logs.slice(-5).map((entry, idx) => (
+                  <Text key={`${entry.ts}-${idx}`} style={styles.logText}>
+                    [{entry.tag}] {entry.message}
+                  </Text>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
+  eyebrow: {
+    color: COLORS.syncAccent,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+  },
+  heading: { color: COLORS.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scroll: { paddingHorizontal: 18, paddingBottom: 32, gap: 14 },
+  lockHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
+    gap: 10,
+  },
+  lockLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  lockDot: { width: 10, height: 10, borderRadius: 5 },
+  lockTitle: { color: COLORS.text, fontSize: 13, fontWeight: '800', letterSpacing: 0.4 },
+  lockSub: { color: COLORS.textMuted, fontSize: 11.5, marginTop: 1 },
+  telemetryToggleWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  telemetryToggleLabel: { color: COLORS.textMuted, fontSize: 11.5, fontWeight: '600' },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    backgroundColor: COLORS.dangerMuted,
+    borderRadius: RADII.tile,
+    padding: 12,
+  },
+  errorText: { flex: 1, color: COLORS.danger, fontSize: 12.5, fontWeight: '600' },
+  smallTextBtn: { alignSelf: 'flex-start', paddingVertical: 3 },
+  smallTextBtnLabel: { color: COLORS.primaryGlow, fontSize: 12, fontWeight: '700' },
+  segmentWrap: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.pill,
+    padding: 4,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 10,
+    borderRadius: RADII.pill,
+  },
+  segmentBtnActive: { backgroundColor: COLORS.ctaBg },
+  segmentText: { color: COLORS.textMuted, fontSize: 13.5, fontWeight: '700' },
+  segmentTextActive: { color: COLORS.ctaText },
+  sessionStack: { gap: 14 },
+  panel: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    padding: 16,
+    gap: 12,
+  },
+  panelTitle: { color: COLORS.text, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
+  panelCopy: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  infoStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  infoStripText: { color: COLORS.text, fontSize: 12.5, fontWeight: '600', flex: 1 },
+  primaryCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.ctaBg,
+    borderRadius: RADII.pill,
+    height: 48,
+  },
+  primaryCtaText: { color: COLORS.ctaText, fontSize: 14.5, fontWeight: '700' },
+  secondaryPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.pill,
+    height: 44,
+  },
+  secondaryPillText: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
+  scanPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.syncMuted,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  scanPillText: { color: COLORS.syncAccent, fontSize: 12, fontWeight: '700' },
+  hostRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 12,
+  },
+  hostRowActive: { backgroundColor: COLORS.syncMuted },
+  hostName: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
+  hostAddr: { color: COLORS.textMuted, fontSize: 12 },
+  hostTypeBadge: { color: COLORS.syncAccent, fontSize: 11.5, fontWeight: '700' },
+  mutedCenter: { color: COLORS.textSubtle, fontSize: 12.5, textAlign: 'center', paddingVertical: 8 },
+  input: {
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: COLORS.text,
+    fontSize: 14.5,
+  },
+  endChip: {
+    backgroundColor: COLORS.dangerMuted,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  endChipText: { color: COLORS.danger, fontSize: 12, fontWeight: '700' },
+  credsGrid: { flexDirection: 'row', gap: 10 },
+  credCell: {
+    flex: 1,
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 12,
+    gap: 3,
+  },
+  metricLabel: {
+    color: COLORS.textSubtle,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  credBig: { color: COLORS.text, fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  credSmall: { color: COLORS.syncAccent, fontSize: 13.5, fontWeight: '700', marginTop: 2 },
+  hostEndpointNote: { color: COLORS.textMuted, fontSize: 12 },
+  nowPlayingRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  nowArt: { width: 48, height: 48, borderRadius: RADII.xs },
+  nowArtFallback: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nowTitle: { color: COLORS.text, fontSize: 14.5, fontWeight: '700' },
+  nowArtist: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  stateChip: {
+    backgroundColor: COLORS.syncMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+  },
+  stateChipText: { color: COLORS.syncAccent, fontSize: 10.5, fontWeight: '800' },
+  readyAllText: { color: COLORS.syncAccent, fontSize: 12, fontWeight: '700' },
+  deviceCard: {
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 11,
+    gap: 8,
+  },
+  deviceTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  deviceName: { color: COLORS.text, fontSize: 13.5, fontWeight: '700' },
+  deviceMeta: { color: COLORS.textMuted, fontSize: 11, fontVariant: ['tabular-nums'] },
+  devicePill: {
+    backgroundColor: COLORS.surfaceElevated,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  devicePillReady: { backgroundColor: COLORS.syncMuted },
+  devicePillWarn: { backgroundColor: 'rgba(245, 184, 65, 0.16)' },
+  devicePillError: { backgroundColor: COLORS.dangerMuted },
+  devicePillText: { color: COLORS.textMuted, fontSize: 10.5, fontWeight: '700' },
+  barTrack: {
+    height: 4,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  barFill: { height: '100%', backgroundColor: COLORS.syncAccent, borderRadius: 2 },
+  pendingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 10,
+  },
+  approveChip: {
+    backgroundColor: COLORS.syncAccent,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  approveChipText: { color: COLORS.bg, fontSize: 12, fontWeight: '800' },
+  denyChip: {
+    backgroundColor: COLORS.dangerMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  denyChipText: { color: COLORS.danger, fontSize: 12, fontWeight: '700' },
+  telemetryModeBadge: {
+    color: COLORS.syncAccent,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  telemetryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
+  telemetryCard: {
+    minWidth: '47%',
+    flexGrow: 1,
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 12,
+    gap: 3,
+  },
+  telemetryVal: {
+    color: COLORS.text,
+    fontSize: 16,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  telemetryHint: { color: COLORS.textMuted, fontSize: 11 },
+  logBox: {
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 10,
+    gap: 4,
+  },
+  logText: { color: COLORS.textMuted, fontSize: 11, fontVariant: ['tabular-nums'] },
+});

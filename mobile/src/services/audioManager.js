@@ -211,7 +211,11 @@ class BackgroundAudioManager {
     }
   }
 
-  async playWithExpoAv(trackMeta, token, { autoPlay = true, initialSeekSec = 0 } = {}) {
+  async playWithExpoAv(
+    trackMeta,
+    token,
+    { autoPlay = true, initialSeekSec = 0, prewarmHardware = false } = {}
+  ) {
     await this.ensureExpoAudioMode();
     await this.unloadExpoSound();
     if (token !== this.playToken) return;
@@ -225,7 +229,7 @@ class BackgroundAudioManager {
       {
         shouldPlay: autoPlay,
         positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
-        progressUpdateIntervalMillis: 500,
+        progressUpdateIntervalMillis: prewarmHardware ? 120 : 400,
       },
       (status) => {
         if (token !== this.playToken || !status.isLoaded) return;
@@ -256,12 +260,30 @@ class BackgroundAudioManager {
 
     this.expoSound = sound;
     this.intendedPlaying = Boolean(autoPlay);
+
     if (autoPlay) {
       await sound.playAsync().catch(() => {});
+    } else if (prewarmHardware && isLocalFile) {
+      // Pre-allocate Android AudioTrack + silent PCM buffer so resumePrepared() starts in <20ms
+      try {
+        const seekMs = initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0;
+        await sound.setVolumeAsync(0);
+        await sound.playAsync();
+        await new Promise((r) => setTimeout(r, 25));
+        await sound.pauseAsync();
+        await sound.setPositionAsync(seekMs);
+        await sound.setVolumeAsync(1);
+        this.intendedPlaying = false;
+      } catch {
+        await sound.setVolumeAsync(1).catch(() => {});
+      }
     }
   }
 
-  async _loadTrackInternal(trackMeta, { autoPlay = true, initialSeekSec = 0 } = {}) {
+  async _loadTrackInternal(
+    trackMeta,
+    { autoPlay = true, initialSeekSec = 0, preferLowLatencyLocal = false } = {}
+  ) {
     this.playToken += 1;
     const token = this.playToken;
     this.finishNotifiedForToken = 0;
@@ -271,6 +293,21 @@ class BackgroundAudioManager {
 
     const { id, title, artist, album, artwork, url, durationMs } = trackMeta;
     const isLocalFile = String(url || '').startsWith('file://');
+
+    if (preferLowLatencyLocal && isLocalFile) {
+      try {
+        await rntp?.reset();
+      } catch {
+        // Ignore RNTP reset if uninitialized
+      }
+      await this.playWithExpoAv(trackMeta, token, {
+        autoPlay,
+        initialSeekSec,
+        prewarmHardware: !autoPlay,
+      });
+      return token;
+    }
+
     const rntpAvailable = await this.ensureRntpReady();
 
     if (token !== this.playToken) return token;
@@ -313,8 +350,12 @@ class BackgroundAudioManager {
     return this._loadTrackInternal(trackMeta, { autoPlay: true, initialSeekSec: 0 });
   }
 
-  async prepareTrack(trackMeta, { initialSeekSec = 0 } = {}) {
-    return this._loadTrackInternal(trackMeta, { autoPlay: false, initialSeekSec });
+  async prepareTrack(trackMeta, { initialSeekSec = 0, preferLowLatencyLocal = false } = {}) {
+    return this._loadTrackInternal(trackMeta, {
+      autoPlay: false,
+      initialSeekSec,
+      preferLowLatencyLocal,
+    });
   }
 
   async resumePrepared(expectedToken = null) {
@@ -384,10 +425,12 @@ class BackgroundAudioManager {
   async getProgress() {
     if (this.usingRntp && rntp && rntpModule) {
       try {
+        const t0 = Date.now();
         const [progress, playbackState] = await Promise.all([
           rntp.getProgress(),
           rntp.getPlaybackState(),
         ]);
+        const t1 = Date.now();
         const { State } = rntpModule;
         const st = playbackState?.state;
         const isBuffering = st === State.Buffering || st === State.Loading;
@@ -399,6 +442,7 @@ class BackgroundAudioManager {
           isBuffering,
           positionSec: progress?.position || 0,
           durationSec: dur,
+          sampleEpochMs: Math.round((t0 + t1) / 2),
         };
       } catch {
         return {
@@ -406,13 +450,16 @@ class BackgroundAudioManager {
           isBuffering: false,
           positionSec: 0,
           durationSec: this.currentDurationSec,
+          sampleEpochMs: Date.now(),
         };
       }
     }
 
     if (this.expoSound) {
       try {
+        const t0 = Date.now();
         const status = await this.expoSound.getStatusAsync();
+        const t1 = Date.now();
         if (status.isLoaded) {
           const dur = (status.durationMillis || 0) / 1000 || this.currentDurationSec;
           return {
@@ -420,6 +467,7 @@ class BackgroundAudioManager {
             isBuffering: Boolean(status.isBuffering && !status.isPlaying),
             positionSec: (status.positionMillis || 0) / 1000,
             durationSec: dur,
+            sampleEpochMs: Math.round((t0 + t1) / 2),
           };
         }
       } catch {
@@ -432,6 +480,7 @@ class BackgroundAudioManager {
       isBuffering: false,
       positionSec: 0,
       durationSec: this.currentDurationSec,
+      sampleEpochMs: Date.now(),
     };
   }
 

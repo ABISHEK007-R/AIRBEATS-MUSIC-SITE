@@ -5,7 +5,7 @@ import { COLORS } from '../theme/colors';
 const APP_ICON_SOURCE = require('../../assets/icon.png');
 
 export function AirBeatsLogo({ size = 40, elevated = false }) {
-  const radius = Math.round(size * 0.26);
+  const radius = Math.round(size * 0.25);
 
   return (
     <View
@@ -36,15 +36,12 @@ const styles = StyleSheet.create({
   wrap: {
     overflow: 'hidden',
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   elevated: {
-    borderColor: 'rgba(255, 90, 54, 0.42)',
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.32,
-    shadowRadius: 18,
-    elevation: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.45,
+    shadowRadius: 24,
+    elevation: 12,
   },
 });

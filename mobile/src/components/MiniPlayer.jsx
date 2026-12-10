@@ -28,25 +28,16 @@ export function MiniPlayer() {
   return (
     <View style={styles.outer}>
       <TouchableOpacity
-        style={[styles.container, syncActive && styles.containerSynced]}
+        style={styles.container}
         onPress={() => setNowPlayingOpen(true)}
         activeOpacity={0.92}
       >
-        <View style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              { width: `${progress}%`, backgroundColor: syncActive ? COLORS.syncAccent : COLORS.primary },
-            ]}
-          />
-        </View>
-
         <View style={styles.row}>
           {currentTrack.albumArtUrl ? (
             <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.art} />
           ) : (
             <View style={styles.artFallback}>
-              <Ionicons name="musical-note" size={18} color={COLORS.primaryGlow} />
+              <Ionicons name="musical-note" size={18} color={COLORS.textMuted} />
             </View>
           )}
 
@@ -95,9 +86,9 @@ export function MiniPlayer() {
               }}
             >
               {isBuffering && !isPlaying ? (
-                <ActivityIndicator size="small" color={COLORS.bg} />
+                <ActivityIndicator size="small" color={COLORS.ctaText} />
               ) : (
-                <Ionicons name={isPlaying ? 'pause' : 'play'} size={17} color="#FFFFFF" />
+                <Ionicons name={isPlaying ? 'pause' : 'play'} size={17} color={COLORS.ctaText} />
               )}
             </TouchableOpacity>
 
@@ -112,6 +103,18 @@ export function MiniPlayer() {
             </TouchableOpacity>
           </View>
         </View>
+
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${progress}%`,
+                backgroundColor: syncActive ? COLORS.syncAccent : COLORS.ctaBg,
+              },
+            ]}
+          />
+        </View>
       </TouchableOpacity>
     </View>
   );
@@ -121,77 +124,45 @@ const styles = StyleSheet.create({
   outer: {
     paddingHorizontal: 10,
     paddingBottom: 6,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.bgDeep,
   },
   container: {
     backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.card,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    borderRadius: RADII.tile,
     overflow: 'hidden',
-  },
-  containerSynced: {
-    borderColor: COLORS.syncBorder,
-  },
-  progressTrack: {
-    height: 3,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 2,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
     gap: 10,
   },
-  art: {
-    width: 42,
-    height: 42,
-    borderRadius: RADII.xs + 2,
-  },
+  art: { width: 42, height: 42, borderRadius: RADII.xs },
   artFallback: {
     width: 42,
     height: 42,
-    borderRadius: RADII.xs + 2,
+    borderRadius: RADII.xs,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  meta: {
-    flex: 1,
-    gap: 2,
-  },
-  syncDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: COLORS.syncAccent,
-  },
-  title: {
-    color: COLORS.text,
-    fontSize: 13.5,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  artist: {
-    color: COLORS.textMuted,
-    fontSize: 11.5,
-  },
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-  },
+  meta: { flex: 1, gap: 2 },
+  syncDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.syncAccent },
+  title: { color: COLORS.text, fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
+  artist: { color: COLORS.textMuted, fontSize: 11.5 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   playBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: COLORS.primary,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: COLORS.ctaBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  progressTrack: {
+    height: 2.5,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  progressFill: { height: '100%' },
 });

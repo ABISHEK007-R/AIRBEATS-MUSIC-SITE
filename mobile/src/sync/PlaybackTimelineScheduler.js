@@ -5,12 +5,12 @@
  */
 
 export const DEFAULT_TIMELINE_POLICY = {
-  minLeadMs: 250,
-  maxLeadMs: 600,
-  armOverheadMs: 110,
-  safetyMarginMs: 175,
-  decoderWarmMs: 18,
-  minArmLeadMs: 20,
+  minLeadMs: 180,
+  maxLeadMs: 480,
+  armOverheadMs: 35,
+  safetyMarginMs: 110,
+  decoderWarmMs: 16,
+  minArmLeadMs: 18,
   maxLateRecoveryMs: 180000,
 };
 

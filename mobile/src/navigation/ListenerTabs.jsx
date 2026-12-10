@@ -12,17 +12,18 @@ import { LibraryScreen } from '../screens/listener/LibraryScreen';
 import { PlaylistDetailScreen } from '../screens/listener/PlaylistDetailScreen';
 import { ProfileScreen } from '../screens/listener/ProfileScreen';
 import { SearchScreen } from '../screens/listener/SearchScreen';
+import { SyncScreen } from '../screens/listener/SyncScreen';
 import { COLORS } from '../theme/colors';
 
 const Tab = createBottomTabNavigator();
 const HomeStack = createNativeStackNavigator();
 const SearchStack = createNativeStackNavigator();
-const PlaylistsStack = createNativeStackNavigator();
+const LibraryStack = createNativeStackNavigator();
 
 const stackHeaderOptions = {
   headerStyle: { backgroundColor: COLORS.bg },
   headerTintColor: COLORS.text,
-  headerTitleStyle: { fontWeight: '800' },
+  headerTitleStyle: { fontWeight: '700' },
   headerShadowVisible: false,
 };
 
@@ -64,20 +65,25 @@ function SearchNavigator() {
   );
 }
 
-function PlaylistsNavigator() {
+function LibraryNavigator() {
   return (
-    <PlaylistsStack.Navigator screenOptions={stackHeaderOptions}>
-      <PlaylistsStack.Screen
+    <LibraryStack.Navigator screenOptions={stackHeaderOptions}>
+      <LibraryStack.Screen
         name="PlaylistsHome"
         component={LibraryScreen}
         options={{ headerShown: false }}
       />
-      <PlaylistsStack.Screen
+      <LibraryStack.Screen
         name="PlaylistDetail"
         component={PlaylistDetailScreen}
-        options={{ title: 'Collection' }}
+        options={{ title: 'Playlist' }}
       />
-    </PlaylistsStack.Navigator>
+      <LibraryStack.Screen
+        name="Favorites"
+        component={FavoritesScreen}
+        options={{ title: 'Favorite Songs' }}
+      />
+    </LibraryStack.Navigator>
   );
 }
 
@@ -90,26 +96,25 @@ export function ListenerTabs() {
             headerShown: false,
             tabBarStyle: {
               backgroundColor: COLORS.bgDeep,
-              borderTopWidth: 1,
-              borderTopColor: COLORS.border,
+              borderTopWidth: 0.5,
+              borderTopColor: COLORS.borderSubtle,
               height: 62,
               paddingBottom: 8,
               paddingTop: 7,
             },
             tabBarLabelStyle: {
               fontSize: 10.5,
-              fontWeight: '700',
-              letterSpacing: 0.2,
+              fontWeight: '600',
             },
-            tabBarActiveTintColor: COLORS.primary,
+            tabBarActiveTintColor: COLORS.ctaBg,
             tabBarInactiveTintColor: COLORS.textSubtle,
             tabBarIcon: ({ focused, color, size }) => {
               const icons = {
-                Home: focused ? 'compass' : 'compass-outline',
+                Home: focused ? 'home' : 'home-outline',
                 Search: focused ? 'search' : 'search-outline',
-                Favorites: focused ? 'heart' : 'heart-outline',
-                Playlists: focused ? 'albums' : 'albums-outline',
-                Settings: focused ? 'options' : 'options-outline',
+                Sync: focused ? 'wifi' : 'wifi-outline',
+                Library: focused ? 'library' : 'library-outline',
+                Settings: focused ? 'settings' : 'settings-outline',
               };
               return <Ionicons name={icons[route.name] || 'ellipse'} size={size - 1} color={color} />;
             },
@@ -117,8 +122,8 @@ export function ListenerTabs() {
         >
           <Tab.Screen name="Home" component={HomeNavigator} />
           <Tab.Screen name="Search" component={SearchNavigator} />
-          <Tab.Screen name="Favorites" component={FavoritesScreen} />
-          <Tab.Screen name="Playlists" component={PlaylistsNavigator} />
+          <Tab.Screen name="Sync" component={SyncScreen} />
+          <Tab.Screen name="Library" component={LibraryNavigator} />
           <Tab.Screen name="Settings" component={ProfileScreen} />
         </Tab.Navigator>
       </View>

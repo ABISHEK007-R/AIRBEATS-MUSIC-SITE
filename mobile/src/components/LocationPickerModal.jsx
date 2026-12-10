@@ -45,18 +45,13 @@ export function LocationPickerModal() {
         <SafeAreaView style={styles.sheet} edges={['bottom', 'left', 'right']}>
           <View style={styles.handle} />
           <View style={styles.header}>
-            <View style={styles.headerTitleRow}>
-              <View style={styles.pinBadge}>
-                <Ionicons name="location" size={16} color="#FFFFFF" />
-              </View>
-              <Text style={styles.title}>Region & Music Scene</Text>
-            </View>
+            <Text style={styles.title}>Select Location</Text>
             <TouchableOpacity style={styles.closeBtn} onPress={() => setPickerVisible(false)}>
               <Ionicons name="close" size={19} color={COLORS.textMuted} />
             </TouchableOpacity>
           </View>
           <Text style={styles.subtitle}>
-            Choose a country and state to refresh your local Top Hits and Regional Icons.
+            Switch country or state to tailor your charts and artists.
           </Text>
 
           <Text style={styles.sectionLabel}>COUNTRY</Text>
@@ -79,7 +74,7 @@ export function LocationPickerModal() {
           </View>
 
           <Text style={styles.sectionLabel}>
-            STATE / REGION IN {selectedCountry.countryName.toUpperCase()}
+            {selectedCountry.countryName.toUpperCase()} STATES
           </Text>
           <ScrollView style={styles.statesScroll} contentContainerStyle={styles.statesGrid}>
             {selectedCountry.states.map((st) => {
@@ -99,7 +94,7 @@ export function LocationPickerModal() {
                     <Text style={styles.stateFlavor}>{st.musicTag}</Text>
                   </View>
                   {isCurrent ? (
-                    <Ionicons name="checkmark-circle" size={22} color={COLORS.primary} />
+                    <Ionicons name="checkmark-circle" size={21} color={COLORS.primaryGlow} />
                   ) : (
                     <Ionicons name="chevron-forward" size={18} color={COLORS.textSubtle} />
                   )}
@@ -116,7 +111,7 @@ export function LocationPickerModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(4, 6, 11, 0.82)',
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -124,13 +119,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgDeep,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     paddingHorizontal: 20,
     paddingBottom: 20,
   },
   handle: {
-    width: 44,
+    width: 40,
     height: 4,
     borderRadius: 2,
     backgroundColor: 'rgba(255,255,255,0.2)',
@@ -138,25 +131,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginBottom: 14,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  pinBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  title: { color: COLORS.text, fontSize: 19, fontWeight: '900' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  title: { color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
   closeBtn: {
     width: 34,
     height: 34,
@@ -165,74 +141,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  subtitle: {
-    color: COLORS.textMuted,
-    fontSize: 12.5,
-    marginTop: 6,
-    marginBottom: 14,
-  },
+  subtitle: { color: COLORS.textMuted, fontSize: 13, marginTop: 4, marginBottom: 14 },
   sectionLabel: {
-    color: COLORS.primaryGlow,
+    color: COLORS.textSubtle,
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: 1.1,
     marginBottom: 8,
   },
-  countryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 16,
-  },
+  countryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
   chip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
   },
-  chipActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  chipText: {
-    color: COLORS.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  chipTextActive: {
-    color: '#FFFFFF',
-  },
-  statesScroll: {
-    maxHeight: 330,
-  },
-  statesGrid: {
-    gap: 8,
-    paddingBottom: 16,
-  },
+  chipActive: { backgroundColor: COLORS.ctaBg },
+  chipText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
+  chipTextActive: { color: COLORS.ctaText, fontWeight: '700' },
+  statesScroll: { maxHeight: 330 },
+  statesGrid: { gap: 8, paddingBottom: 16 },
   stateCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    borderColor: COLORS.borderSubtle,
-    borderWidth: 1,
-    borderRadius: RADII.card,
+    borderRadius: RADII.tile,
     paddingHorizontal: 15,
     paddingVertical: 13,
   },
-  stateCardActive: {
-    borderColor: COLORS.borderActive,
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  stateName: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  stateFlavor: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    marginTop: 2,
-  },
+  stateCardActive: { backgroundColor: COLORS.surfaceElevated },
+  stateName: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
+  stateFlavor: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
 });

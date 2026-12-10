@@ -9,11 +9,11 @@
  */
 
 export const DEFAULT_DRIFT_POLICY = {
-  deadbandMs: 30,
-  softTrimMaxMs: 180,
+  deadbandMs: 22,
+  softTrimMaxMs: 135,
   minTrimRate: 0.985,
   maxTrimRate: 1.015,
-  seekCooldownMs: 1100,
+  seekCooldownMs: 950,
 };
 
 export class DriftController {

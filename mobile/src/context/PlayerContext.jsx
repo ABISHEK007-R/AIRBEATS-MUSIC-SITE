@@ -148,24 +148,34 @@ export function PlayerProvider({ children }) {
             { ...target, playbackUrl: resolvedUrl },
             async (localUri, targetStartEpochMs) => {
               if (reqSeq !== playRequestSeqRef.current) return;
-              const audioPayload = {
-                id: target.id,
-                title: target.title,
-                artist: target.artistName,
-                album: target.albumName,
-                artwork: target.albumArtUrl,
-                url: localUri || resolvedUrl,
-                durationMs: target.durationMs,
-              };
+              let loadToken =
+                preparedLocalRef.current?.trackId === String(target.id)
+                  ? preparedLocalRef.current.loadToken
+                  : null;
 
-              const loadToken = await audioManager.prepareTrack(audioPayload, { initialSeekSec: 0 });
-              if (reqSeq !== playRequestSeqRef.current) return;
+              if (!loadToken) {
+                const audioPayload = {
+                  id: target.id,
+                  title: target.title,
+                  artist: target.artistName,
+                  album: target.albumName,
+                  artwork: target.albumArtUrl,
+                  url: localUri || resolvedUrl,
+                  durationMs: target.durationMs,
+                };
+                loadToken = await audioManager.prepareTrack(audioPayload, {
+                  initialSeekSec: 0,
+                  preferLowLatencyLocal: true,
+                });
+                if (reqSeq !== playRequestSeqRef.current) return;
+              }
 
-              const waitMs = Math.max(0, targetStartEpochMs - Date.now());
+              const waitMs = Math.max(0, targetStartEpochMs - Date.now() - 16);
               const beginPlay = async () => {
                 if (reqSeq !== playRequestSeqRef.current) return;
                 const overrunMs = Date.now() - targetStartEpochMs;
-                if (overrunMs > 25) {
+                if (overrunMs > 22) {
+                  lastSeekTsRef.current = Date.now();
                   await audioManager.seekToSeconds(overrunMs / 1000).catch(() => {});
                 }
                 setIsPlaying(true);
@@ -361,22 +371,33 @@ export function PlayerProvider({ children }) {
         positionSec: progressRef.current.positionSec,
         isBuffering: progressRef.current.isBuffering,
       }),
-      onSyncPrepareLocalTrack: async (track, localUri) => {
+      getLivePlaybackState: async () => {
+        const live = await audioManager.getProgress();
+        return {
+          track: currentTrackRef.current,
+          isPlaying: live.isPlaying,
+          positionSec: live.positionSec,
+          isBuffering: live.isBuffering,
+          sampleEpochMs: live.sampleEpochMs || Date.now(),
+        };
+      },
+      onSyncPrepareLocalTrack: async (track, localUri, { role = 'CLIENT' } = {}) => {
         if (!track || !localUri) return;
         clearSyncScheduleTimer();
-        playRequestSeqRef.current += 1;
+        if (role === 'CLIENT') {
+          playRequestSeqRef.current += 1;
+          queueRef.current = [track];
+          currentIndexRef.current = 0;
+          setQueue([track]);
+          setCurrentIndex(0);
+          setIsPlaying(false);
+          setProgressState({
+            positionSec: 0,
+            durationSec: (track.durationMs || 0) / 1000,
+            isBuffering: false,
+          });
+        }
         const reqSeq = playRequestSeqRef.current;
-
-        queueRef.current = [track];
-        currentIndexRef.current = 0;
-        setQueue([track]);
-        setCurrentIndex(0);
-        setIsPlaying(false);
-        setProgressState({
-          positionSec: 0,
-          durationSec: (track.durationMs || 0) / 1000,
-          isBuffering: false,
-        });
 
         const loadToken = await audioManager.prepareTrack(
           {
@@ -388,7 +409,7 @@ export function PlayerProvider({ children }) {
             url: localUri,
             durationMs: track.durationMs,
           },
-          { initialSeekSec: 0 }
+          { initialSeekSec: 0, preferLowLatencyLocal: true }
         );
         if (reqSeq !== playRequestSeqRef.current) return;
         preparedLocalRef.current = {

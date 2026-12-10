@@ -292,7 +292,7 @@ export class GroupSyncEngine {
 
     this.heartbeatTimer = setInterval(() => {
       this.broadcastHostHeartbeat();
-    }, 650);
+    }, 450);
 
     this.recordDiagnosticLog('HOST', `Hotspot TCP session ready on ${this.hostEndpoint}`);
     this.emitUiSnapshot({ message: 'Hotspot Host session active' });
@@ -547,6 +547,10 @@ export class GroupSyncEngine {
       if (this.stageSeq !== seq || this.status !== 'HOSTING' || !localUri) return null;
 
       this.hostCachedLocalUri = localUri;
+      // Hardware-prepare Host audio BEFORE releasing SYNC_START so Host and Clients unpause in lockstep
+      await this.playerCallbacks?.onSyncPrepareLocalTrack?.(leanTrack, localUri, { role: 'HOST' });
+      if (this.stageSeq !== seq || this.status !== 'HOSTING') return null;
+
       this.localSyncStatus = {
         ...this.localSyncStatus,
         downloadPct: 100,
@@ -638,10 +642,12 @@ export class GroupSyncEngine {
       this.nowPlaying = { ...this.nowPlaying, stateLabel: isPlaying ? 'PLAYING' : 'PAUSED' };
       this.broadcastHostRoster(true).catch(() => {});
     }
+    const live = await this.playerCallbacks?.getLivePlaybackState?.().catch(() => null);
+    const posMs = Math.max(0, Math.round(((live?.positionSec ?? positionSec) || 0) * 1000));
     const pkt = this.security.signPacket(type, {
       track: leanTrack,
-      anchorPositionMs: Math.max(0, Math.round((positionSec || 0) * 1000)),
-      hostEpochMs: Date.now(),
+      anchorPositionMs: posMs,
+      hostEpochMs: live?.sampleEpochMs || Date.now(),
     });
     await this.getTransport().broadcastPacket(pkt).catch(() => {});
   }
@@ -655,9 +661,11 @@ export class GroupSyncEngine {
     await this.getTransport().broadcastPacket(pkt).catch(() => {});
   }
 
-  broadcastHostHeartbeat() {
+  async broadcastHostHeartbeat() {
     if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
-    const snap = this.playerCallbacks?.getCurrentPlaybackState?.();
+    const snap =
+      (await this.playerCallbacks?.getLivePlaybackState?.().catch(() => null)) ||
+      this.playerCallbacks?.getCurrentPlaybackState?.();
     if (!snap?.track) return;
 
     const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_HEARTBEAT, {
@@ -665,7 +673,7 @@ export class GroupSyncEngine {
       stageSeq: this.stageSeq,
       isPlaying: snap.isPlaying,
       anchorPositionMs: Math.max(0, Math.round((snap.positionSec || 0) * 1000)),
-      hostEpochMs: Date.now(),
+      hostEpochMs: snap.sampleEpochMs || Date.now(),
     });
     this.getTransport().broadcastPacket(pkt).catch(() => {});
   }
@@ -1117,7 +1125,10 @@ export class GroupSyncEngine {
       return;
     }
 
-    const localState = this.playerCallbacks?.getCurrentPlaybackState?.() || {};
+    const localState =
+      (await this.playerCallbacks?.getLivePlaybackState?.().catch(() => null)) ||
+      this.playerCallbacks?.getCurrentPlaybackState?.() ||
+      {};
 
     if (
       (pkt.type === SYNC_PACKET_TYPES.SYNC_START || pkt.type === SYNC_PACKET_TYPES.SYNC_PREPARE) &&
@@ -1159,6 +1170,7 @@ export class GroupSyncEngine {
           hostEpochMs: pkt.payload.hostEpochMs || recvEpochMs,
           actualPositionMs: (localState.positionSec || 0) * 1000,
           isBuffering: Boolean(localState.isBuffering),
+          nowLocalMs: localState.sampleEpochMs || recvEpochMs,
         });
         await this.applyClientDriftResult(evalRes, track.id, hostAddress);
       }
@@ -1224,6 +1236,7 @@ export class GroupSyncEngine {
           actualPositionMs: (localState.positionSec || 0) * 1000,
           isBuffering,
           forceHardResync: recoveredFromBuffering || resumedFromPause,
+          nowLocalMs: localState.sampleEpochMs || recvEpochMs,
         });
         await this.applyClientDriftResult(evalRes, track.id, hostAddress);
       } else {

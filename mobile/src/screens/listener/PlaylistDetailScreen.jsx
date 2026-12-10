@@ -101,13 +101,12 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>
-      <View style={styles.heroCard}>
-        <View style={styles.heroTopRow}>
-          <View style={styles.heroIcon}>
-            <Ionicons name="albums" size={24} color="#FFFFFF" />
+      <View style={styles.headerBlock}>
+        <View style={styles.headerRow}>
+          <View style={styles.coverBadge}>
+            <Ionicons name="albums" size={24} color={COLORS.primaryGlow} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.overline}>CUSTOM PLAYLIST</Text>
             <Text style={styles.title}>{playlist?.name}</Text>
             <Text style={styles.count}>
               {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
@@ -123,17 +122,15 @@ export function PlaylistDetailScreen({ route, navigation }) {
           </View>
         </View>
 
-        {playlist?.description ? (
-          <Text style={styles.desc}>{playlist.description}</Text>
-        ) : null}
+        {playlist?.description ? <Text style={styles.desc}>{playlist.description}</Text> : null}
 
         {tracks.length > 0 && (
           <TouchableOpacity
             style={styles.playAllBtn}
             onPress={() => playTrack(tracks[0], tracks)}
           >
-            <Ionicons name="play" size={16} color="#FFFFFF" />
-            <Text style={styles.playAllText}>Play Collection</Text>
+            <Ionicons name="play" size={16} color={COLORS.ctaText} />
+            <Text style={styles.playAllText}>Play Playlist</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -144,7 +141,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <Text style={styles.empty}>
-            This playlist is empty. Tap + next to any song in Discover or Search to add tracks.
+            This playlist is empty. Tap the options button on any song to add it here.
           </Text>
         }
         renderItem={({ item, index }) => (
@@ -163,7 +160,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
       <Modal visible={renameOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Edit Playlist</Text>
+            <Text style={styles.modalTitle}>Rename Playlist</Text>
             <TextInput
               style={styles.input}
               placeholder="Playlist name"
@@ -196,36 +193,25 @@ export function PlaylistDetailScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   center: { flex: 1, backgroundColor: COLORS.bg, justifyContent: 'center', alignItems: 'center' },
-  heroCard: {
-    marginHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 14,
-    padding: 15,
-    borderRadius: RADII.sheet,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 12,
-  },
-  heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  heroIcon: {
-    width: 52,
-    height: 52,
+  headerBlock: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 14, gap: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  coverBadge: {
+    width: 54,
+    height: 54,
     borderRadius: RADII.tile,
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  overline: { color: COLORS.primaryGlow, fontSize: 9.5, fontWeight: '800', letterSpacing: 1.2 },
-  title: { color: COLORS.text, fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
-  count: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 1 },
+  title: { color: COLORS.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  count: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
   desc: { color: COLORS.textMuted, fontSize: 13, lineHeight: 18 },
   headerActions: { flexDirection: 'row', gap: 8 },
   iconBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -242,16 +228,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 11.5,
+    backgroundColor: COLORS.ctaBg,
+    height: 46,
     borderRadius: RADII.pill,
   },
-  playAllText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  playAllText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
   list: { paddingHorizontal: 14, paddingBottom: 24 },
   empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 42, fontSize: 13.5, paddingHorizontal: 24 },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.78)',
+    backgroundColor: 'rgba(0,0,0,0.75)',
     justifyContent: 'center',
     padding: 24,
   },
@@ -260,14 +246,10 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sheet,
     padding: 20,
     gap: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
   input: {
     backgroundColor: COLORS.bgDeep,
-    borderColor: COLORS.border,
-    borderWidth: 1,
     borderRadius: RADII.tile,
     padding: 13,
     color: COLORS.text,
@@ -279,12 +261,12 @@ const styles = StyleSheet.create({
     gap: 16,
     marginTop: 6,
   },
-  cancelText: { color: COLORS.textMuted, fontWeight: '700' },
+  cancelText: { color: COLORS.textMuted, fontWeight: '600' },
   saveBtn: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.ctaBg,
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: RADII.pill,
   },
-  saveBtnText: { color: '#FFFFFF', fontWeight: '800' },
+  saveBtnText: { color: COLORS.ctaText, fontWeight: '700' },
 });
