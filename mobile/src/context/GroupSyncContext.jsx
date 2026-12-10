@@ -28,20 +28,33 @@ export function GroupSyncProvider({ children }) {
     clockOffsetMs: 0,
     syncDiagnostics: {
       clockOffsetMs: 0,
+      skewPpm: 0,
       rttMs: 0,
       medianRttMs: 0,
       p75RttMs: 0,
+      p95RttMs: 0,
       bestRttMs: 0,
+      transportType: 'IDLE',
+      activeEngine: 'EXPO_AV_FALLBACK',
+      outputLatency: {
+        route: 'SPEAKER',
+        measuredOutputLatencyMs: 32,
+        manualCalibrationOffsetMs: 0,
+        totalOutputLatencyMs: 32,
+        hardwareMeasured: false,
+      },
       sampleCount: 0,
       acceptedSampleCount: 0,
       rejectedOutlierCount: 0,
       lastDriftMs: 0,
+      lastRawDriftMs: 0,
       peakAbsDriftMs: 0,
       lastDriftAction: 'IDLE',
       seekResyncCount: 0,
       rateTrimCount: 0,
       leadTimeMs: 0,
       activeRate: 1.0,
+      loggedSampleCount: 0,
       logs: [],
     },
     extraEvent: null,
@@ -67,6 +80,13 @@ export function GroupSyncProvider({ children }) {
   const openLocationSettings = useCallback(() => groupSyncService.openLocationSettings(), []);
   const forceStartReadySession = useCallback(() => groupSyncService.forceStartReadySession(), []);
   const getNetworkState = useCallback(() => groupSyncService.getNetworkState(), []);
+  const setManualLatencyOffsetMs = useCallback(
+    (ms) => groupSyncService.setManualLatencyOffsetMs(ms),
+    []
+  );
+  const startSyncTestMode = useCallback(() => groupSyncService.startSyncTestMode(), []);
+  const exportSyncTelemetryCsv = useCallback(() => groupSyncService.exportSyncTelemetryCsv(), []);
+  const exportSyncTelemetryJson = useCallback(() => groupSyncService.exportSyncTelemetryJson(), []);
 
   const value = useMemo(
     () => ({
@@ -86,6 +106,10 @@ export function GroupSyncProvider({ children }) {
       openLocationSettings,
       forceStartReadySession,
       getNetworkState,
+      setManualLatencyOffsetMs,
+      startSyncTestMode,
+      exportSyncTelemetryCsv,
+      exportSyncTelemetryJson,
     }),
     [
       syncState,
@@ -102,6 +126,10 @@ export function GroupSyncProvider({ children }) {
       openLocationSettings,
       forceStartReadySession,
       getNetworkState,
+      setManualLatencyOffsetMs,
+      startSyncTestMode,
+      exportSyncTelemetryCsv,
+      exportSyncTelemetryJson,
     ]
   );
 

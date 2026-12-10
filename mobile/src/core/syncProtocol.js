@@ -234,13 +234,28 @@ export class SessionSecurityManager {
       }
     }
 
-    // Sanitize track payload if present to block untrusted URLs/XSS
+    // Sanitize track payload if present to block untrusted URLs/XSS (allow generated local Sync Test impulse without network URL)
     if (pkt.payload?.track) {
-      const safeTrack = mediaSafety.sanitizeTrack(pkt.payload.track, { filterRingtones: false });
-      if (!safeTrack) {
-        return { ok: false, reason: 'Untrusted stream URL rejected from sync frame.' };
+      if (pkt.payload.isTestImpulse === true || pkt.payload.track.externalSource === 'TEST_IMPULSE') {
+        pkt.payload.track = {
+          id: 'sync-test-impulse',
+          externalSource: 'TEST_IMPULSE',
+          externalTrackId: 'sync-test-impulse',
+          title: 'Sync Calibration Click (1 kHz)',
+          artistName: 'AirBeats Test Impulse',
+          albumName: 'Calibration',
+          albumArtUrl: null,
+          playbackUrl: 'pcm://sync-test-impulse',
+          durationMs: 20000,
+          audioQualityKbps: 1411,
+        };
+      } else {
+        const safeTrack = mediaSafety.sanitizeTrack(pkt.payload.track, { filterRingtones: false });
+        if (!safeTrack) {
+          return { ok: false, reason: 'Untrusted stream URL rejected from sync frame.' };
+        }
+        pkt.payload.track = safeTrack;
       }
-      pkt.payload.track = safeTrack;
     }
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_PROGRESS) {
@@ -254,16 +269,28 @@ export class SessionSecurityManager {
       pkt.payload.trackId = mediaSafety.sanitizeText(String(pkt.payload?.trackId || ''), 64, '');
       pkt.payload.errorMessage = mediaSafety.sanitizeText(String(pkt.payload?.errorMessage || ''), 100, '');
       if (Number.isFinite(Number(pkt.payload?.rttMs))) {
-        pkt.payload.rttMs = Math.min(10000, Math.max(0, Math.round(Number(pkt.payload.rttMs))));
+        pkt.payload.rttMs = Math.min(10000, Math.max(0, Math.round(Number(pkt.payload.rttMs) * 10) / 10));
+      }
+      if (Number.isFinite(Number(pkt.payload?.p95RttMs))) {
+        pkt.payload.p95RttMs = Math.min(10000, Math.max(0, Math.round(Number(pkt.payload.p95RttMs) * 10) / 10));
+      }
+      if (Number.isFinite(Number(pkt.payload?.outputLatencyMs))) {
+        pkt.payload.outputLatencyMs = Math.min(500, Math.max(0, Math.round(Number(pkt.payload.outputLatencyMs) * 10) / 10));
+      }
+      if (Number.isFinite(Number(pkt.payload?.skewPpm))) {
+        pkt.payload.skewPpm = Math.min(1000, Math.max(-1000, Math.round(Number(pkt.payload.skewPpm) * 10) / 10));
       }
       if (Number.isFinite(Number(pkt.payload?.clockOffsetMs))) {
-        pkt.payload.clockOffsetMs = Math.min(86400000, Math.max(-86400000, Math.round(Number(pkt.payload.clockOffsetMs))));
+        pkt.payload.clockOffsetMs = Math.min(86400000, Math.max(-86400000, Math.round(Number(pkt.payload.clockOffsetMs) * 10) / 10));
       }
       if (Number.isFinite(Number(pkt.payload?.driftMs))) {
-        pkt.payload.driftMs = Math.min(60000, Math.max(-60000, Math.round(Number(pkt.payload.driftMs))));
+        pkt.payload.driftMs = Math.min(60000, Math.max(-60000, Math.round(Number(pkt.payload.driftMs) * 10) / 10));
       }
       if (pkt.payload?.lastAction) {
         pkt.payload.lastAction = mediaSafety.sanitizeText(String(pkt.payload.lastAction), 24, 'IDLE');
+      }
+      if (pkt.payload?.engineName) {
+        pkt.payload.engineName = mediaSafety.sanitizeText(String(pkt.payload.engineName), 36, 'EXPO_AV');
       }
     }
 
@@ -278,12 +305,19 @@ export class SessionSecurityManager {
         role: d?.role === 'HOST' ? 'HOST' : 'CLIENT',
         downloadPct: Math.min(100, Math.max(0, Math.round(Number(d?.downloadPct) || 0))),
         readyState: VALID_READY_STATES.has(String(d?.readyState || '')) ? d.readyState : DEVICE_READY_STATES.IDLE,
-        rttMs: Math.max(0, Math.round(Number(d?.rttMs) || 0)),
+        rttMs: Math.max(0, Math.round((Number(d?.rttMs) || 0) * 10) / 10),
         clockOffsetMs: Number.isFinite(Number(d?.clockOffsetMs))
-          ? Math.round(Number(d.clockOffsetMs))
+          ? Math.round(Number(d.clockOffsetMs) * 10) / 10
           : 0,
-        driftMs: Number.isFinite(Number(d?.driftMs)) ? Math.round(Number(d.driftMs)) : 0,
+        outputLatencyMs: Number.isFinite(Number(d?.outputLatencyMs))
+          ? Math.round(Number(d.outputLatencyMs) * 10) / 10
+          : 0,
+        skewPpm: Number.isFinite(Number(d?.skewPpm))
+          ? Math.round(Number(d.skewPpm) * 10) / 10
+          : 0,
+        driftMs: Number.isFinite(Number(d?.driftMs)) ? Math.round(Number(d.driftMs) * 10) / 10 : 0,
         lastAction: mediaSafety.sanitizeText(String(d?.lastAction || 'IDLE'), 24, 'IDLE'),
+        engineName: mediaSafety.sanitizeText(String(d?.engineName || ''), 36, ''),
       }));
       if (pkt.payload?.nowPlaying) {
         pkt.payload.nowPlaying = {
@@ -401,7 +435,10 @@ export class DriftCompensator {
   }
 
   computeScheduledStartPlan(opts = {}) {
-    return this.scheduler.planHostStart(opts);
+    return this.scheduler.planHostStart({
+      maxPeerP95RttMs: opts.maxPeerRttMs ?? opts.maxPeerP95RttMs,
+      maxAudioStartLatencyMs: opts.maxAudioStartLatencyMs,
+    });
   }
 
   computeScheduledStartEpochMs(avgRttMs = this.rttMs) {

@@ -1,5 +1,9 @@
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from 'expo-av';
+import { NativeModules, Platform } from 'react-native';
+import { SYNC_CONFIG } from '../config/syncConfig';
 import { setRemoteQueueCallbacks } from './playbackService';
+
+const { AirBeatsNative } = NativeModules;
 
 let rntp = null;
 let rntpModule = null;
@@ -11,7 +15,7 @@ try {
 }
 
 const STREAM_HEADERS = {
-  'User-Agent': 'AirBeats/1.0.3 (Android)',
+  'User-Agent': 'AirBeats/1.3.0 (Android)',
 };
 
 class BackgroundAudioManager {
@@ -19,6 +23,10 @@ class BackgroundAudioManager {
     this.rntpReady = false;
     this.expoAudioReady = false;
     this.usingRntp = false;
+    this.usingNativeOboe = false;
+    this.activeEngineName = 'EXPO_AV_FALLBACK';
+    this.nativeTelemetryPollTimer = null;
+    this.nativeEndEmittedForToken = 0;
     this.rntpListenersBound = false;
     this.expoSound = null;
     this.intendedPlaying = false;
@@ -29,6 +37,25 @@ class BackgroundAudioManager {
     this.onStatusChange = null;
     this.onRemoteNext = null;
     this.onRemotePrevious = null;
+  }
+
+  getActiveEngineName() {
+    return this.activeEngineName;
+  }
+
+  stopNativePoll() {
+    if (this.nativeTelemetryPollTimer) {
+      clearInterval(this.nativeTelemetryPollTimer);
+      this.nativeTelemetryPollTimer = null;
+    }
+  }
+
+  async stopNativeEngine() {
+    this.stopNativePoll();
+    this.usingNativeOboe = false;
+    if (AirBeatsNative?.releaseNativeAudio) {
+      await AirBeatsNative.releaseNativeAudio().catch(() => {});
+    }
   }
 
   setCallbacks({ onStatusChange, onRemoteNext, onRemotePrevious }) {
@@ -293,8 +320,67 @@ class BackgroundAudioManager {
 
     const { id, title, artist, album, artwork, url, durationMs } = trackMeta;
     const isLocalFile = String(url || '').startsWith('file://');
+    const isTestImpulse = String(url || '') === 'pcm://sync-test-impulse';
+
+    if (
+      SYNC_CONFIG.preferNativeAudioEngine &&
+      Platform.OS === 'android' &&
+      (preferLowLatencyLocal || isTestImpulse) &&
+      (isLocalFile || isTestImpulse) &&
+      AirBeatsNative?.prepareNativeSyncTrack
+    ) {
+      try {
+        await rntp?.reset().catch(() => {});
+        await this.unloadExpoSound();
+        const prep = isTestImpulse
+          ? await AirBeatsNative.prepareSyncTestImpulse(20)
+          : await AirBeatsNative.prepareNativeSyncTrack(url);
+
+        if (token !== this.playToken) return token;
+        if (prep?.ready) {
+          this.usingNativeOboe = true;
+          this.usingRntp = false;
+          this.activeEngineName = prep.engineName || 'OBOE_AAUDIO_LOW_LATENCY';
+          if (prep.durationMs > 0) this.currentDurationSec = prep.durationMs / 1000;
+          if (initialSeekSec > 0) {
+            await AirBeatsNative.seekNativeSyncMs(initialSeekSec * 1000).catch(() => {});
+          }
+          if (autoPlay && AirBeatsNative?.getMonotonicMs) {
+            const nowM = await AirBeatsNative.getMonotonicMs();
+            await AirBeatsNative.scheduleNativeSyncStart(nowM + 8, initialSeekSec * 1000);
+          }
+          this.stopNativePoll();
+          this.nativeTelemetryPollTimer = setInterval(async () => {
+            if (!this.usingNativeOboe || token !== this.playToken) return;
+            const tele = await AirBeatsNative.getNativeAudioTelemetry().catch(() => null);
+            if (!tele) return;
+            this.intendedPlaying = Boolean(tele.isPlaying || tele.isArmed);
+            this.activeEngineName = tele.engineName || this.activeEngineName;
+            this.onStatusChange?.({
+              isPlaying: Boolean(tele.isPlaying),
+              isBuffering: false,
+              positionSec: (tele.positionMs || 0) / 1000,
+              durationSec: (tele.durationMs || 0) / 1000 || this.currentDurationSec,
+              didJustFinish: Boolean(tele.didFinish),
+            });
+            if (tele.didFinish) {
+              this.notifyFinishedOnce();
+            }
+          }, 160);
+          return token;
+        }
+      } catch (err) {
+        if (!SYNC_CONFIG.fallbackToExpoAv) {
+          throw err;
+        }
+        await this.stopNativeEngine();
+      }
+    } else {
+      await this.stopNativeEngine();
+    }
 
     if (preferLowLatencyLocal && isLocalFile) {
+      this.activeEngineName = 'EXPO_AV_FALLBACK';
       try {
         await rntp?.reset();
       } catch {
@@ -316,6 +402,7 @@ class BackgroundAudioManager {
       await this.unloadExpoSound();
       try {
         this.usingRntp = true;
+        this.activeEngineName = 'RNTP_EXOPLAYER';
         await rntp.setQueue([
           {
             id: String(id),
@@ -342,8 +429,15 @@ class BackgroundAudioManager {
     }
 
     if (token !== this.playToken) return token;
+    this.activeEngineName = 'EXPO_AV_FALLBACK';
     await this.playWithExpoAv(trackMeta, token, { autoPlay, initialSeekSec });
     return token;
+  }
+
+  async scheduleNativeStart(targetLocalMonoMs, startPosMs = 0) {
+    if (!this.usingNativeOboe || !AirBeatsNative?.scheduleNativeSyncStart) return false;
+    this.intendedPlaying = true;
+    return AirBeatsNative.scheduleNativeSyncStart(targetLocalMonoMs, Math.max(0, startPosMs));
   }
 
   async playTrack(trackMeta) {
@@ -361,6 +455,11 @@ class BackgroundAudioManager {
   async resumePrepared(expectedToken = null) {
     if (expectedToken !== null && expectedToken !== this.playToken) return false;
     this.intendedPlaying = true;
+    if (this.usingNativeOboe && AirBeatsNative?.scheduleNativeSyncStart && AirBeatsNative?.getMonotonicMs) {
+      const nowM = await AirBeatsNative.getMonotonicMs();
+      const tele = await AirBeatsNative.getNativeAudioTelemetry().catch(() => null);
+      return AirBeatsNative.scheduleNativeSyncStart(nowM + 6, tele?.positionMs || 0);
+    }
     if (this.usingRntp && rntp) {
       await rntp.play().catch(() => {});
       return true;
@@ -374,6 +473,10 @@ class BackgroundAudioManager {
 
   async setPlaybackRate(rate = 1.0) {
     const safeRate = Math.min(1.08, Math.max(0.92, Number(rate) || 1.0));
+    if (this.usingNativeOboe && AirBeatsNative?.setNativeSyncRate) {
+      await AirBeatsNative.setNativeSyncRate(safeRate).catch(() => {});
+      return;
+    }
     if (this.usingRntp && rntp && typeof rntp.setRate === 'function') {
       await rntp.setRate(safeRate).catch(() => {});
       return;
@@ -386,6 +489,17 @@ class BackgroundAudioManager {
   async togglePlayPause(currentlyPlaying) {
     const nextPlay = !currentlyPlaying;
     this.intendedPlaying = nextPlay;
+
+    if (this.usingNativeOboe && AirBeatsNative) {
+      if (nextPlay) {
+        const nowM = await AirBeatsNative.getMonotonicMs();
+        const tele = await AirBeatsNative.getNativeAudioTelemetry().catch(() => null);
+        await AirBeatsNative.scheduleNativeSyncStart(nowM + 8, tele?.positionMs || 0);
+      } else {
+        await AirBeatsNative.pauseNativeSync();
+      }
+      return nextPlay;
+    }
 
     if (this.usingRntp && rntp) {
       if (nextPlay) {
@@ -407,6 +521,10 @@ class BackgroundAudioManager {
 
   async seekToSeconds(seconds) {
     const clamped = Math.max(0, Number(seconds) || 0);
+    if (this.usingNativeOboe && AirBeatsNative?.seekNativeSyncMs) {
+      await AirBeatsNative.seekNativeSyncMs(clamped * 1000).catch(() => {});
+      return;
+    }
     if (this.usingRntp && rntp) {
       await rntp.seekTo(clamped);
       if (this.intendedPlaying) {
@@ -423,6 +541,29 @@ class BackgroundAudioManager {
   }
 
   async getProgress() {
+    if (this.usingNativeOboe && AirBeatsNative?.getNativeAudioTelemetry) {
+      try {
+        const tele = await AirBeatsNative.getNativeAudioTelemetry();
+        if (tele) {
+          const dur = (tele.durationMs || 0) / 1000 || this.currentDurationSec;
+          if (dur > 0) this.currentDurationSec = dur;
+          this.activeEngineName = tele.engineName || this.activeEngineName;
+          return {
+            isPlaying: Boolean(tele.isPlaying),
+            isBuffering: false,
+            positionSec: (tele.positionMs || 0) / 1000,
+            durationSec: dur,
+            sampleEpochMs: tele.monotonicNowMs,
+            outputLatencyMs: tele.outputLatencyMs,
+            engineName: this.activeEngineName,
+            playbackRate: tele.playbackRate,
+          };
+        }
+      } catch {
+        // Ignore transient native read errors
+      }
+    }
+
     if (this.usingRntp && rntp && rntpModule) {
       try {
         const t0 = Date.now();
@@ -487,6 +628,7 @@ class BackgroundAudioManager {
   async stop() {
     this.playToken += 1;
     this.intendedPlaying = false;
+    await this.stopNativeEngine();
     if (this.usingRntp && rntp) {
       await rntp.reset().catch(() => {});
     }

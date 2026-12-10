@@ -170,27 +170,45 @@ export function PlayerProvider({ children }) {
                 if (reqSeq !== playRequestSeqRef.current) return;
               }
 
-              const waitMs = Math.max(0, targetStartEpochMs - Date.now() - 16);
-              const beginPlay = async () => {
-                if (reqSeq !== playRequestSeqRef.current) return;
-                const overrunMs = Date.now() - targetStartEpochMs;
-                if (overrunMs > 22) {
-                  lastSeekTsRef.current = Date.now();
-                  await audioManager.seekToSeconds(overrunMs / 1000).catch(() => {});
-                }
+              const totalLatMs = groupSyncService.outputLatency?.getTotalOutputLatencyMs?.() || 0;
+              const localStartMonoMs = targetStartEpochMs - totalLatMs;
+              const nowMonoMs = groupSyncService.clockSync.getLocalMonotonicMs();
+              const waitMs = Math.max(0, localStartMonoMs - nowMonoMs);
+
+              const markPlayingHistory = async () => {
                 setIsPlaying(true);
-                await audioManager.resumePrepared(loadToken).catch(() => {});
                 prefetchNextTrack(list, index, reqSeq);
                 const updatedHistory = await listeningHistoryStore.record(target);
                 setRecentTracks([...updatedHistory]);
               };
 
-              if (waitMs <= 12) {
+              if (audioManager.usingNativeOboe) {
+                await audioManager.scheduleNativeStart(localStartMonoMs, 0);
+                syncScheduleTimerRef.current = setTimeout(() => {
+                  if (reqSeq === playRequestSeqRef.current) {
+                    markPlayingHistory().catch(() => {});
+                  }
+                }, waitMs);
+                return;
+              }
+
+              const beginPlay = async () => {
+                if (reqSeq !== playRequestSeqRef.current) return;
+                const overrunMs = groupSyncService.clockSync.getLocalMonotonicMs() - localStartMonoMs;
+                if (overrunMs > 20) {
+                  lastSeekTsRef.current = Date.now();
+                  await audioManager.seekToSeconds(overrunMs / 1000).catch(() => {});
+                }
+                await audioManager.resumePrepared(loadToken).catch(() => {});
+                await markPlayingHistory();
+              };
+
+              if (waitMs <= 10) {
                 await beginPlay();
               } else {
                 syncScheduleTimerRef.current = setTimeout(() => {
                   beginPlay().catch(() => {});
-                }, waitMs);
+                }, Math.max(0, waitMs - 6));
               }
             }
           );
@@ -378,8 +396,48 @@ export function PlayerProvider({ children }) {
           isPlaying: live.isPlaying,
           positionSec: live.positionSec,
           isBuffering: live.isBuffering,
-          sampleEpochMs: live.sampleEpochMs || Date.now(),
+          sampleEpochMs: live.sampleEpochMs || groupSyncService.clockSync.getLocalMonotonicMs(),
+          outputLatencyMs: live.outputLatencyMs,
+          engineName: live.engineName || audioManager.getActiveEngineName(),
         };
+      },
+      onSyncStartTestHost: async (testTrack) => {
+        playRequestSeqRef.current += 1;
+        const reqSeq = playRequestSeqRef.current;
+        queueRef.current = [testTrack];
+        currentIndexRef.current = 0;
+        currentTrackRef.current = testTrack;
+        setQueue([testTrack]);
+        setCurrentIndex(0);
+        setIsPlaying(false);
+        setGrantedQualityKbps(1411);
+        setProgressState({
+          positionSec: 0,
+          durationSec: (testTrack.durationMs || 20000) / 1000,
+          isBuffering: false,
+        });
+
+        await groupSyncService.stageHostTrack(testTrack, async (_uri, targetStartEpochMs) => {
+          if (reqSeq !== playRequestSeqRef.current) return;
+          const totalLatMs = groupSyncService.outputLatency?.getTotalOutputLatencyMs?.() || 0;
+          const localStartMonoMs = targetStartEpochMs - totalLatMs;
+          const nowMonoMs = groupSyncService.clockSync.getLocalMonotonicMs();
+          const waitMs = Math.max(0, localStartMonoMs - nowMonoMs);
+
+          if (audioManager.usingNativeOboe) {
+            await audioManager.scheduleNativeStart(localStartMonoMs, 0);
+            syncScheduleTimerRef.current = setTimeout(() => {
+              if (reqSeq === playRequestSeqRef.current) setIsPlaying(true);
+            }, waitMs);
+          } else {
+            syncScheduleTimerRef.current = setTimeout(() => {
+              if (reqSeq === playRequestSeqRef.current) {
+                setIsPlaying(true);
+                audioManager.resumePrepared(preparedLocalRef.current?.loadToken).catch(() => {});
+              }
+            }, Math.max(0, waitMs - 6));
+          }
+        });
       },
       onSyncPrepareLocalTrack: async (track, localUri, { role = 'CLIENT' } = {}) => {
         if (!track || !localUri) return;
@@ -424,11 +482,29 @@ export function PlayerProvider({ children }) {
 
         if (pre?.trackId === String(track.id)) {
           const reqSeq = playRequestSeqRef.current;
+          if (audioManager.usingNativeOboe && Number.isFinite(startPlan?.targetLocalStartEpochMs)) {
+            const startPosMs = Math.max(0, (Number(startSec) || 0) * 1000);
+            await audioManager.scheduleNativeStart(startPlan.targetLocalStartEpochMs, startPosMs);
+            clearSyncScheduleTimer();
+            syncScheduleTimerRef.current = setTimeout(async () => {
+              if (reqSeq !== playRequestSeqRef.current) return;
+              setIsPlaying(true);
+              if (track.externalSource !== 'TEST_IMPULSE') {
+                const updatedHistory = await listeningHistoryStore.record(track);
+                setRecentTracks([...updatedHistory]);
+              }
+            }, waitMs);
+            return;
+          }
+
           const runResume = async () => {
             if (reqSeq !== playRequestSeqRef.current) return;
             let liveSeekSec = Number(startSec) || 0;
             if (startPlan?.mode === 'LATE_CATCHUP_SEEK' && Number.isFinite(startPlan.startAtLocalMs)) {
-              liveSeekSec = Math.max(liveSeekSec, (Date.now() - startPlan.startAtLocalMs) / 1000);
+              liveSeekSec = Math.max(
+                liveSeekSec,
+                (groupSyncService.clockSync.getLocalMonotonicMs() - startPlan.startAtLocalMs) / 1000
+              );
             }
             if (liveSeekSec > 0.12) {
               lastSeekTsRef.current = Date.now();
@@ -436,10 +512,12 @@ export function PlayerProvider({ children }) {
             }
             setIsPlaying(true);
             await audioManager.resumePrepared(pre.loadToken).catch(() => {});
-            const updatedHistory = await listeningHistoryStore.record(track);
-            setRecentTracks([...updatedHistory]);
+            if (track.externalSource !== 'TEST_IMPULSE') {
+              const updatedHistory = await listeningHistoryStore.record(track);
+              setRecentTracks([...updatedHistory]);
+            }
           };
-          if (waitMs <= 12) {
+          if (waitMs <= 10) {
             await runResume();
           } else {
             clearSyncScheduleTimer();

@@ -4,7 +4,9 @@ import {
   Alert,
   AppState,
   Image,
+  NativeModules,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -16,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { usePlayer } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
+import { SYNC_CONFIG } from '../config/syncConfig';
 
 function formatSignedMs(val) {
   const num = Math.round(Number(val) || 0);
@@ -56,14 +59,14 @@ function getSyncLockQuality({ isHosting, isClientConnected, diag }) {
       sub: 'Locking NTP clock offset...',
     };
   }
-  if (absDrift <= 22) {
+  if (absDrift <= SYNC_CONFIG.deadbandMs) {
     return {
       label: 'LOCKED • TIGHT',
       tone: 'good',
-      sub: `Within ±22 ms deadband (${formatSignedMs(diag?.lastDriftMs)})`,
+      sub: `Within ±${SYNC_CONFIG.deadbandMs} ms deadband (${formatSignedMs(diag?.lastDriftMs)})`,
     };
   }
-  if (absDrift <= 135) {
+  if (absDrift <= SYNC_CONFIG.hardSeekThresholdMs) {
     return {
       label: 'TRIMMING RATE',
       tone: 'warn',
@@ -106,6 +109,10 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
     openLocationSettings,
     forceStartReadySession,
     getNetworkState,
+    setManualLatencyOffsetMs,
+    startSyncTestMode,
+    exportSyncTelemetryCsv,
+    exportSyncTelemetryJson,
   } = useGroupSync();
 
   const [roleTab, setRoleTab] = useState('HOST'); // HOST | JOIN
@@ -117,8 +124,65 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
   const [netState, setNetState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [showTelemetry, setShowTelemetry] = useState(true);
+  const [sliderWidth, setSliderWidth] = useState(240);
 
   const sessionActive = isHosting || isClientConnected;
+
+  const manualOffsetMs = Math.round(Number(syncDiagnostics?.manualOffsetMs) || 0);
+  const manualOffsetPct = Math.min(
+    100,
+    Math.max(
+      0,
+      ((manualOffsetMs - SYNC_CONFIG.manualOffsetMinMs) /
+        (SYNC_CONFIG.manualOffsetMaxMs - SYNC_CONFIG.manualOffsetMinMs)) *
+        100
+    )
+  );
+
+  const handleSliderLocation = (locationX) => {
+    if (!sliderWidth) return;
+    const ratio = Math.min(1, Math.max(0, Number(locationX) / sliderWidth));
+    const nextOffset = Math.round(
+      SYNC_CONFIG.manualOffsetMinMs +
+        ratio * (SYNC_CONFIG.manualOffsetMaxMs - SYNC_CONFIG.manualOffsetMinMs)
+    );
+    setManualLatencyOffsetMs(nextOffset).catch(() => {});
+  };
+
+  const handleRunSyncTest = async () => {
+    try {
+      await startSyncTestMode();
+      Alert.alert(
+        'Sync Test Mode Queued',
+        '1-second impulse click track queued. Once all devices report Ready, record them together with a third phone to measure alignment.'
+      );
+    } catch (err) {
+      Alert.alert('Sync Test Mode', err.message || 'Unable to start Sync Test Mode.');
+    }
+  };
+
+  const handleExportTelemetry = async (format) => {
+    try {
+      const payload = format === 'json' ? exportSyncTelemetryJson() : exportSyncTelemetryCsv();
+      const ext = format === 'json' ? 'json' : 'csv';
+      const fileName = `airbeats-sync-drift-${Date.now()}.${ext}`;
+      if (NativeModules.AirBeatsNative?.writeDownloadsBackup) {
+        try {
+          const savedPath = await NativeModules.AirBeatsNative.writeDownloadsBackup(fileName, payload);
+          Alert.alert('Drift Log Saved', `Saved to Downloads: ${savedPath || fileName}`);
+          return;
+        } catch {
+          // Fallback to OS Share sheet if Downloads write is denied
+        }
+      }
+      await Share.share({
+        title: `AirBeats Sync Drift (${ext.toUpperCase()})`,
+        message: payload,
+      });
+    } catch (err) {
+      Alert.alert('Export Failed', err.message || 'Unable to export sync telemetry.');
+    }
+  };
 
   const runDiscoveryScan = useCallback(async () => {
     setLoadingNet(true);
@@ -682,7 +746,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 <Text
                   style={[
                     styles.telemetryVal,
-                    Math.abs(syncDiagnostics?.lastDriftMs || 0) <= 22
+                    Math.abs(syncDiagnostics?.lastDriftMs || 0) <= SYNC_CONFIG.deadbandMs
                       ? { color: COLORS.syncAccent }
                       : { color: COLORS.gold },
                   ]}
@@ -690,7 +754,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   {formatSignedMs(syncDiagnostics?.lastDriftMs)}
                 </Text>
                 <Text style={styles.telemetryHint}>
-                  Rate {Number(syncDiagnostics?.activeRate || 1).toFixed(3)}x
+                  Rate {Number(syncDiagnostics?.activeRate || 1).toFixed(4)}x
                 </Text>
               </View>
               <View style={styles.telemetryCard}>
@@ -700,6 +764,93 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   Trims {syncDiagnostics?.rateTrimCount || 0} • Seeks {syncDiagnostics?.seekResyncCount || 0}
                 </Text>
               </View>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>OUTPUT LATENCY</Text>
+                <Text style={styles.telemetryVal}>
+                  {Math.round(syncDiagnostics?.outputLatencyMs || 0)} ms
+                </Text>
+                <Text style={styles.telemetryHint}>
+                  HW {Math.round(syncDiagnostics?.hardwareLatencyMs || 0)}ms • {syncDiagnostics?.audioRoute || 'SPEAKER'}
+                </Text>
+              </View>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>MANUAL OFFSET</Text>
+                <Text style={styles.telemetryVal}>{formatSignedMs(manualOffsetMs)}</Text>
+                <Text style={styles.telemetryHint}>
+                  Skew {Math.round(syncDiagnostics?.skewPpm || 0)} ppm
+                </Text>
+              </View>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>AUDIO ENGINE</Text>
+                <Text style={styles.telemetryVal} numberOfLines={1}>
+                  {syncDiagnostics?.engineName === 'OBOE_LOW_LATENCY' ? 'Oboe Native' : 'Expo AV'}
+                </Text>
+                <Text style={styles.telemetryHint}>
+                  {syncDiagnostics?.engineName || 'EXPO_AV_FALLBACK'}
+                </Text>
+              </View>
+              <View style={styles.telemetryCard}>
+                <Text style={styles.metricLabel}>CLOCK TRANSPORT</Text>
+                <Text style={styles.telemetryVal} numberOfLines={1}>
+                  {syncDiagnostics?.clockTransport === 'UDP_NATIVE' ? 'UDP Binary' : 'TCP LAN'}
+                </Text>
+                <Text style={styles.telemetryHint}>
+                  P95 {syncDiagnostics?.p95RttMs || 0}ms • {syncDiagnostics?.clockTransport || 'TCP_FALLBACK'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.calibrationBox}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.metricLabel}>PER-DEVICE CALIBRATION OFFSET</Text>
+                <Text style={styles.telemetryHint}>{formatSignedMs(manualOffsetMs)}</Text>
+              </View>
+              <View
+                style={styles.sliderTrack}
+                onLayout={(e) => setSliderWidth(e.nativeEvent.layout.width || 240)}
+                onStartShouldSetResponder={() => true}
+                onMoveShouldSetResponder={() => true}
+                onResponderGrant={(e) => handleSliderLocation(e.nativeEvent.locationX)}
+                onResponderMove={(e) => handleSliderLocation(e.nativeEvent.locationX)}
+              >
+                <View style={[styles.sliderFill, { width: `${manualOffsetPct}%` }]} />
+                <View style={[styles.sliderThumb, { left: `${manualOffsetPct}%` }]} />
+              </View>
+              <View style={styles.hudBtnRow}>
+                {[-10, -2, 0, 2, 10].map((delta) => (
+                  <TouchableOpacity
+                    key={`cal-${delta}`}
+                    style={styles.hudChipBtn}
+                    onPress={() =>
+                      setManualLatencyOffsetMs(delta === 0 ? 0 : manualOffsetMs + delta).catch(() => {})
+                    }
+                  >
+                    <Text style={styles.hudChipBtnText}>
+                      {delta === 0 ? 'Reset 0' : `${delta > 0 ? '+' : ''}${delta}ms`}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.hudBtnRow}>
+              {isHosting && (
+                <TouchableOpacity style={styles.hudChipBtnAccent} onPress={handleRunSyncTest}>
+                  <Text style={styles.hudChipBtnAccentText}>Sync Test Mode</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={styles.hudChipBtn}
+                onPress={() => handleExportTelemetry('csv')}
+              >
+                <Text style={styles.hudChipBtnText}>Export CSV</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.hudChipBtn}
+                onPress={() => handleExportTelemetry('json')}
+              >
+                <Text style={styles.hudChipBtnText}>Export JSON</Text>
+              </TouchableOpacity>
             </View>
 
             {(syncDiagnostics?.logs || []).length > 0 && (
@@ -986,4 +1137,57 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   logText: { color: COLORS.textMuted, fontSize: 11, fontVariant: ['tabular-nums'] },
+  calibrationBox: {
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    padding: 12,
+    gap: 10,
+  },
+  sliderTrack: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: COLORS.surfaceElevated,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  sliderFill: {
+    height: '100%',
+    borderRadius: 5,
+    backgroundColor: COLORS.syncAccent,
+  },
+  sliderThumb: {
+    position: 'absolute',
+    marginLeft: -9,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: COLORS.text,
+  },
+  hudBtnRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  hudChipBtn: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  hudChipBtnText: {
+    color: COLORS.text,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  hudChipBtnAccent: {
+    backgroundColor: COLORS.syncMuted,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  hudChipBtnAccentText: {
+    color: COLORS.syncAccent,
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
 });
