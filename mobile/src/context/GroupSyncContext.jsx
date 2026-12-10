@@ -92,7 +92,9 @@ export function GroupSyncProvider({ children }) {
     () => ({
       ...syncState,
       isHosting: syncState.status === 'HOSTING',
-      isClientConnected: syncState.status === 'CONNECTED',
+      isClientConnected:
+        syncState.status === 'CONNECTED' || syncState.status === 'RECONNECTING',
+      isReconnecting: syncState.status === 'RECONNECTING',
       startHosting,
       stopSession,
       joinHost,

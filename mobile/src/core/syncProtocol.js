@@ -128,6 +128,14 @@ export class SessionSecurityManager {
     return this.approvedPeers.has(address) && !this.blockedPeers.has(address);
   }
 
+  isDeviceTrusted(deviceId) {
+    if (!deviceId || this.blockedPeers.has(deviceId)) return false;
+    for (const peer of this.approvedPeers.values()) {
+      if (peer.deviceId === deviceId) return true;
+    }
+    return false;
+  }
+
   signPacket(type, payload = {}) {
     this.outboundSeq += 1;
     const envelope = {

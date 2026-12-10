@@ -1,5 +1,8 @@
+import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system';
 import { mediaSafety } from '../utils/mediaSafety';
+
+const { AirBeatsNative } = NativeModules;
 
 const SYNC_CACHE_DIR = FileSystem.cacheDirectory
   ? `${FileSystem.cacheDirectory}airbeats_sync_cache/`
@@ -37,7 +40,131 @@ class SessionAudioCacheManager {
   constructor() {
     this.inFlight = new Map();
     this.localPathCache = new Map();
+    this.progressListeners = new Map();
+    this.playUriCache = new Map();
     this.dirReady = false;
+    this.nativeSubAttached = false;
+  }
+
+  ensureNativeProgressSubscription() {
+    if (this.nativeSubAttached || Platform.OS !== 'android' || !AirBeatsNative) return;
+    this.nativeSubAttached = true;
+    try {
+      const emitter = new NativeEventEmitter(AirBeatsNative);
+      emitter.addListener('AirBeatsSyncEvent', (evt) => {
+        if (evt?.type !== 'download_progress' || !evt?.payload) return;
+        try {
+          const parsed = JSON.parse(evt.payload);
+          const key = parsed?.key;
+          if (!key) return;
+          const pct = Math.min(100, Math.max(0, Math.round(Number(parsed.pct) || 0)));
+          const completed = Boolean(parsed.completed);
+          if (completed && parsed.localFileUri) {
+            this.playUriCache.set(key, parsed.localFileUri);
+          }
+          const cb = this.progressListeners.get(key);
+          cb?.(pct, completed, parsed.localFileUri || null);
+          if (completed) {
+            this.progressListeners.delete(key);
+          }
+        } catch {
+          // Ignore malformed native progress frame
+        }
+      });
+    } catch {
+      // Ignore emitter unavailable
+    }
+  }
+
+  /**
+   * Resolves as soon as `thresholdPct` (default 30%) is locally buffered via the
+   * loopback HTTP proxy + chunked Range downloader, then keeps emitting `onBackgroundProgress`
+   * until the remaining 70% reaches 100% without ever stalling at 99%.
+   */
+  async ensureProgressiveThreshold(
+    track,
+    { thresholdPct = 30, onProgress, onBackgroundProgress } = {}
+  ) {
+    const safeUrl = mediaSafety.validateTrustedAudioUrl(track?.playbackUrl);
+    if (!safeUrl) {
+      throw new Error('Blocked untrusted stream URL.');
+    }
+
+    const cached = await this.getCachedFileUri(track);
+    if (cached) {
+      onProgress?.(100);
+      onBackgroundProgress?.(100, true, cached.localUri);
+      return {
+        localUri: cached.localUri,
+        playUri: cached.localUri,
+        initialPct: 100,
+        isCompleted: true,
+        sizeBytes: cached.sizeBytes,
+        cacheHit: true,
+      };
+    }
+
+    if (
+      Platform.OS === 'android' &&
+      AirBeatsNative?.startProgressiveCacheDownload
+    ) {
+      await this.ensureCacheDir().catch(() => {});
+      this.ensureNativeProgressSubscription();
+      const cacheKey = getSafeCacheKey(track);
+      const ext = getSafeExtension(safeUrl);
+
+      this.progressListeners.set(cacheKey, (pct, completed, localFileUri) => {
+        if (completed && localFileUri) {
+          this.localPathCache.set(String(track?.id), localFileUri);
+        }
+        onProgress?.(pct);
+        onBackgroundProgress?.(pct, completed, localFileUri);
+      });
+
+      try {
+        const res = await AirBeatsNative.startProgressiveCacheDownload(
+          cacheKey,
+          safeUrl,
+          ext,
+          thresholdPct
+        );
+        const initialPct = Math.min(100, Math.max(thresholdPct, Math.round(Number(res?.initialPct) || thresholdPct)));
+        const isCompleted = Boolean(res?.isCompleted);
+        const playUri = res?.playUri || res?.localFileUri;
+        if (isCompleted && res?.localFileUri) {
+          this.localPathCache.set(String(track?.id), res.localFileUri);
+        } else if (playUri) {
+          this.playUriCache.set(String(track?.id), playUri);
+        }
+        onProgress?.(initialPct);
+        if (isCompleted) {
+          onBackgroundProgress?.(100, true, res?.localFileUri || playUri);
+        }
+        return {
+          localUri: playUri,
+          playUri,
+          localFileUri: res?.localFileUri || playUri,
+          initialPct,
+          isCompleted,
+          sizeBytes: Number(res?.expectedBytes) || 0,
+          cacheHit: false,
+        };
+      } catch (err) {
+        this.progressListeners.delete(cacheKey);
+        // Fallback safely to Expo resumable full cache if native progressive fails
+      }
+    }
+
+    const fallback = await this.ensureCached(track, { onProgress });
+    onBackgroundProgress?.(100, true, fallback.localUri);
+    return {
+      localUri: fallback.localUri,
+      playUri: fallback.localUri,
+      initialPct: 100,
+      isCompleted: true,
+      sizeBytes: fallback.sizeBytes || 0,
+      cacheHit: Boolean(fallback.cacheHit),
+    };
   }
 
   async ensureCacheDir() {

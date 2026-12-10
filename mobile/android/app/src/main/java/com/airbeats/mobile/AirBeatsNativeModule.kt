@@ -76,6 +76,20 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   private val mainHandler = Handler(Looper.getMainLooper())
   private val sessionActive = AtomicBoolean(false)
   private val discoveryActive = AtomicBoolean(false)
+  private val progressiveDownloader by lazy {
+    AirBeatsProgressiveDownloader(reactContext.applicationContext) { key, pct, bytesWritten, expectedBytes, thresholdReached, completed, localFileUri ->
+      val body = JSONObject().apply {
+        put("key", key)
+        put("pct", pct)
+        put("bytesWritten", bytesWritten)
+        put("expectedBytes", expectedBytes)
+        put("thresholdReached", thresholdReached)
+        put("completed", completed)
+        put("localFileUri", localFileUri)
+      }.toString()
+      emitSyncEvent("download_progress", payload = body)
+    }
+  }
 
   private var tcpServerSocket: ServerSocket? = null
   private var hostBeaconSocket: DatagramSocket? = null
@@ -665,10 +679,41 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun startProgressiveCacheDownload(
+    cacheKey: String,
+    url: String,
+    fileExt: String,
+    thresholdPct: Int,
+    promise: Promise
+  ) {
+    ioExecutor.execute {
+      try {
+        val res = progressiveDownloader.startOrAttachDownload(cacheKey, url, fileExt, thresholdPct)
+        val map = Arguments.createMap().apply {
+          putString("key", res.key)
+          putString("playUri", res.playUri)
+          putString("localFileUri", res.localFileUri)
+          putInt("initialPct", res.initialPct)
+          putBoolean("isCompleted", res.isCompleted)
+          putDouble("expectedBytes", res.expectedBytes.toDouble())
+        }
+        promise.resolve(map)
+      } catch (ex: Exception) {
+        promise.reject("PROGRESSIVE_CACHE_FAILED", ex.message ?: "Unable to stream-cache track.")
+      }
+    }
+  }
+
+  @ReactMethod
   fun startHotspotHost(hostDisplayName: String, sessionId: String, promise: Promise) {
     stopAllSyncSockets()
     sessionActive.set(true)
     acquireLowLatencyWifiLock()
+    AirBeatsSyncService.startOrUpdate(
+      reactContext.applicationContext,
+      "AirBeats Master Host Active",
+      "Keeping Hotspot Wi-Fi playback aligned in background"
+    )
 
     ioExecutor.execute {
       try {
@@ -715,6 +760,7 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
           }
 
           clientSocket.tcpNoDelay = true
+          clientSocket.keepAlive = true
           attachTcpPeerSocket(clientSocket)
         }
       } catch (ex: Exception) {
@@ -942,6 +988,12 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
         val sock = Socket()
         sock.connect(InetSocketAddress(ip, port), 4500)
         sock.tcpNoDelay = true
+        sock.keepAlive = true
+        AirBeatsSyncService.startOrUpdate(
+          reactContext.applicationContext,
+          "AirBeats Sync Connected",
+          "Connected to Master Host in background"
+        )
         connectedLanIps.add(ip)
         startClientUdpClockListener(ip)
         attachTcpPeerSocket(sock, overrideKey = "$ip:$port")
@@ -1069,6 +1121,7 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
     sessionActive.set(false)
     clientClockHostIp = ""
     releaseLowLatencyWifiLock()
+    AirBeatsSyncService.stop(reactContext.applicationContext)
     try {
       hostBeaconSocket?.close()
     } catch (_: Exception) {
@@ -1279,6 +1332,10 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   override fun invalidate() {
     stopInternalDiscovery()
     stopAllSyncSockets()
+    try {
+      progressiveDownloader.shutdown()
+    } catch (_: Exception) {
+    }
     if (AirBeatsOboeBridge.nativeLoaded) {
       AirBeatsOboeBridge.nativeRelease()
     }

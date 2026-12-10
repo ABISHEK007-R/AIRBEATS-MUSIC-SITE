@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import { NativeModules, Platform } from 'react-native';
+import { AppState, NativeModules, Platform } from 'react-native';
 
 const secureOffsetStorage = {
   getItem: (key) => SecureStore.getItemAsync(String(key).replace(/[^a-zA-Z0-9._-]/g, '_')),
@@ -94,6 +94,11 @@ export class GroupSyncEngine {
     this.udpPingsWithoutPong = 0;
     this.lastTelemetryLogTs = 0;
     this.lastTelemetryReportTs = 0;
+    this.lastJoinParams = null;
+    this.reconnectAttempts = 0;
+    this.reconnectTimer = null;
+    this.explicitStopRequested = false;
+    this.appStateSub = null;
     this.syncDiagnosticsLogs = [];
   }
 
@@ -177,7 +182,7 @@ export class GroupSyncEngine {
     const sessionDevices =
       this.status === 'HOSTING'
         ? this.buildHostRosterList()
-        : this.status === 'CONNECTED'
+        : this.status === 'CONNECTED' || this.status === 'RECONNECTING'
           ? this.sessionRoster
           : [];
     const readySummary = this.barrier.evaluate({
@@ -218,11 +223,25 @@ export class GroupSyncEngine {
   }
 
   ensureTransportListener() {
-    if (this.transportSub) return;
-    const transport = this.getTransport();
-    this.transportSub = transport.subscribeEvents((evt) => {
-      this.handleTransportEvent(evt);
-    });
+    if (!this.transportSub) {
+      const transport = this.getTransport();
+      this.transportSub = transport.subscribeEvents((evt) => {
+        this.handleTransportEvent(evt);
+      });
+    }
+    if (!this.appStateSub && AppState?.addEventListener) {
+      this.appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState !== 'active') return;
+        if (this.status === 'HOSTING') {
+          this.broadcastHostRoster(true).catch(() => {});
+          this.broadcastHostHeartbeat().catch(() => {});
+        } else if (this.status === 'CONNECTED') {
+          this.requestHostSyncState().catch(() => {});
+        } else if (this.status === 'RECONNECTING' && this.lastJoinParams && !this.explicitStopRequested) {
+          this.attemptClientReconnect();
+        }
+      });
+    }
   }
 
   async getNetworkState() {
@@ -302,6 +321,7 @@ export class GroupSyncEngine {
   async startHosting() {
     const transport = this.getTransport();
     await this.stopSession();
+    this.explicitStopRequested = false;
     this.ensureTransportListener();
 
     const net = await transport.getNetworkState().catch(() => ({ deviceName: 'Host Phone' }));
@@ -349,6 +369,12 @@ export class GroupSyncEngine {
 
     await this.stopDiscovery();
     await this.stopSession();
+    this.explicitStopRequested = false;
+    this.lastJoinParams = {
+      hostAddress: targetAddr,
+      pairingPin: String(pairingPin || '').trim(),
+    };
+    this.reconnectAttempts = 0;
     this.ensureTransportListener();
 
     const net = await transport.getNetworkState().catch(() => ({ deviceName: 'Listener Phone' }));
@@ -593,14 +619,23 @@ export class GroupSyncEngine {
                 readyState: nextState,
               };
               this.emitUiSnapshot();
-              this.broadcastHostRoster(pct >= 100);
+              this.broadcastHostRoster(pct >= (SYNC_CONFIG.syncStartThresholdPct || 30));
+            },
+            onBackgroundProgress: (pct, completed) => {
+              if (this.stageSeq !== seq || this.status !== 'HOSTING') return;
+              this.localSyncStatus = {
+                ...this.localSyncStatus,
+                downloadPct: Math.max(this.localSyncStatus.downloadPct || 0, pct),
+              };
+              this.emitUiSnapshot();
+              this.broadcastHostRoster(completed || pct % 12 === 0);
             },
           });
 
       if (this.stageSeq !== seq || this.status !== 'HOSTING' || !localUri) return null;
 
       this.hostCachedLocalUri = localUri;
-      // Decode + pre-warm native Oboe audio BEFORE releasing SYNC_START
+      // Pre-warm audio buffer (progressive proxy at >=30% or Oboe at 100%) BEFORE releasing SYNC_START
       await this.playerCallbacks?.onSyncPrepareLocalTrack?.(leanTrack, localUri, { role: 'HOST' });
       const liveTele = await this.playerCallbacks?.getLivePlaybackState?.().catch(() => null);
       if (liveTele?.outputLatencyMs) {
@@ -608,9 +643,13 @@ export class GroupSyncEngine {
       }
       if (this.stageSeq !== seq || this.status !== 'HOSTING') return null;
 
+      const cacheSnap = this.trackCache.getSnapshot();
+      const readyPct = isTestImpulse
+        ? 100
+        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 30, cacheSnap.downloadPct || this.localSyncStatus.downloadPct || 30);
       this.localSyncStatus = {
         ...this.localSyncStatus,
-        downloadPct: 100,
+        downloadPct: readyPct,
         readyState: DEVICE_READY_STATES.READY,
       };
       this.emitUiSnapshot();
@@ -654,7 +693,10 @@ export class GroupSyncEngine {
     }
     this.localSyncStatus = {
       ...this.localSyncStatus,
-      downloadPct: 100,
+      downloadPct: Math.max(
+        this.trackCache.getSnapshot().downloadPct || 0,
+        this.localSyncStatus.downloadPct || 30
+      ),
       readyState: DEVICE_READY_STATES.PLAYING,
     };
     for (const [addr, peer] of this.connectedPeers.entries()) {
@@ -859,7 +901,14 @@ export class GroupSyncEngine {
         await this.broadcastHostRoster(true);
         await this.evaluateHostBarrier(this.stageSeq, false);
         this.emitUiSnapshot({ message: `${evt.name || 'Device'} disconnected` });
-      } else if (this.status === 'CONNECTED' || this.status === 'CONNECTING') {
+      } else if (
+        (this.status === 'CONNECTED' || this.status === 'CONNECTING' || this.status === 'RECONNECTING') &&
+        !this.explicitStopRequested &&
+        this.lastJoinParams &&
+        this.reconnectAttempts < (SYNC_CONFIG.reconnectMaxAttempts || 4)
+      ) {
+        this.scheduleClientReconnect();
+      } else if (this.status === 'CONNECTED' || this.status === 'CONNECTING' || this.status === 'RECONNECTING') {
         await this.stopSession();
         this.emitUiSnapshot({ message: 'Disconnected from Host' });
       }
@@ -1025,7 +1074,12 @@ export class GroupSyncEngine {
         deviceName: mediaSafety.sanitizeText(pkt.payload?.deviceName || peerName || 'Device', 48, 'Device'),
         requestedAt: Date.now(),
       });
-      this.emitUiSnapshot({ message: `Approval requested: ${peerName || 'Device'}` });
+      if (this.security.isDeviceTrusted?.(pkt.senderId)) {
+        await this.approvePendingPeer(address);
+        this.recordDiagnosticLog('REJOIN', `Auto-approved returning peer ${peerName || address}`);
+      } else {
+        this.emitUiSnapshot({ message: `Approval requested: ${peerName || 'Device'}` });
+      }
       return;
     }
 
@@ -1186,7 +1240,7 @@ export class GroupSyncEngine {
         : await this.trackCache.stageTrack(track, seq, {
             onProgress: (pct, st) => {
               if (this.status !== 'CONNECTED' || this.stageSeq !== seq) return;
-              // Hold READY until native/audio decoder prepare finishes below
+              // Hold READY until buffer pre-warm finishes below (>= 30% threshold reached)
               const effectiveState =
                 st === DEVICE_READY_STATES.READY
                   ? DEVICE_READY_STATES.DOWNLOADING
@@ -1194,6 +1248,22 @@ export class GroupSyncEngine {
               const effectivePct =
                 effectiveState === DEVICE_READY_STATES.DOWNLOADING ? Math.min(99, pct) : pct;
               this.sendClientProgress(hostAddress, track.id, effectivePct, effectiveState, '', false);
+            },
+            onBackgroundProgress: (pct, completed) => {
+              if (this.status !== 'CONNECTED' || this.stageSeq !== seq) return;
+              const nextState =
+                this.localSyncStatus.readyState === DEVICE_READY_STATES.PLAYING
+                  ? DEVICE_READY_STATES.PLAYING
+                  : DEVICE_READY_STATES.READY;
+              const finalPct = Math.max(this.localSyncStatus.downloadPct || 0, pct);
+              this.sendClientProgress(
+                hostAddress,
+                track.id,
+                finalPct,
+                nextState,
+                '',
+                completed || finalPct % 10 === 0
+              );
             },
           });
 
@@ -1213,7 +1283,11 @@ export class GroupSyncEngine {
         this.outputLatency.updateLiveMeasuredLatency(liveTele.outputLatencyMs, true);
       }
       this.isPreparingClientTrack = false;
-      await this.sendClientProgress(hostAddress, track.id, 100, DEVICE_READY_STATES.READY, '', true);
+      const cacheSnap = this.trackCache.getSnapshot();
+      const readyPct = isTestImpulse
+        ? 100
+        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 30, cacheSnap.downloadPct || this.localSyncStatus.downloadPct || 30);
+      await this.sendClientProgress(hostAddress, track.id, readyPct, DEVICE_READY_STATES.READY, '', true);
 
       const deferred = this.deferredStartPayload;
       if (deferred && String(deferred.track?.id) === String(track.id)) {
@@ -1270,7 +1344,14 @@ export class GroupSyncEngine {
       albumArtUrl: track.albumArtUrl || null,
       stateLabel: 'PLAYING',
     };
-    await this.sendClientProgress(hostAddress, track.id, 100, DEVICE_READY_STATES.PLAYING, '', true);
+    const startPct =
+      track.externalSource === 'TEST_IMPULSE'
+        ? 100
+        : Math.max(
+            SYNC_CONFIG.syncStartThresholdPct || 30,
+            this.trackCache.getSnapshot().downloadPct || this.localSyncStatus.downloadPct || 30
+          );
+    await this.sendClientProgress(hostAddress, track.id, startPct, DEVICE_READY_STATES.PLAYING, '', true);
 
     if (this.playerCallbacks?.onSyncStartCachedTrack) {
       await this.playerCallbacks.onSyncStartCachedTrack(
@@ -1317,7 +1398,11 @@ export class GroupSyncEngine {
     const now = Date.now();
     if (now - this.lastTelemetryReportTs >= 3000 && trackId && hostAddress) {
       this.lastTelemetryReportTs = now;
-      this.sendClientProgress(hostAddress, trackId, 100, DEVICE_READY_STATES.PLAYING, '', true).catch(
+      const pctNow = Math.max(
+        SYNC_CONFIG.syncStartThresholdPct || 30,
+        this.trackCache.getSnapshot().downloadPct || this.localSyncStatus.downloadPct || 30
+      );
+      this.sendClientProgress(hostAddress, trackId, pctNow, DEVICE_READY_STATES.PLAYING, '', true).catch(
         () => {}
       );
     }
@@ -1542,7 +1627,69 @@ export class GroupSyncEngine {
     }
   }
 
+  scheduleClientReconnect() {
+    if (this.reconnectTimer || this.explicitStopRequested || !this.lastJoinParams) return;
+    this.reconnectAttempts += 1;
+    this.status = 'RECONNECTING';
+    const delayMs = Math.min(6000, 800 * Math.pow(2, this.reconnectAttempts - 1));
+    this.recordDiagnosticLog('KEEPALIVE', `Background link blip; reconnecting (#${this.reconnectAttempts})...`);
+    this.emitUiSnapshot({ message: `Reconnecting to Host (#${this.reconnectAttempts})...` });
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.attemptClientReconnect();
+    }, delayMs);
+  }
+
+  async attemptClientReconnect() {
+    if (this.explicitStopRequested || !this.lastJoinParams) return;
+    const { hostAddress, pairingPin } = this.lastJoinParams;
+    try {
+      const transport = this.getTransport();
+      const targetAddr = String(hostAddress || '').trim();
+      const normalizedEndpoint = targetAddr.includes(':') ? targetAddr : `${targetAddr}:47831`;
+      this.hostAddress = normalizedEndpoint;
+      this.hostEndpoint = normalizedEndpoint;
+      this.security.configureClientSession({
+        sessionId: '',
+        sessionSecret: '',
+        hostDeviceId: '',
+        pairingPin: String(pairingPin || '').trim(),
+      });
+      this.status = 'CONNECTING';
+      await transport.connectToHost(normalizedEndpoint);
+      const joinFrame = JSON.stringify({
+        v: 1,
+        sessionId: '',
+        senderId: this.security.localDeviceId,
+        role: 'CLIENT',
+        seq: 1,
+        ts: Date.now(),
+        nonce: `rejoin-${Date.now()}`,
+        type: SYNC_PACKET_TYPES.JOIN_REQUEST,
+        payload: {
+          deviceName: this.localDeviceName,
+          pairingPin: String(pairingPin || '').trim(),
+        },
+      });
+      await transport.sendPacketToPeer(normalizedEndpoint, joinFrame);
+    } catch {
+      if (!this.explicitStopRequested && this.reconnectAttempts < (SYNC_CONFIG.reconnectMaxAttempts || 4)) {
+        this.scheduleClientReconnect();
+      } else {
+        await this.stopSession();
+        this.emitUiSnapshot({ message: 'Host connection ended' });
+      }
+    }
+  }
+
   async stopSession() {
+    this.explicitStopRequested = true;
+    this.lastJoinParams = null;
+    this.reconnectAttempts = 0;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;

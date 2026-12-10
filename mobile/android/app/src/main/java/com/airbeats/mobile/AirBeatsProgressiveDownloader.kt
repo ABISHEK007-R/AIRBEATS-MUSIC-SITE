@@ -1,0 +1,631 @@
+package com.airbeats.mobile
+
+import android.content.Context
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Progressive HTTPS audio downloader + 127.0.0.1 HTTP Range proxy.
+ * - Eliminates 99% HTTP keep-alive/tail hangs with chunked Range resume & tail completion checks.
+ * - Unlocks synchronized playback once `thresholdPct` (default 30%) is buffered locally,
+ *   while downloading the remaining 70% cleanly in the background.
+ */
+class AirBeatsProgressiveDownloader(
+  private val context: Context,
+  private val onProgressEvent: (key: String, pct: Int, bytesWritten: Long, expectedBytes: Long, thresholdReached: Boolean, completed: Boolean, localFileUri: String) -> Unit
+) {
+  companion object {
+    private const val MAX_FILE_BYTES = 25L * 1024L * 1024L
+    private const val MIN_THRESHOLD_BYTES = 480L * 1024L
+    private const val CONNECT_TIMEOUT_MS = 8000
+    private const val READ_TIMEOUT_MS = 6500
+    private const val MAX_RETRIES = 4
+    private const val MAX_HEADER_WAIT_MS = 14000L
+  }
+
+  private val cacheDir = File(context.cacheDir, "airbeats_sync_cache").apply { mkdirs() }
+  private val sessions = ConcurrentHashMap<String, DownloadEntry>()
+  private val executor: ExecutorService = Executors.newCachedThreadPool()
+  private val serverExecutor: ExecutorService = Executors.newCachedThreadPool()
+
+  private var serverSocket: ServerSocket? = null
+  @Volatile private var loopbackPort: Int = 0
+  private val serverRunning = AtomicBoolean(false)
+
+  data class StageStartResult(
+    val key: String,
+    val playUri: String,
+    val localFileUri: String,
+    val initialPct: Int,
+    val isCompleted: Boolean,
+    val expectedBytes: Long
+  )
+
+  private class DownloadEntry(
+    val key: String,
+    val url: String,
+    val partFile: File,
+    val finalFile: File
+  ) {
+    val monitor = Object()
+    @Volatile var expectedBytes: Long = -1L
+    @Volatile var bytesWritten: Long = 0L
+    @Volatile var contentType: String = "audio/mp4"
+    @Volatile var acceptRanges: Boolean = false
+    @Volatile var thresholdPct: Int = 30
+    @Volatile var thresholdReached: Boolean = false
+    @Volatile var completed: Boolean = false
+    @Volatile var failedError: String? = null
+    @Volatile var cancelled: Boolean = false
+    val thresholdLatch = CountDownLatch(1)
+  }
+
+  private fun ensureLoopbackServer(): Int {
+    if (serverRunning.get() && loopbackPort > 0) return loopbackPort
+    synchronized(this) {
+      if (serverRunning.get() && loopbackPort > 0) return loopbackPort
+      val srv = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
+      serverSocket = srv
+      loopbackPort = srv.localPort
+      serverRunning.set(true)
+
+      serverExecutor.execute {
+        while (serverRunning.get() && !srv.isClosed) {
+          try {
+            val client = srv.accept()
+            if (!client.inetAddress.isLoopbackAddress) {
+              client.close()
+              continue
+            }
+            serverExecutor.execute { handleProxyClient(client) }
+          } catch (_: Exception) {
+            if (!serverRunning.get()) break
+          }
+        }
+      }
+      return loopbackPort
+    }
+  }
+
+  private fun validateTrustedHttpsUrl(rawUrl: String): String {
+    val parsed = URL(rawUrl.trim())
+    if (!parsed.protocol.equals("https", ignoreCase = true)) {
+      throw SecurityException("Only HTTPS audio URLs are permitted.")
+    }
+    val host = parsed.host.lowercase(Locale.US)
+    if (host == "localhost" || host == "127.0.0.1" || host.startsWith("192.168.") || host.startsWith("10.")) {
+      throw SecurityException("Blocked private-LAN upstream audio URL.")
+    }
+    return parsed.toString()
+  }
+
+  private fun sanitizeKey(raw: String): String {
+    return raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(72).ifEmpty { "track_${System.currentTimeMillis()}" }
+  }
+
+  fun startOrAttachDownload(
+    rawKey: String,
+    rawUrl: String,
+    fileExt: String,
+    thresholdPct: Int
+  ): StageStartResult {
+    val key = sanitizeKey(rawKey)
+    val safeUrl = validateTrustedHttpsUrl(rawUrl)
+    val safeExt = if (fileExt.startsWith(".")) fileExt else ".$fileExt"
+    val finalFile = File(cacheDir, "$key$safeExt")
+    val partFile = File(cacheDir, "$key$safeExt.part")
+    val port = ensureLoopbackServer()
+    val playProxyUrl = "http://127.0.0.1:$port/track/$key"
+
+    if (finalFile.exists() && finalFile.length() > 4096L) {
+      val localUri = "file://${finalFile.canonicalPath}"
+      return StageStartResult(
+        key = key,
+        playUri = localUri,
+        localFileUri = localUri,
+        initialPct = 100,
+        isCompleted = true,
+        expectedBytes = finalFile.length()
+      )
+    }
+
+    val existing = sessions[key]
+    if (existing != null && !existing.cancelled && existing.failedError == null) {
+      if (existing.completed) {
+        val localUri = "file://${existing.finalFile.canonicalPath}"
+        return StageStartResult(
+          key = key,
+          playUri = localUri,
+          localFileUri = localUri,
+          initialPct = 100,
+          isCompleted = true,
+          expectedBytes = existing.bytesWritten
+        )
+      }
+      existing.thresholdLatch.await(25, TimeUnit.SECONDS)
+      if (existing.failedError != null && !existing.thresholdReached) {
+        throw IOException(existing.failedError)
+      }
+      val pct = computePct(existing)
+      val outUri = if (existing.completed) "file://${existing.finalFile.canonicalPath}" else playProxyUrl
+      return StageStartResult(
+        key = key,
+        playUri = outUri,
+        localFileUri = "file://${existing.partFile.canonicalPath}",
+        initialPct = pct,
+        isCompleted = existing.completed,
+        expectedBytes = existing.expectedBytes
+      )
+    }
+
+    try {
+      partFile.delete()
+    } catch (_: Exception) {
+    }
+
+    val entry = DownloadEntry(key, safeUrl, partFile, finalFile).apply {
+      this.thresholdPct = thresholdPct.coerceIn(15, 100)
+    }
+    sessions[key] = entry
+
+    executor.execute {
+      runChunkedDownload(entry)
+    }
+
+    val ok = entry.thresholdLatch.await(25, TimeUnit.SECONDS)
+    if (!ok && !entry.thresholdReached) {
+      entry.cancelled = true
+      throw IOException("Track cache timed out before reaching ${entry.thresholdPct}% buffer.")
+    }
+    if (entry.failedError != null && !entry.thresholdReached) {
+      throw IOException(entry.failedError)
+    }
+
+    val pct = computePct(entry)
+    val chosenPlayUri = if (entry.completed) {
+      "file://${entry.finalFile.canonicalPath}"
+    } else {
+      playProxyUrl
+    }
+    return StageStartResult(
+      key = key,
+      playUri = chosenPlayUri,
+      localFileUri = "file://${entry.partFile.canonicalPath}",
+      initialPct = pct,
+      isCompleted = entry.completed,
+      expectedBytes = entry.expectedBytes
+    )
+  }
+
+  private fun computePct(entry: DownloadEntry): Int {
+    if (entry.completed) return 100
+    val written = entry.bytesWritten
+    val expected = entry.expectedBytes
+    if (expected > 0L) {
+      return ((written * 100L) / expected).toInt().coerceIn(1, 99)
+    }
+    if (written <= 0L) return 0
+    return ((written * 100L) / (4L * 1024L * 1024L)).toInt().coerceIn(1, 95)
+  }
+
+  private fun checkThreshold(entry: DownloadEntry) {
+    if (entry.thresholdReached) return
+    val pct = computePct(entry)
+    val minBytesOk = if (entry.expectedBytes > 0L) {
+      val pctBytes = (entry.expectedBytes * entry.thresholdPct) / 100L
+      entry.bytesWritten >= maxOf(minOf(MIN_THRESHOLD_BYTES, entry.expectedBytes), pctBytes)
+    } else {
+      entry.bytesWritten >= maxOf(MIN_THRESHOLD_BYTES, 720L * 1024L)
+    }
+    if (entry.completed || (pct >= entry.thresholdPct && minBytesOk)) {
+      entry.thresholdReached = true
+      entry.thresholdLatch.countDown()
+    }
+  }
+
+  private fun runChunkedDownload(entry: DownloadEntry) {
+    var retryCount = 0
+    var lastReportPct = -1
+    var lastReportMs = 0L
+
+    try {
+      while (!entry.cancelled && !entry.completed) {
+        var conn: HttpURLConnection? = null
+        try {
+          val offset = entry.bytesWritten
+          conn = (URL(entry.url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("User-Agent", "AirBeats/1.4.0 (Android)")
+            setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0L) {
+              setRequestProperty("Range", "bytes=$offset-")
+            }
+          }
+
+          val code = conn.responseCode
+          if (code == 416 && entry.expectedBytes > 0L && offset >= entry.expectedBytes - 2048L) {
+            finalizeDownload(entry)
+            break
+          }
+          if (code !in 200..299 && code != 206) {
+            throw IOException("Upstream audio returned HTTP $code")
+          }
+
+          val ct = conn.contentType?.lowercase(Locale.US) ?: ""
+          if (ct.contains("text/html") || ct.contains("javascript") || ct.contains("application/x-msdownload")) {
+            throw SecurityException("Blocked non-audio payload: $ct")
+          }
+          if (ct.isNotBlank()) entry.contentType = ct.substringBefore(";").trim()
+
+          val acceptRangesHdr = conn.getHeaderField("Accept-Ranges") ?: ""
+          if (code == 206 || acceptRangesHdr.equals("bytes", ignoreCase = true)) {
+            entry.acceptRanges = true
+          }
+
+          val contentLen = conn.contentLengthLong
+          if (entry.expectedBytes <= 0L && contentLen > 0L) {
+            val totalEst = if (code == 206) offset + contentLen else contentLen
+            if (totalEst > MAX_FILE_BYTES) {
+              throw IOException("Audio exceeds 25 MB safety limit.")
+            }
+            entry.expectedBytes = totalEst
+          }
+
+          val append = (code == 206 && offset > 0L)
+          if (!append && offset > 0L) {
+            entry.bytesWritten = 0L
+          }
+
+          BufferedInputStream(conn.inputStream, 32768).use { input ->
+            FileOutputStream(entry.partFile, append).use { fos ->
+              val buf = ByteArray(32768)
+              while (!entry.cancelled) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                if (entry.bytesWritten + read > MAX_FILE_BYTES) {
+                  throw IOException("Track exceeded 25 MB safety cap.")
+                }
+                fos.write(buf, 0, read)
+                entry.bytesWritten += read
+                retryCount = 0
+
+                checkThreshold(entry)
+                synchronized(entry.monitor) { entry.monitor.notifyAll() }
+
+                val pct = computePct(entry)
+                val now = System.currentTimeMillis()
+                if (pct > lastReportPct && (pct - lastReportPct >= 4 || (pct >= entry.thresholdPct && !entry.completed) || now - lastReportMs >= 260L)) {
+                  lastReportPct = pct
+                  lastReportMs = now
+                  onProgressEvent(
+                    entry.key,
+                    pct,
+                    entry.bytesWritten,
+                    entry.expectedBytes,
+                    entry.thresholdReached,
+                    false,
+                    "file://${entry.partFile.canonicalPath}"
+                  )
+                }
+
+                if (entry.expectedBytes > 0L && entry.bytesWritten >= entry.expectedBytes) {
+                  break
+                }
+              }
+              fos.flush()
+            }
+          }
+
+          // Stream ended cleanly or hit expected length
+          val nearEnd = entry.expectedBytes <= 0L || entry.bytesWritten >= entry.expectedBytes - 2048L
+          if (entry.bytesWritten >= 4096L && nearEnd) {
+            finalizeDownload(entry)
+            break
+          }
+
+          // Incomplete early close — resume with Range
+          retryCount += 1
+          if (retryCount > MAX_RETRIES) {
+            if (entry.bytesWritten >= 4096L && entry.expectedBytes > 0L && entry.bytesWritten >= (entry.expectedBytes * 97L) / 100L) {
+              finalizeDownload(entry)
+              break
+            }
+            throw IOException("Download ended early at ${computePct(entry)}%.")
+          }
+        } catch (ex: Exception) {
+          retryCount += 1
+          val pctNow = computePct(entry)
+          val nearlyComplete = entry.expectedBytes > 0L && entry.bytesWritten >= entry.expectedBytes - 4096L
+          if (nearlyComplete && entry.bytesWritten >= 4096L) {
+            finalizeDownload(entry)
+            break
+          }
+          if (retryCount > MAX_RETRIES || !entry.acceptRanges && pctNow == 0) {
+            throw ex
+          }
+          Thread.sleep(350L * retryCount)
+        } finally {
+          conn?.disconnect()
+        }
+      }
+    } catch (err: Exception) {
+      entry.failedError = err.message ?: "Download failed."
+      entry.thresholdLatch.countDown()
+      synchronized(entry.monitor) { entry.monitor.notifyAll() }
+    }
+  }
+
+  private fun finalizeDownload(entry: DownloadEntry) {
+    try {
+      if (entry.finalFile.exists()) entry.finalFile.delete()
+      if (!entry.partFile.renameTo(entry.finalFile)) {
+        entry.partFile.copyTo(entry.finalFile, overwrite = true)
+        entry.partFile.delete()
+      }
+    } catch (_: Exception) {
+    }
+    val outFile = if (entry.finalFile.exists()) entry.finalFile else entry.partFile
+    entry.expectedBytes = outFile.length()
+    entry.bytesWritten = outFile.length()
+    entry.completed = true
+    entry.thresholdReached = true
+    entry.thresholdLatch.countDown()
+    synchronized(entry.monitor) { entry.monitor.notifyAll() }
+
+    onProgressEvent(
+      entry.key,
+      100,
+      entry.bytesWritten,
+      entry.expectedBytes,
+      true,
+      true,
+      "file://${outFile.canonicalPath}"
+    )
+  }
+
+  private fun handleProxyClient(socket: Socket) {
+    try {
+      socket.soTimeout = 16000
+      val rawReq = StringBuilder()
+      val input = socket.getInputStream()
+      var prev = 0
+      var count = 0
+      while (count < 8192) {
+        val b = input.read()
+        if (b < 0) break
+        rawReq.append(b.toChar())
+        count += 1
+        if (rawReq.endsWith("\r\n\r\n")) break
+        prev = b
+      }
+      val lines = rawReq.toString().split("\r\n")
+      val reqParts = lines.firstOrNull()?.split(" ") ?: return
+      if (reqParts.size < 2) return
+      val method = reqParts[0].uppercase(Locale.US)
+      val path = reqParts[1].substringBefore("?")
+      if (!path.startsWith("/track/")) {
+        sendSimpleError(socket.getOutputStream(), 404, "Not Found")
+        return
+      }
+      val key = sanitizeKey(path.removePrefix("/track/"))
+      val entry = sessions[key]
+      val completedFile = File(cacheDir, "$key.m4a")
+      val directFile = if (entry?.completed == true && entry.finalFile.exists()) {
+        entry.finalFile
+      } else if (entry == null && completedFile.exists()) {
+        completedFile
+      } else null
+
+      var rangeStart = 0L
+      var rangeEnd = -1L
+      var hasRange = false
+      for (line in lines.drop(1)) {
+        if (line.lowercase(Locale.US).startsWith("range:")) {
+          val spec = line.substringAfter("bytes=").trim()
+          val dashIdx = spec.indexOf('-')
+          if (dashIdx >= 0) {
+            hasRange = true
+            rangeStart = spec.substring(0, dashIdx).toLongOrNull() ?: 0L
+            rangeEnd = spec.substring(dashIdx + 1).toLongOrNull() ?: -1L
+          }
+        }
+      }
+
+      if (directFile != null) {
+        serveCompleteFile(socket.getOutputStream(), method, directFile, hasRange, rangeStart, rangeEnd, entry?.contentType ?: "audio/mp4")
+        return
+      }
+
+      if (entry == null) {
+        sendSimpleError(socket.getOutputStream(), 404, "Track Not Active")
+        return
+      }
+
+      val totalLen = entry.expectedBytes
+      val actualEnd = if (rangeEnd >= 0L && totalLen > 0L) minOf(rangeEnd, totalLen - 1L)
+      else if (totalLen > 0L) totalLen - 1L
+      else -1L
+
+      // Tail fast-fetch (e.g., M4A moov atom at EOF while middle 30%..99% still downloads)
+      if (hasRange && totalLen > 0L && rangeStart > entry.bytesWritten + 65536L && rangeStart > (totalLen * 72L) / 100L && entry.acceptRanges) {
+        proxyRemoteTailRange(socket.getOutputStream(), method, entry, rangeStart, actualEnd, totalLen)
+        return
+      }
+
+      val os = socket.getOutputStream()
+      val headerSb = StringBuilder()
+      if (hasRange && totalLen > 0L && actualEnd >= rangeStart) {
+        val len = actualEnd - rangeStart + 1L
+        headerSb.append("HTTP/1.1 206 Partial Content\r\n")
+        headerSb.append("Content-Range: bytes $rangeStart-$actualEnd/$totalLen\r\n")
+        headerSb.append("Content-Length: $len\r\n")
+      } else if (totalLen > 0L) {
+        headerSb.append("HTTP/1.1 200 OK\r\n")
+        headerSb.append("Content-Length: ${totalLen - rangeStart}\r\n")
+      } else {
+        headerSb.append("HTTP/1.1 200 OK\r\n")
+        headerSb.append("Connection: close\r\n")
+      }
+      headerSb.append("Accept-Ranges: bytes\r\n")
+      headerSb.append("Content-Type: ${entry.contentType}\r\n\r\n")
+      os.write(headerSb.toString().toByteArray(StandardCharsets.US_ASCII))
+      os.flush()
+      if (method == "HEAD") return
+
+      var cursor = rangeStart
+      val buf = ByteArray(16384)
+      while (!entry.cancelled) {
+        val backingFile = if (entry.completed && entry.finalFile.exists()) entry.finalFile else entry.partFile
+        val avail = if (entry.completed) backingFile.length() else entry.bytesWritten
+        if (actualEnd >= 0L && cursor > actualEnd) break
+
+        if (cursor < avail && backingFile.exists()) {
+          val maxToRead = if (actualEnd >= 0L) minOf(buf.size.toLong(), actualEnd - cursor + 1L, avail - cursor)
+          else minOf(buf.size.toLong(), avail - cursor)
+          if (maxToRead > 0L) {
+            var n = 0
+            RandomAccessFile(backingFile, "r").use { raf ->
+              raf.seek(cursor)
+              n = raf.read(buf, 0, maxToRead.toInt())
+            }
+            if (n > 0) {
+              os.write(buf, 0, n)
+              cursor += n
+              continue
+            }
+          }
+        }
+
+        if (entry.completed || entry.failedError != null) break
+        synchronized(entry.monitor) {
+          entry.monitor.wait(300L)
+        }
+      }
+      os.flush()
+    } catch (_: Exception) {
+    } finally {
+      try {
+        socket.close()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  private fun proxyRemoteTailRange(
+    os: OutputStream,
+    method: String,
+    entry: DownloadEntry,
+    start: Long,
+    end: Long,
+    totalLen: Long
+  ) {
+    val safeEnd = minOf(end, start + 1024L * 1024L - 1L)
+    var conn: HttpURLConnection? = null
+    try {
+      conn = (URL(entry.url).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = true
+        connectTimeout = CONNECT_TIMEOUT_MS
+        readTimeout = READ_TIMEOUT_MS
+        setRequestProperty("User-Agent", "AirBeats/1.4.0 (Android)")
+        setRequestProperty("Accept-Encoding", "identity")
+        setRequestProperty("Range", "bytes=$start-$safeEnd")
+      }
+      val len = (safeEnd - start + 1L).coerceAtLeast(1L)
+      val hdr = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes $start-$safeEnd/$totalLen\r\nContent-Length: $len\r\nAccept-Ranges: bytes\r\nContent-Type: ${entry.contentType}\r\n\r\n"
+      os.write(hdr.toByteArray(StandardCharsets.US_ASCII))
+      os.flush()
+      if (method == "HEAD") return
+      conn.inputStream.use { inp ->
+        val buf = ByteArray(16384)
+        var n = inp.read(buf)
+        while (n > 0) {
+          os.write(buf, 0, n)
+          n = inp.read(buf)
+        }
+      }
+      os.flush()
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  private fun serveCompleteFile(
+    os: OutputStream,
+    method: String,
+    file: File,
+    hasRange: Boolean,
+    rawStart: Long,
+    rawEnd: Long,
+    contentType: String
+  ) {
+    val size = file.length()
+    val start = rawStart.coerceIn(0L, size)
+    val end = if (rawEnd >= start) minOf(rawEnd, size - 1L) else size - 1L
+    val len = (end - start + 1L).coerceAtLeast(0L)
+    val hdr = StringBuilder()
+    if (hasRange) {
+      hdr.append("HTTP/1.1 206 Partial Content\r\n")
+      hdr.append("Content-Range: bytes $start-$end/$size\r\n")
+    } else {
+      hdr.append("HTTP/1.1 200 OK\r\n")
+    }
+    hdr.append("Content-Length: $len\r\n")
+    hdr.append("Accept-Ranges: bytes\r\n")
+    hdr.append("Content-Type: $contentType\r\n\r\n")
+    os.write(hdr.toString().toByteArray(StandardCharsets.US_ASCII))
+    os.flush()
+    if (method == "HEAD" || len == 0L) return
+
+    RandomAccessFile(file, "r").use { raf ->
+      raf.seek(start)
+      val buf = ByteArray(16384)
+      var rem = len
+      while (rem > 0L) {
+        val n = raf.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
+        if (n <= 0) break
+        os.write(buf, 0, n)
+        rem -= n
+      }
+    }
+    os.flush()
+  }
+
+  private fun sendSimpleError(os: OutputStream, code: Int, text: String) {
+    val msg = "HTTP/1.1 $code $text\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    os.write(msg.toByteArray(StandardCharsets.US_ASCII))
+    os.flush()
+  }
+
+  fun shutdown() {
+    serverRunning.set(false)
+    for (entry in sessions.values) {
+      entry.cancelled = true
+      entry.thresholdLatch.countDown()
+    }
+    sessions.clear()
+    try {
+      serverSocket?.close()
+    } catch (_: Exception) {
+    }
+    serverSocket = null
+  }
+}

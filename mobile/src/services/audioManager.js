@@ -250,9 +250,10 @@ class BackgroundAudioManager {
     this.usingRntp = false;
     const { url, durationMs } = trackMeta;
     const isLocalFile = String(url || '').startsWith('file://');
+    const isLoopbackProxy = String(url || '').startsWith('http://127.0.0.1:');
 
     const { sound } = await Audio.Sound.createAsync(
-      isLocalFile ? { uri: url } : { uri: url, headers: STREAM_HEADERS },
+      isLocalFile || isLoopbackProxy ? { uri: url } : { uri: url, headers: STREAM_HEADERS },
       {
         shouldPlay: autoPlay,
         positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
@@ -320,6 +321,7 @@ class BackgroundAudioManager {
 
     const { id, title, artist, album, artwork, url, durationMs } = trackMeta;
     const isLocalFile = String(url || '').startsWith('file://');
+    const isLoopbackProxy = String(url || '').startsWith('http://127.0.0.1:');
     const isTestImpulse = String(url || '') === 'pcm://sync-test-impulse';
 
     if (
@@ -379,8 +381,8 @@ class BackgroundAudioManager {
       await this.stopNativeEngine();
     }
 
-    if (preferLowLatencyLocal && isLocalFile) {
-      this.activeEngineName = 'EXPO_AV_FALLBACK';
+    if (preferLowLatencyLocal && (isLocalFile || isLoopbackProxy)) {
+      this.activeEngineName = isLoopbackProxy ? 'EXPO_AV_PROGRESSIVE_30' : 'EXPO_AV_FALLBACK';
       try {
         await rntp?.reset();
       } catch {

@@ -9,6 +9,11 @@ export const SYNC_CONFIG = {
   preferNativeAudioEngine: true,
   fallbackToExpoAv: true,
 
+  // Progressive 30% start + 70% background cache completion & keep-alive
+  syncStartThresholdPct: 30,
+  progressiveDownloadEnabled: true,
+  reconnectMaxAttempts: 4,
+
   // DriftController closed-loop thresholds
   deadbandMs: 8,               // Hold 1.0x when filtered |drift| <= 8 ms
   hysteresisStopMs: 4,         // Stop trimming once filtered |drift| settles <= 4 ms

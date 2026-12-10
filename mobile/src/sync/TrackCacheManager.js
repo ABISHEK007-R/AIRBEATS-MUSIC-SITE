@@ -4,6 +4,8 @@
  * Enforces HTTPS/extension validation via mediaSafety and drives READY_TO_SYNC barrier states.
  */
 
+import { SYNC_CONFIG } from '../config/syncConfig.js';
+
 export const CACHE_STAGE_STATES = {
   IDLE: 'IDLE',
   DOWNLOADING: 'DOWNLOADING',
@@ -23,6 +25,8 @@ export class TrackCacheManager {
     this.activeStageSeq = 0;
     this.state = CACHE_STAGE_STATES.IDLE;
     this.progressPct = 0;
+    this.thresholdReached = false;
+    this.isCompleted = false;
     this.errorMessage = '';
   }
 
@@ -30,6 +34,8 @@ export class TrackCacheManager {
     return {
       readyState: this.state,
       downloadPct: this.progressPct,
+      thresholdReached: this.thresholdReached,
+      isCompleted: this.isCompleted,
       errorMessage: this.errorMessage,
       isReadyToSync:
         this.state === CACHE_STAGE_STATES.READY_TO_SYNC ||
@@ -66,7 +72,11 @@ export class TrackCacheManager {
     }
   }
 
-  async stageTrack(track, stageSeq, { onProgress, onPrepared, onError } = {}) {
+  async stageTrack(
+    track,
+    stageSeq,
+    { onProgress, onBackgroundProgress, onPrepared, onError } = {}
+  ) {
     if (!track) throw new Error('Track is required for staging.');
 
     const safeUrl = this.mediaValidator?.validateTrustedAudioUrl
@@ -77,6 +87,8 @@ export class TrackCacheManager {
       const err = new Error('Blocked untrusted track stream URL before cache staging.');
       this.state = CACHE_STAGE_STATES.ERROR;
       this.progressPct = 0;
+      this.thresholdReached = false;
+      this.isCompleted = false;
       this.errorMessage = err.message;
       await onError?.(err.message);
       throw err;
@@ -85,35 +97,77 @@ export class TrackCacheManager {
     this.activeStageSeq = stageSeq;
     this.state = CACHE_STAGE_STATES.DOWNLOADING;
     this.progressPct = 0;
+    this.thresholdReached = false;
+    this.isCompleted = false;
     this.errorMessage = '';
     await onProgress?.(0, CACHE_STAGE_STATES.DOWNLOADING);
 
     try {
       const safeTrack = { ...track, playbackUrl: safeUrl };
-      const { localUri } = await this.cacheBackend.ensureCached(safeTrack, {
-        onProgress: (pct) => {
-          if (this.activeStageSeq !== stageSeq) return;
-          const clamped = Math.min(99, Math.max(0, Math.round(Number(pct) || 0)));
-          this.progressPct = clamped;
-          this.state = CACHE_STAGE_STATES.DOWNLOADING;
-          onProgress?.(clamped, CACHE_STAGE_STATES.DOWNLOADING);
-        },
-      });
+      const thresholdPct = SYNC_CONFIG.syncStartThresholdPct || 30;
+      const supportsProgressive =
+        SYNC_CONFIG.progressiveDownloadEnabled &&
+        typeof this.cacheBackend.ensureProgressiveThreshold === 'function';
+
+      const result = supportsProgressive
+        ? await this.cacheBackend.ensureProgressiveThreshold(safeTrack, {
+            thresholdPct,
+            onProgress: (pct) => {
+              if (this.activeStageSeq !== stageSeq || this.thresholdReached) return;
+              const clamped = Math.min(99, Math.max(0, Math.round(Number(pct) || 0)));
+              this.progressPct = clamped;
+              this.state = CACHE_STAGE_STATES.DOWNLOADING;
+              onProgress?.(clamped, CACHE_STAGE_STATES.DOWNLOADING);
+            },
+            onBackgroundProgress: (pct, completed, finalLocalUri) => {
+              if (this.activeStageSeq !== stageSeq) return;
+              const clamped = Math.min(100, Math.max(this.progressPct, Math.round(Number(pct) || 0)));
+              this.progressPct = clamped;
+              if (completed) {
+                this.isCompleted = true;
+                if (finalLocalUri) {
+                  this.cachedTrackUris.set(String(track.id), finalLocalUri);
+                }
+              }
+              onBackgroundProgress?.(clamped, completed, finalLocalUri);
+            },
+          })
+        : await this.cacheBackend.ensureCached(safeTrack, {
+            onProgress: (pct) => {
+              if (this.activeStageSeq !== stageSeq) return;
+              const clamped = Math.min(99, Math.max(0, Math.round(Number(pct) || 0)));
+              this.progressPct = clamped;
+              this.state = CACHE_STAGE_STATES.DOWNLOADING;
+              onProgress?.(clamped, CACHE_STAGE_STATES.DOWNLOADING);
+            },
+          });
 
       if (this.activeStageSeq !== stageSeq) return null;
 
-      this.cachedTrackUris.set(String(track.id), localUri);
-      await onPrepared?.(localUri);
+      const resolvedUri = result?.playUri || result?.localUri;
+      const initialPct = Math.min(
+        100,
+        Math.max(
+          supportsProgressive ? thresholdPct : 100,
+          Math.round(Number(result?.initialPct ?? 100) || 100)
+        )
+      );
+      this.cachedTrackUris.set(String(track.id), resolvedUri);
+      await onPrepared?.(resolvedUri, result);
 
-      this.progressPct = 100;
+      this.progressPct = initialPct;
+      this.thresholdReached = true;
+      this.isCompleted = Boolean(result?.isCompleted ?? initialPct >= 100);
       this.state = CACHE_STAGE_STATES.READY_TO_SYNC;
-      await onProgress?.(100, CACHE_STAGE_STATES.READY_TO_SYNC);
-      return localUri;
+      await onProgress?.(initialPct, CACHE_STAGE_STATES.READY_TO_SYNC);
+      return resolvedUri;
     } catch (err) {
       if (this.activeStageSeq !== stageSeq) return null;
       const msg = err?.message || 'Track cache verification failed.';
       this.state = CACHE_STAGE_STATES.ERROR;
       this.progressPct = 0;
+      this.thresholdReached = false;
+      this.isCompleted = false;
       this.errorMessage = msg;
       await onError?.(msg);
       throw err;
@@ -121,8 +175,10 @@ export class TrackCacheManager {
   }
 
   markPlaying() {
-    this.progressPct = 100;
     this.state = CACHE_STAGE_STATES.PLAYING;
+    if (this.isCompleted) {
+      this.progressPct = 100;
+    }
   }
 
   clearAll() {
@@ -130,6 +186,8 @@ export class TrackCacheManager {
     this.cachedTrackUris.clear();
     this.state = CACHE_STAGE_STATES.IDLE;
     this.progressPct = 0;
+    this.thresholdReached = false;
+    this.isCompleted = false;
     this.errorMessage = '';
     if (typeof this.cacheBackend.clearSessionCache === 'function') {
       this.cacheBackend.clearSessionCache().catch(() => {});
