@@ -2,38 +2,39 @@ import React, { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { ListenerTabs } from './ListenerTabs';
 import { AdminTabs } from './AdminTabs';
-import { COLORS } from '../theme/colors';
-
-const AirBeatsNavTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: COLORS.bg,
-    card: COLORS.surface,
-    text: COLORS.text,
-    border: COLORS.border,
-    primary: COLORS.primary,
-  },
-};
 
 export function RootNavigator() {
   const { isHydrating, isAdmin, adminPreviewListenerMode } = useAuth();
+  const { colors } = useTheme();
   const [hasEntered, setHasEntered] = useState(false);
+
+  const navTheme = {
+    ...DarkTheme,
+    colors: {
+      ...DarkTheme.colors,
+      background: colors.bg,
+      card: colors.surface,
+      text: colors.text,
+      border: colors.border,
+      primary: colors.primary,
+    },
+  };
 
   if (isHydrating) {
     return (
       <View
         style={{
           flex: 1,
-          backgroundColor: COLORS.bg,
+          backgroundColor: colors.bg,
           justifyContent: 'center',
           alignItems: 'center',
         }}
       >
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -43,7 +44,7 @@ export function RootNavigator() {
   }
 
   return (
-    <NavigationContainer theme={AirBeatsNavTheme}>
+    <NavigationContainer theme={navTheme}>
       {isAdmin && !adminPreviewListenerMode ? <AdminTabs /> : <ListenerTabs />}
     </NavigationContainer>
   );

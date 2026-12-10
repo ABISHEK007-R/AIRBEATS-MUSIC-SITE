@@ -91,8 +91,8 @@ android {
         applicationId 'com.airbeats.mobile'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 19
-        versionName "1.5.0"
+        versionCode 20
+        versionName "1.6.0"
         externalNativeBuild {
             cmake {
                 arguments '-DANDROID_STL=c++_shared'

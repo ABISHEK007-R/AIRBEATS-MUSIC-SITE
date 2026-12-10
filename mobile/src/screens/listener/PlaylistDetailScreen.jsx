@@ -22,10 +22,12 @@ import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { useTheme } from '../../context/ThemeContext';
 import { COLORS, RADII } from '../../theme/colors';
 
 export function PlaylistDetailScreen({ route, navigation }) {
   const { publicId } = route.params;
+  const { colors } = useTheme();
   const { currentTrack, playTrack } = usePlayer();
   const { isFavorite, toggleFavorite, renamePlaylist, deletePlaylist, removeTrackFromPlaylist } =
     useLibrary();
@@ -159,8 +161,8 @@ export function PlaylistDetailScreen({ route, navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
-      <LivingAmbientBackdrop variant="violet" />
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
+      <LivingAmbientBackdrop variant="blue" />
       <View style={styles.headerBlock}>
         <AcrylicCard elevated style={styles.headerCard}>
           <View style={styles.headerRow}>

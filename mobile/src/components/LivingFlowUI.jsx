@@ -1,35 +1,36 @@
 import React, { useRef } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
-import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
+import { LIVING_SHADOWS, RADII } from '../theme/colors';
 
 /**
- * Tactile mechanical switch wrapper — instant hardware detent with zero vertical layout bounce.
+ * Clean, responsive tactile pressable wrapper with smooth scale feel.
  */
 export function FluidPressable({
   children,
   onPress,
   onLongPress,
   disabled = false,
-  scaleTo = 0.978,
+  scaleTo = 0.975,
   style,
   hitSlop,
   accessibilityLabel,
 }) {
   const scaleAnim = useRef(new Animated.Value(1)).current;
-  const dimAnim = useRef(new Animated.Value(1)).current;
+  const opacityAnim = useRef(new Animated.Value(1)).current;
 
   const handlePressIn = () => {
     if (disabled) return;
     Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: scaleTo,
-        tension: 440,
-        friction: 26,
+        tension: 360,
+        friction: 24,
         useNativeDriver: true,
       }),
-      Animated.timing(dimAnim, {
-        toValue: 0.86,
-        duration: 75,
+      Animated.timing(opacityAnim, {
+        toValue: 0.9,
+        duration: 90,
         useNativeDriver: true,
       }),
     ]).start();
@@ -39,13 +40,13 @@ export function FluidPressable({
     Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: 1,
-        tension: 340,
-        friction: 22,
+        tension: 300,
+        friction: 20,
         useNativeDriver: true,
       }),
-      Animated.timing(dimAnim, {
+      Animated.timing(opacityAnim, {
         toValue: 1,
-        duration: 120,
+        duration: 130,
         useNativeDriver: true,
       }),
     ]).start();
@@ -65,7 +66,7 @@ export function FluidPressable({
         style={[
           style,
           {
-            opacity: disabled ? 0.52 : dimAnim,
+            opacity: disabled ? 0.52 : opacityAnim,
             transform: [{ scale: scaleAnim }],
           },
         ]}
@@ -77,84 +78,63 @@ export function FluidPressable({
 }
 
 /**
- * Monolith Studio Hardware Panel: sharp brushed graphite console module with precision 1px bezel.
+ * Clean adaptive surface card with gentle border and subtle elevation.
  */
 export function AcrylicCard({ children, style, elevated = false, accentColor = null }) {
+  const { colors } = useTheme();
   return (
     <View
       style={[
-        styles.studioModule,
-        elevated && styles.studioModuleElevated,
-        accentColor ? { borderColor: accentColor } : null,
+        styles.card,
+        {
+          backgroundColor: elevated ? colors.surfaceElevated : colors.surface,
+          borderColor: accentColor || colors.border,
+        },
         style,
       ]}
     >
-      <View
-        pointerEvents="none"
-        style={[
-          styles.rackTrim,
-          accentColor ? { backgroundColor: accentColor } : null,
-        ]}
-      />
       {children}
     </View>
   );
 }
 
 /**
- * Architectural studio rack calibration lines (replaces old frosted aura orbs).
+ * Subtle top accent bar synced to the active adaptive theme (no noisy blobs).
  */
 export function LivingAmbientBackdrop({ variant = 'blue' }) {
-  const accentLine =
+  const { colors } = useTheme();
+  const barColor =
     variant === 'sync'
-      ? COLORS.syncAccent
+      ? colors.syncAccent
       : variant === 'rose'
-        ? COLORS.favorite
-        : COLORS.primary;
+        ? colors.favorite
+        : colors.primary;
 
   return (
-    <View pointerEvents="none" style={styles.rackBackdrop}>
-      <View style={[styles.topSignalLine, { backgroundColor: accentLine }]} />
-      <View style={styles.hairlineRule} />
+    <View pointerEvents="none" style={styles.topTintWrap}>
+      <View style={[styles.topTintBar, { backgroundColor: barColor }]} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  studioModule: {
-    backgroundColor: COLORS.surface,
+  card: {
     borderRadius: RADII.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     overflow: 'hidden',
     ...LIVING_SHADOWS.card,
   },
-  studioModuleElevated: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderColor: '#313746',
-  },
-  rackTrim: {
+  topTintWrap: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: 1.5,
-    backgroundColor: COLORS.acrylicSpecularTop,
-  },
-  rackBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 4,
+    height: 2,
+    opacity: 0.45,
     zIndex: 1,
   },
-  topSignalLine: {
+  topTintBar: {
+    width: '100%',
     height: 2,
-    width: '32%',
-  },
-  hairlineRule: {
-    height: 1,
-    backgroundColor: COLORS.borderSubtle,
   },
 });

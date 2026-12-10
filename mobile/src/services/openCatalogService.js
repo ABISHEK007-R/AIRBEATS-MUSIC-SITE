@@ -12,8 +12,13 @@ import {
   inferTrackMood,
   languagesStrictlyMatch,
   normalizeTitleForComparison,
+  trackMatchesAllowedLanguages,
 } from '../utils/trackIntelligence';
-import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
+import {
+  DEFAULT_LOCATION,
+  getCountryDisplayName,
+  getStateLanguageProfile,
+} from './locationStore';
 import { locationTop10Store } from './locationTop10Store';
 import { networkHealthService } from './networkHealthService';
 import { offlineDownloadManager } from './offlineDownloadManager';
@@ -836,17 +841,21 @@ export const openCatalogService = {
 
     const cc = (location?.countryCode || 'IN').toUpperCase();
     const countryName = getCountryDisplayName(location?.countryName || cc);
-    const stateTag = location?.musicTag || `${location?.state || ''} hits`;
+    const langProfile = getStateLanguageProfile(location);
+    const stateTag = location?.musicTag || `${langProfile.displayLanguage} hits`;
+    const allowedLanguages = langProfile.languages;
     const isSlow = networkHealthService.isSlowConnection;
 
     const batchResults = await runWithConcurrency(
       [
-        () => fetchCountryChartTitles(cc, isSlow ? 10 : 24),
-        () => searchYouTubeVerified(`${location?.state || ''} ${countryName} ${stateTag} official song`, location, isSlow ? 6 : 12),
-        () => fetchSaavnPages(stateTag, cc, { pages: isSlow ? 2 : 4, perPage: isSlow ? 30 : 40 }),
-        () => fetchSaavnPages(`${countryName} top hits`, cc, { pages: isSlow ? 1 : 3, perPage: isSlow ? 30 : 40 }),
-        () => isSlow ? Promise.resolve([]) : fetchSaavnPages(`${stateTag} melody romance party`, cc, { pages: 2, perPage: 40 }),
-        () => fetchAudiusTracks(`${stateTag} ${countryName}`, isSlow ? 10 : 30),
+        () => fetchCountryChartTitles(cc, isSlow ? 10 : 20),
+        () => searchYouTubeVerified(`${langProfile.displayLanguage} ${location?.state || ''} official top song`, location, isSlow ? 5 : 10),
+        () => fetchSaavnPages(`${langProfile.displayLanguage} trending top songs`, cc, { pages: isSlow ? 2 : 4, perPage: isSlow ? 30 : 40 }),
+        () => fetchSaavnPages(`${stateTag} latest hits`, cc, { pages: isSlow ? 2 : 3, perPage: isSlow ? 30 : 40 }),
+        () => isSlow ? Promise.resolve([]) : fetchSaavnPages(`${langProfile.displayLanguage} evergreen melody hits`, cc, { pages: 2, perPage: 40 }),
+        () => allowedLanguages.includes('english')
+          ? fetchAudiusTracks(`${stateTag} ${countryName}`, isSlow ? 10 : 28)
+          : Promise.resolve([]),
       ],
       isSlow ? 1 : 3
     );
@@ -871,7 +880,7 @@ export const openCatalogService = {
     }
 
     const resolvedFromCharts = await runWithConcurrency(
-      chartQueries.slice(0, isSlow ? 5 : 16).map((q) => () => fetchSaavnFullTracks(q, cc, 2, 1)),
+      chartQueries.slice(0, isSlow ? 5 : 14).map((q) => () => fetchSaavnFullTracks(q, cc, 2, 1)),
       isSlow ? 1 : 3
     );
 
@@ -888,21 +897,28 @@ export const openCatalogService = {
       picked.push(track);
     };
 
-    // Interleave verified chart/YouTube hits with top regional state results first
-    const chartResolvedFlat = resolvedFromCharts.map((arr) => arr?.[0]).filter(Boolean);
-    const topBlendLen = Math.max(chartResolvedFlat.length, Math.min(40, statePages.length));
-    for (let i = 0; i < topBlendLen && picked.length < cap; i += 1) {
-      addUnique(chartResolvedFlat[i]);
-      addUnique(statePages[i]);
-    }
+    const langMatchedChartHits = resolvedFromCharts
+      .map((arr) => arr?.[0])
+      .filter((t) => t && trackMatchesAllowedLanguages(t, allowedLanguages));
 
-    // Fill remainder up to 300 ranked by popularity
-    const remainingPool = [...statePages, ...countryHitsPages, ...trendingPages, ...audiusPool].sort(
-      (a, b) => (b.popularityScore || 60) - (a.popularityScore || 60)
-    );
-    for (const candidate of remainingPool) {
+    // Strictly prioritize state-language hits first across Top Charts & state trending batches
+    const primaryPool = [...statePages, ...langMatchedChartHits, ...countryHitsPages, ...trendingPages, ...audiusPool]
+      .filter((t) => trackMatchesAllowedLanguages(t, allowedLanguages))
+      .sort((a, b) => (b.popularityScore || 60) - (a.popularityScore || 60));
+
+    for (const candidate of primaryPool) {
       if (picked.length >= cap) break;
       addUnique(candidate);
+    }
+
+    // Only if state-language catalog fell short of 50 tracks, blend remaining regional tracks
+    if (picked.length < 50) {
+      const overflow = [...resolvedFromCharts.map((arr) => arr?.[0]).filter(Boolean), ...countryHitsPages]
+        .sort((a, b) => (b.popularityScore || 60) - (a.popularityScore || 60));
+      for (const candidate of overflow) {
+        if (picked.length >= cap) break;
+        addUnique(candidate);
+      }
     }
 
     const finalList = picked.length > 0 ? picked.slice(0, cap) : STARTER_TRACKS.slice(0, cap);

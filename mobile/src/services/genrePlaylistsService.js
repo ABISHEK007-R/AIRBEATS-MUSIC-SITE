@@ -1,7 +1,13 @@
 import * as FileSystem from 'expo-file-system';
 import { mediaSafety } from '../utils/mediaSafety';
-import { DEFAULT_LOCATION, getCountryDisplayName } from './locationStore';
-import { locationTop10Store } from './locationTop10Store';
+import {
+  detectTrackLanguage,
+  trackMatchesAllowedLanguages,
+} from '../utils/trackIntelligence';
+import {
+  DEFAULT_LOCATION,
+  getStateLanguageProfile,
+} from './locationStore';
 import { networkHealthService } from './networkHealthService';
 import {
   extractPrimaryArtist,
@@ -10,7 +16,7 @@ import {
 } from './openCatalogService';
 
 const GENRE_CACHE_FILE = FileSystem.documentDirectory
-  ? `${FileSystem.documentDirectory}airbeats_genre_playlists_v1.json`
+  ? `${FileSystem.documentDirectory}airbeats_genre_playlists_v2.json`
   : null;
 
 const MIN_GENRE_TRACKS = 50;
@@ -19,8 +25,9 @@ const MAX_GENRE_TRACKS = 100;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
- * OCP Registry for Location-Based Genre Playlists.
- * New genres can be registered cleanly without modifying fetching or rendering logic.
+ * OCP Registry for State-Aware Language & Genre Playlists.
+ * Builds playlists strictly aligned with the selected State's regional language(s)
+ * rather than dumping country-wide tracks indiscriminately.
  */
 class GenrePlaylistRegistry {
   constructor() {
@@ -47,13 +54,14 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     id: 'genre-love',
     title: 'Love Songs',
     tag: 'ROMANCE',
-    accent: '#FF335F',
+    accent: '#F45B7A',
     subtitle: 'Heartfelt melodies & romantic chart favorites',
     keywords: ['love', 'romantic', 'ishq', 'pyaar', 'kadhal', 'prema', 'heart', 'forever', 'melody'],
-    buildQueries: (stateTag, countryName) => [
-      `${stateTag} romantic love songs`,
-      `${stateTag} best love hits`,
-      `${countryName} top love songs`,
+    buildQueries: (langProfile, stateTag) => [
+      `${langProfile.displayLanguage} romantic love songs`,
+      `${langProfile.displayLanguage} melody love hits`,
+      `${langProfile.displayLanguage} top love songs`,
+      `${stateTag} romantic`,
     ],
     audiusQuery: 'romantic love pop',
   })
@@ -61,13 +69,14 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     id: 'genre-vibe',
     title: 'Vibe Songs',
     tag: 'GROOVE',
-    accent: '#FF5500',
+    accent: '#4E8EFF',
     subtitle: 'Smooth rhythms & viral trending momentum',
     keywords: ['vibe', 'groove', 'drive', 'night', 'trending', 'chill', 'feel', 'flow'],
-    buildQueries: (stateTag, countryName) => [
-      `${stateTag} vibe hits trending`,
-      `${stateTag} late night drive`,
-      `${countryName} viral top hits`,
+    buildQueries: (langProfile, stateTag) => [
+      `${langProfile.displayLanguage} vibe trending songs`,
+      `${langProfile.displayLanguage} latest super hits`,
+      `${langProfile.displayLanguage} feel good songs`,
+      `${stateTag} trending`,
     ],
     audiusQuery: 'chill vibe groove',
   })
@@ -75,13 +84,14 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     id: 'genre-sad',
     title: 'Sad Songs',
     tag: 'SOUL',
-    accent: '#5B8DEF',
-    subtitle: 'Acoustic ballads, emotional anthems & rainy evenings',
+    accent: '#7C8CFF',
+    subtitle: 'Acoustic ballads & emotional favorites',
     keywords: ['sad', 'broken', 'tears', 'dard', 'tanhai', 'miss', 'pain', 'alone', 'emotional'],
-    buildQueries: (stateTag, countryName) => [
-      `${stateTag} sad heartbreak songs`,
-      `${stateTag} emotional acoustic hits`,
-      `${countryName} sad ballads top`,
+    buildQueries: (langProfile, stateTag) => [
+      `${langProfile.displayLanguage} sad heartbreak songs`,
+      `${langProfile.displayLanguage} emotional soulful hits`,
+      `${langProfile.displayLanguage} breakup songs`,
+      `${stateTag} sad songs`,
     ],
     audiusQuery: 'sad emotional acoustic',
   })
@@ -91,11 +101,12 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     tag: 'CLUB',
     accent: '#A855F7',
     subtitle: 'High-energy dance floor & weekend anthems',
-    keywords: ['party', 'dance', 'club', 'dj', 'bass', 'nach', 'bhangra', 'remix', 'beat'],
-    buildQueries: (stateTag, countryName) => [
-      `${stateTag} party dance hits`,
-      `${stateTag} club dj top songs`,
-      `${countryName} dance party top hits`,
+    keywords: ['party', 'dance', 'club', 'dj', 'bass', 'kuthu', 'bhangra', 'remix', 'beat'],
+    buildQueries: (langProfile, stateTag) => [
+      `${langProfile.displayLanguage} party dance hits`,
+      `${langProfile.displayLanguage} dj dance songs`,
+      `${langProfile.displayLanguage} peppy mass hits`,
+      `${stateTag} party dance`,
     ],
     audiusQuery: 'party dance club',
   })
@@ -103,13 +114,14 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     id: 'genre-workout',
     title: 'Workout Boost',
     tag: 'ENERGY',
-    accent: '#00E59B',
+    accent: '#22C58B',
     subtitle: 'Fast-tempo motivation & stamina builders',
     keywords: ['workout', 'gym', 'motivation', 'power', 'beast', 'run', 'pump', 'energetic'],
-    buildQueries: (stateTag, countryName) => [
-      `${stateTag} gym workout motivational hits`,
-      `${stateTag} high energy pump songs`,
-      `${countryName} workout top songs`,
+    buildQueries: (langProfile, stateTag) => [
+      `${langProfile.displayLanguage} workout gym songs`,
+      `${langProfile.displayLanguage} energetic motivational hits`,
+      `${langProfile.displayLanguage} high beat songs`,
+      `${stateTag} power hits`,
     ],
     audiusQuery: 'workout gym energy',
   })
@@ -120,10 +132,11 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     accent: '#14B8A6',
     subtitle: 'Unplugged warmth, calm focus & mellow waves',
     keywords: ['chill', 'lofi', 'lo-fi', 'acoustic', 'unplugged', 'ambient', 'calm', 'soft'],
-    buildQueries: (stateTag, countryName) => [
-      `${stateTag} acoustic unplugged chill`,
-      `${stateTag} soft relaxing songs`,
-      `${countryName} chill indie acoustic`,
+    buildQueries: (langProfile, stateTag) => [
+      `${langProfile.displayLanguage} acoustic unplugged songs`,
+      `${langProfile.displayLanguage} soothing melody songs`,
+      `${langProfile.displayLanguage} relaxing chill hits`,
+      `${stateTag} melody`,
     ],
     audiusQuery: 'chill ambient lofi',
   })
@@ -131,13 +144,14 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     id: 'genre-indie',
     title: 'Indie & Pop',
     tag: 'INDIE',
-    accent: '#FFB800',
-    subtitle: 'Fresh crossover artists & global indie charts',
+    accent: '#F59E0B',
+    subtitle: 'Fresh crossover artists & regional indie charts',
     keywords: ['indie', 'pop', 'alt', 'electronic', 'synth', 'crossover'],
-    buildQueries: (stateTag, countryName) => [
-      `${stateTag} indie pop hits`,
-      `${countryName} new indie pop trending`,
-      `${stateTag} fresh trending hits`,
+    buildQueries: (langProfile, stateTag) => [
+      `${langProfile.displayLanguage} indie pop songs`,
+      `${langProfile.displayLanguage} independent artists hits`,
+      `${langProfile.displayLanguage} new pop hits`,
+      `${stateTag} indie pop`,
     ],
     audiusQuery: 'indie pop electronic',
   });
@@ -164,7 +178,7 @@ async function loadDiskCache() {
       memoryCache = parsed;
     }
   } catch {
-    // Keep empty memory cache on read error
+    // Keep empty cache cleanly
   }
   return memoryCache;
 }
@@ -178,28 +192,19 @@ async function saveDiskCache() {
   }
 }
 
-function scoreTrackForGenre(track, spec) {
-  const hay = `${track.title || ''} ${track.albumName || ''} ${track.genre || ''} ${track.mood || ''}`.toLowerCase();
-  let score = Math.min(40, Math.round((track.popularityScore || 65) / 2.5));
-  for (const kw of spec.keywords || []) {
-    if (hay.includes(kw)) {
-      score += 24;
-    }
-  }
-  if (track.externalSource === 'SAAVN') score += 12;
-  return score;
-}
-
 export const genrePlaylistsService = {
   getGenreDefinitions(location = DEFAULT_LOCATION) {
     const locKey = getLocationKey(location);
+    const langProfile = getStateLanguageProfile(location);
     const cachedBucket = memoryCache[locKey] || {};
     return genrePlaylistRegistry.getAll().map((spec) => {
       const saved = cachedBucket[spec.id];
       const tracks = Array.isArray(saved?.tracks) ? saved.tracks : [];
       return {
         ...spec,
-        locationLabel: `${location?.state || ''}, ${getCountryDisplayName(location?.countryName || location?.countryCode)}`,
+        languageLabel: langProfile.displayLanguage,
+        allowedLanguages: langProfile.languages,
+        locationLabel: `${langProfile.state} (${langProfile.displayLanguage})`,
         trackCount: tracks.length || TARGET_GENRE_TRACKS,
         tracks,
         coverImageUrl: tracks[0]?.albumArtUrl || null,
@@ -215,7 +220,7 @@ export const genrePlaylistsService = {
   async getGenrePlaylistTracks(
     genreId,
     location = DEFAULT_LOCATION,
-    { forceRefresh = false, desiredCount = 80 } = {}
+    { forceRefresh = false, desiredCount = 75 } = {}
   ) {
     await loadDiskCache();
     const spec = genrePlaylistRegistry.getById(genreId);
@@ -223,6 +228,7 @@ export const genrePlaylistsService = {
       throw new Error('Genre playlist not found.');
     }
 
+    const langProfile = getStateLanguageProfile(location);
     const cap = Math.min(MAX_GENRE_TRACKS, Math.max(MIN_GENRE_TRACKS, Number(desiredCount) || TARGET_GENRE_TRACKS));
     const locKey = getLocationKey(location);
     if (!memoryCache[locKey]) memoryCache[locKey] = {};
@@ -238,59 +244,94 @@ export const genrePlaylistsService = {
       openCatalogService.cacheTracks(existing.tracks);
       return {
         ...spec,
+        languageLabel: langProfile.displayLanguage,
         tracks: existing.tracks.slice(0, cap),
         coverImageUrl: existing.tracks[0]?.albumArtUrl || null,
       };
     }
 
     await networkHealthService.refreshConnectivity().catch(() => {});
-    const cc = (location?.countryCode || 'IN').toUpperCase();
-    const countryName = getCountryDisplayName(location?.countryName || cc);
-    const stateTag = location?.musicTag || `${location?.state || ''} hits`;
+    const cc = (langProfile.countryCode || 'IN').toUpperCase();
+    const stateTag = location?.musicTag || `${langProfile.displayLanguage} hits`;
+    const allowedLanguages = langProfile.languages;
 
     const candidates = [];
     if (!networkHealthService.isOffline) {
-      const queries = spec.buildQueries(stateTag, countryName);
+      const queries = spec.buildQueries(langProfile, stateTag);
       const rawBatch = await openCatalogService.fetchGenreCandidateTracks(queries, cc, {
         pagesPerQuery: 3,
         perPage: 40,
-        audiusQuery: spec.audiusQuery,
+        audiusQuery: allowedLanguages.includes('english') ? spec.audiusQuery : '',
       });
       candidates.push(...rawBatch);
+
+      // If strict state-language filter produces < 55 tracks, query broader popular songs in that exact state language
+      const matchedSoFar = candidates.filter((t) => trackMatchesAllowedLanguages(t, allowedLanguages));
+      if (matchedSoFar.length < 55) {
+        const refillQueries = [
+          `${langProfile.displayLanguage} top songs`,
+          `${langProfile.displayLanguage} evergreen hits`,
+          `${langProfile.displayLanguage} latest songs`,
+        ];
+        const refillBatch = await openCatalogService.fetchGenreCandidateTracks(refillQueries, cc, {
+          pagesPerQuery: 3,
+          perPage: 40,
+          audiusQuery: '',
+        });
+        candidates.push(...refillBatch);
+      }
     }
 
-    // Pad with location top hits pool cleanly if online fetch returned < 60 after deduplication
-    const regional =
-      (await locationTop10Store.getForLocation(location).catch(() => [])) ||
-      (await openCatalogService.getLocationTop10(location).catch(() => []));
-    const regionalScored = [...regional].sort(
-      (a, b) => scoreTrackForGenre(b, spec) - scoreTrackForGenre(a, spec)
-    );
-    candidates.push(...regionalScored);
+    const strictMatched = [];
+    const seenStrict = new Set();
 
-    const unique = [];
-    const seen = new Set();
     for (const item of candidates) {
-      if (!item || unique.length >= cap) break;
+      if (!item || strictMatched.length >= cap) break;
       const safe = mediaSafety.sanitizeTrack(item, { filterRingtones: true });
       if (!safe) continue;
       if (mediaSafety.hasUnoriginalModifier(safe.title, '')) continue;
+      if (!trackMatchesAllowedLanguages(safe, allowedLanguages)) continue;
+
       const baseKey = `${getBaseSongKey(safe.title)}|${extractPrimaryArtist(safe.artistName).toLowerCase()}`;
-      if (!baseKey || seen.has(baseKey)) continue;
-      seen.add(baseKey);
-      unique.push(safe);
+      if (!baseKey || seenStrict.has(baseKey)) continue;
+      seenStrict.add(baseKey);
+      strictMatched.push(safe);
     }
 
-    if (unique.length > 0) {
-      openCatalogService.cacheTracks(unique);
+    // Only fill with strictly state-language items from cached hits if online wasn't enough (never dump random country languages)
+    if (strictMatched.length < MIN_GENRE_TRACKS) {
+      const regional = await openCatalogService.getLocationTop10(location).catch(() => []);
+      for (const item of regional) {
+        if (strictMatched.length >= cap) break;
+        const safe = mediaSafety.sanitizeTrack(item, { filterRingtones: true });
+        if (!safe) continue;
+        if (!trackMatchesAllowedLanguages(safe, allowedLanguages)) continue;
+        const baseKey = `${getBaseSongKey(safe.title)}|${extractPrimaryArtist(safe.artistName).toLowerCase()}`;
+        if (!baseKey || seenStrict.has(baseKey)) continue;
+        seenStrict.add(baseKey);
+        strictMatched.push(safe);
+      }
+    }
+
+    // Sort so primary state language appears first cleanly
+    strictMatched.sort((a, b) => {
+      const aPrimary = detectTrackLanguage(a) === langProfile.primaryLanguage ? 1 : 0;
+      const bPrimary = detectTrackLanguage(b) === langProfile.primaryLanguage ? 1 : 0;
+      if (aPrimary !== bPrimary) return bPrimary - aPrimary;
+      return (b.popularityScore || 65) - (a.popularityScore || 65);
+    });
+
+    if (strictMatched.length > 0) {
+      openCatalogService.cacheTracks(strictMatched);
       memoryCache[locKey][spec.id] = {
         updatedAtMs: Date.now(),
-        tracks: unique,
+        tracks: strictMatched,
       };
       await saveDiskCache();
     } else if (existing?.tracks?.length) {
       return {
         ...spec,
+        languageLabel: langProfile.displayLanguage,
         tracks: existing.tracks.slice(0, cap),
         coverImageUrl: existing.tracks[0]?.albumArtUrl || null,
       };
@@ -298,8 +339,9 @@ export const genrePlaylistsService = {
 
     return {
       ...spec,
-      tracks: unique,
-      coverImageUrl: unique[0]?.albumArtUrl || null,
+      languageLabel: langProfile.displayLanguage,
+      tracks: strictMatched,
+      coverImageUrl: strictMatched[0]?.albumArtUrl || null,
     };
   },
 };

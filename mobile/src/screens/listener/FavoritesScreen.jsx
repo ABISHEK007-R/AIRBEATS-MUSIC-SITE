@@ -17,9 +17,11 @@ import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { useTheme } from '../../context/ThemeContext';
 import { COLORS, RADII } from '../../theme/colors';
 
 export function FavoritesScreen({ navigation }) {
+  const { colors } = useTheme();
   const { favorites, isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { isOffline, isDownloaded, getMissingPlaylistInfo, downloadMissingPlaylist } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
@@ -65,7 +67,7 @@ export function FavoritesScreen({ navigation }) {
   }, [missingCount, isOffline, downloadMissingPlaylist, favorites]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
       <LivingAmbientBackdrop variant="rose" />
       <AcrylicCard elevated style={styles.heroCard}>
         <View style={styles.headerRow}>

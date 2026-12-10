@@ -25,8 +25,9 @@ import { useDownloads } from '../../context/DownloadContext';
 import { useGroupSync } from '../../context/GroupSyncContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { useTheme } from '../../context/ThemeContext';
 import { libraryBackupManager } from '../../services/libraryBackupManager';
-import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
+import { COLORS, RADII } from '../../theme/colors';
 
 function formatBytes(bytes) {
   const mb = (Number(bytes) || 0) / (1024 * 1024);
@@ -34,12 +35,13 @@ function formatBytes(bytes) {
 }
 
 export function ProfileScreen() {
+  const { colors, themes, selectedThemeId, activePreset, selectTheme, setPickerVisible } = useTheme();
   const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
   const { downloadStats, isOffline, isSlowConnection } = useDownloads();
   const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
-  const appVersion = Constants.expoConfig?.version || '1.4.2';
+  const appVersion = Constants.expoConfig?.version || '1.6.0';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apkUpdates, setApkUpdates] = useState([]);
@@ -149,39 +151,86 @@ export function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
       <LivingAmbientBackdrop variant="blue" />
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { paddingBottom: currentTrack ? 172 : 108 },
+          { paddingBottom: currentTrack ? 156 : 94 },
         ]}
         showsVerticalScrollIndicator={false}
       >
         <View>
-          <Text style={styles.eyebrow}>MONOLITH // SYSTEM CONFIG</Text>
-          <Text style={styles.title}>SETTINGS</Text>
+          <Text style={[styles.title, { color: colors.text }]}>Settings</Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+            Theme, offline tools & sync preferences
+          </Text>
         </View>
 
-        <AcrylicCard elevated accentColor={COLORS.primary} style={styles.card}>
+        <AcrylicCard elevated style={styles.card}>
           <View style={styles.profileTop}>
             <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{user?.displayName || 'AirBeats Listener'}</Text>
-              <Text style={styles.meta}>Monolith Studio Deck • v{appVersion}</Text>
+              <Text style={[styles.name, { color: colors.text }]}>
+                {user?.displayName || 'AirBeats Listener'}
+              </Text>
+              <Text style={[styles.meta, { color: colors.primaryGlow }]}>
+                AirBeats v{appVersion} • {activePreset.name}
+              </Text>
             </View>
           </View>
-          <View style={styles.statsStrip}>
-            <Text style={styles.statsStripText}>
+          <View style={[styles.statsStrip, { borderTopColor: colors.borderSubtle }]}>
+            <Text style={[styles.statsStripText, { color: colors.textMuted }]}>
               {downloadStats.completedCount} offline songs ({formatBytes(downloadStats.totalBytes)}) •{' '}
               {playlists.length} playlists • {favorites.length} favorites
             </Text>
             {(isOffline || isSlowConnection) && (
-              <Text style={[styles.statsStripText, { color: COLORS.gold, marginTop: 2 }]}>
+              <Text style={[styles.statsStripText, { color: colors.gold, marginTop: 2 }]}>
                 {isOffline ? 'Offline Mode Active' : 'Slow-Connection Adaptive Mode'}
               </Text>
             )}
           </View>
+        </AcrylicCard>
+
+        <AcrylicCard style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="color-palette-outline" size={19} color={colors.primaryGlow} />
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Color Theme</Text>
+            <TouchableOpacity style={{ marginLeft: 'auto' }} onPress={() => setPickerVisible(true)}>
+              <Text style={[styles.linkText, { color: colors.primaryGlow }]}>All Themes</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={[styles.shieldItem, { color: colors.textMuted }]}>
+            Tap a color to personalize your player immediately, or use Adaptive to match your selected state.
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchRow}>
+            {themes.map((t) => {
+              const active = t.id === selectedThemeId;
+              return (
+                <FluidPressable
+                  key={t.id}
+                  style={[
+                    styles.swatchChip,
+                    {
+                      backgroundColor: active ? colors.surfaceElevated : colors.bgDeep,
+                      borderColor: active ? t.swatch : colors.borderSubtle,
+                    },
+                  ]}
+                  onPress={() => selectTheme(t.id)}
+                >
+                  <View style={[styles.swatchDot, { backgroundColor: t.swatch }]} />
+                  <Text
+                    style={[
+                      styles.swatchLabel,
+                      { color: active ? colors.text : colors.textMuted },
+                    ]}
+                  >
+                    {t.name}
+                  </Text>
+                </FluidPressable>
+              );
+            })}
+          </ScrollView>
         </AcrylicCard>
 
         <AcrylicCard
@@ -381,14 +430,20 @@ export function ProfileScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   container: { paddingHorizontal: 16, paddingTop: 10, gap: 14 },
-  eyebrow: {
-    color: COLORS.primaryGlow,
-    fontFamily: MONO_FONT,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1.2,
+  subtitle: { fontSize: 12.5, marginTop: 2 },
+  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
+  swatchRow: { gap: 8, paddingTop: 4 },
+  swatchChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderWidth: 1,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  title: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
+  swatchDot: { width: 12, height: 12, borderRadius: 6 },
+  swatchLabel: { fontSize: 12.5, fontWeight: '700' },
   card: {
     padding: 16,
     gap: 10,

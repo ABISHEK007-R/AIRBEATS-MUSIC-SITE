@@ -21,12 +21,14 @@ import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { useTheme } from '../../context/ThemeContext';
 import { COLORS, RADII } from '../../theme/colors';
 
 const PAGE_CHUNK = 30;
 
 export function AuthorProfileScreen({ route, navigation }) {
   const { author } = route.params || {};
+  const { colors } = useTheme();
   const { location } = useLocation();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { currentTrack, playTrack } = usePlayer();
@@ -174,7 +176,7 @@ export function AuthorProfileScreen({ route, navigation }) {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
       <LivingAmbientBackdrop variant="blue" />
       <FlatList
         data={visibleSongs}
@@ -223,19 +225,15 @@ const styles = StyleSheet.create({
   heroCard: { padding: 16, gap: 14 },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   portrait: {
-    width: 82,
-    height: 82,
-    borderRadius: RADII.tile,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
     backgroundColor: COLORS.surface,
   },
   portraitFallback: {
-    width: 82,
-    height: 82,
-    borderRadius: RADII.tile,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
     backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',

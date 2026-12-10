@@ -7,28 +7,41 @@ import { GroupSyncProvider } from './context/GroupSyncContext';
 import { LibraryProvider } from './context/LibraryContext';
 import { LocationProvider } from './context/LocationContext';
 import { PlayerProvider } from './context/PlayerContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { LocationPickerModal } from './components/LocationPickerModal';
+import { ThemePickerModal } from './components/ThemePickerModal';
 import { RootNavigator } from './navigation/RootNavigator';
-import { COLORS } from './theme/colors';
+
+function AppShell() {
+  const { colors } = useTheme();
+  return (
+    <>
+      <StatusBar style="light" backgroundColor={colors.bg} translucent={false} />
+      <RootNavigator />
+      <LocationPickerModal />
+      <AddToPlaylistModal />
+      <ThemePickerModal />
+    </>
+  );
+}
 
 export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
         <LocationProvider>
-          <DownloadProvider>
-            <LibraryProvider>
-              <GroupSyncProvider>
-                <PlayerProvider>
-                  <StatusBar style="light" backgroundColor={COLORS.bg} translucent={false} />
-                  <RootNavigator />
-                  <LocationPickerModal />
-                  <AddToPlaylistModal />
-                </PlayerProvider>
-              </GroupSyncProvider>
-            </LibraryProvider>
-          </DownloadProvider>
+          <ThemeProvider>
+            <DownloadProvider>
+              <LibraryProvider>
+                <GroupSyncProvider>
+                  <PlayerProvider>
+                    <AppShell />
+                  </PlayerProvider>
+                </GroupSyncProvider>
+              </LibraryProvider>
+            </DownloadProvider>
+          </ThemeProvider>
         </LocationProvider>
       </AuthProvider>
     </SafeAreaProvider>

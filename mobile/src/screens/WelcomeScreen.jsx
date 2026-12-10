@@ -8,23 +8,25 @@ import {
   FluidPressable,
   LivingAmbientBackdrop,
 } from '../components/LivingFlowUI';
-import { COLORS, MONO_FONT, RADII } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
+import { RADII } from '../theme/colors';
 
 export function WelcomeScreen({ onEnter }) {
+  const { colors, activePreset, setPickerVisible } = useTheme();
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const riseAnim = useRef(new Animated.Value(12)).current;
+  const riseAnim = useRef(new Animated.Value(14)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 380,
+        duration: 420,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(riseAnim, {
         toValue: 0,
-        duration: 380,
+        duration: 420,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -32,7 +34,7 @@ export function WelcomeScreen({ onEnter }) {
   }, [fadeAnim, riseAnim]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'bottom', 'left', 'right']}>
       <LivingAmbientBackdrop variant="blue" />
       <Animated.View
         style={[
@@ -40,195 +42,124 @@ export function WelcomeScreen({ onEnter }) {
           { opacity: fadeAnim, transform: [{ translateY: riseAnim }] },
         ]}
       >
-        <View style={styles.topRack}>
-          <View style={styles.rackLeft}>
-            <View style={styles.ledGreen} />
-            <Text style={styles.rackCode}>SYS_BOOT // MONOLITH_AUDIO_DECK</Text>
+        <View style={styles.topRow}>
+          <View style={styles.brandRow}>
+            <View style={[styles.dot, { backgroundColor: colors.syncAccent }]} />
+            <Text style={[styles.brandName, { color: colors.textMuted }]}>AirBeats</Text>
           </View>
-          <Text style={styles.rackVer}>REV 1.5.0</Text>
-        </View>
-
-        <View style={styles.centerConsole}>
-          <AcrylicCard elevated accentColor={COLORS.primary} style={styles.deckPlate}>
-            <View style={styles.plateInner}>
-              <AirBeatsLogo size={92} />
-              <View style={styles.plateTextCol}>
-                <Text style={styles.brandWordmark}>AIRBEATS</Text>
-                <Text style={styles.brandTag}>PRECISION AUDIO CONSOLE</Text>
-              </View>
-            </View>
-            <View style={styles.plateMeter}>
-              <View style={styles.meterBarA} />
-              <View style={styles.meterBarB} />
-              <View style={styles.meterBarC} />
-            </View>
-          </AcrylicCard>
-
-          <View style={styles.copyBlock}>
-            <Text style={styles.headline}>PURE SOUND.{'\n'}ZERO DRIFT.</Text>
-            <Text style={styles.subcopy}>
-              Built with regional 50-100 track genre mixes, local offline deck storage, and sub-10ms UDP master-clock sync.
-            </Text>
-          </View>
-
-          <View style={styles.specGrid}>
-            <View style={styles.specCell}>
-              <Text style={styles.specLabel}>SYNC TARGET</Text>
-              <Text style={[styles.specValue, { color: COLORS.syncAccent }]}>&lt; 10 MS</Text>
-            </View>
-            <View style={styles.specCell}>
-              <Text style={styles.specLabel}>GENRE MIXES</Text>
-              <Text style={[styles.specValue, { color: COLORS.primaryGlow }]}>50-100 TRK</Text>
-            </View>
-            <View style={styles.specCell}>
-              <Text style={styles.specLabel}>CACHE ENGINE</Text>
-              <Text style={styles.specValue}>P2P + OFFLINE</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.footer}>
-          <FluidPressable style={styles.enterSwitch} onPress={onEnter} scaleTo={0.97}>
-            <Text style={styles.enterSwitchText}>ENTER CONSOLE</Text>
-            <View style={styles.switchKey}>
-              <Ionicons name="power" size={18} color={COLORS.primary} />
-            </View>
+          <FluidPressable
+            style={[styles.themePill, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={() => setPickerVisible(true)}
+          >
+            <View style={[styles.swatchDot, { backgroundColor: activePreset.swatch }]} />
+            <Text style={[styles.themePillText, { color: colors.text }]}>{activePreset.name}</Text>
           </FluidPressable>
         </View>
+
+        <View style={styles.center}>
+          <AcrylicCard elevated style={styles.logoCard}>
+            <AirBeatsLogo size={96} />
+          </AcrylicCard>
+
+          <Text style={[styles.title, { color: colors.text }]}>Music, Your Way.</Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+            State-tuned genre playlists, seamless offline downloads, and synchronized playback across friends.
+          </Text>
+
+          <View style={styles.highlights}>
+            <View style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Ionicons name="musical-notes" size={14} color={colors.primaryGlow} />
+              <Text style={[styles.chipText, { color: colors.text }]}>State Languages</Text>
+            </View>
+            <View style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Ionicons name="cloud-done-outline" size={14} color={colors.syncAccent} />
+              <Text style={[styles.chipText, { color: colors.text }]}>Offline Ready</Text>
+            </View>
+            <View style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Ionicons name="radio-outline" size={14} color={colors.primaryGlow} />
+              <Text style={[styles.chipText, { color: colors.text }]}>Group Sync</Text>
+            </View>
+          </View>
+        </View>
+
+        <FluidPressable
+          style={[styles.enterBtn, { backgroundColor: colors.ctaBg }]}
+          onPress={onEnter}
+          scaleTo={0.97}
+        >
+          <Text style={[styles.enterText, { color: colors.ctaText }]}>Get Started</Text>
+          <Ionicons name="arrow-forward" size={18} color={colors.ctaText} />
+        </FluidPressable>
       </Animated.View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
+  safe: { flex: 1 },
   content: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 18,
+    paddingHorizontal: 24,
+    paddingVertical: 22,
     justifyContent: 'space-between',
   },
-  topRack: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    paddingBottom: 12,
   },
-  rackLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  ledGreen: { width: 8, height: 8, backgroundColor: COLORS.syncAccent },
-  rackCode: {
-    color: COLORS.textMuted,
-    fontFamily: MONO_FONT,
-    fontSize: 10.5,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-  },
-  rackVer: {
-    color: COLORS.primaryGlow,
-    fontFamily: MONO_FONT,
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-  centerConsole: { gap: 22 },
-  deckPlate: {
-    padding: 18,
-    gap: 14,
-  },
-  plateInner: {
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  brandName: { fontSize: 15, fontWeight: '700' },
+  themePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
-  },
-  plateTextCol: { flex: 1, gap: 4 },
-  brandWordmark: {
-    color: COLORS.text,
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: 2.2,
-  },
-  brandTag: {
-    color: COLORS.primaryGlow,
-    fontFamily: MONO_FONT,
-    fontSize: 10.5,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-  },
-  plateMeter: {
-    flexDirection: 'row',
-    gap: 4,
-    height: 4,
-  },
-  meterBarA: { flex: 3, backgroundColor: COLORS.primary },
-  meterBarB: { flex: 2, backgroundColor: COLORS.syncAccent },
-  meterBarC: { flex: 1, backgroundColor: COLORS.border },
-  copyBlock: { gap: 10 },
-  headline: {
-    color: COLORS.text,
-    fontSize: 34,
-    lineHeight: 38,
-    fontWeight: '900',
-    letterSpacing: -1,
-  },
-  subcopy: {
-    color: COLORS.textMuted,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  specGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  specCell: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
+    gap: 6,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.tile,
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-    gap: 4,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
-  specLabel: {
-    color: COLORS.textSubtle,
-    fontFamily: MONO_FONT,
-    fontSize: 9.5,
-    fontWeight: '700',
-  },
-  specValue: {
-    color: COLORS.text,
-    fontFamily: MONO_FONT,
-    fontSize: 12,
+  swatchDot: { width: 10, height: 10, borderRadius: 5 },
+  themePillText: { fontSize: 12, fontWeight: '600' },
+  center: { alignItems: 'center', gap: 16 },
+  logoCard: { padding: 20, borderRadius: 28, marginBottom: 6 },
+  title: {
+    fontSize: 32,
     fontWeight: '800',
+    letterSpacing: -0.6,
+    textAlign: 'center',
   },
-  footer: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    paddingTop: 16,
+  subtitle: {
+    fontSize: 14.5,
+    lineHeight: 21,
+    textAlign: 'center',
+    maxWidth: 300,
   },
-  enterSwitch: {
+  highlights: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.tile,
-    paddingHorizontal: 18,
-    height: 58,
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
-  enterSwitchText: {
-    color: COLORS.ctaText,
-    fontFamily: MONO_FONT,
-    fontSize: 15,
-    fontWeight: '900',
-    letterSpacing: 1.4,
-  },
-  switchKey: {
-    width: 34,
-    height: 34,
-    borderRadius: RADII.xs,
-    backgroundColor: COLORS.bg,
+  chipText: { fontSize: 12.5, fontWeight: '600' },
+  enterBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    height: 54,
+    borderRadius: RADII.tile,
   },
+  enterText: { fontSize: 16, fontWeight: '700' },
 });

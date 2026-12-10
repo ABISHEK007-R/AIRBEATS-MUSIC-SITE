@@ -6,10 +6,12 @@ import { FluidPressable } from './LivingFlowUI';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
-import { COLORS, MONO_FONT, RADII } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
+import { LIVING_SHADOWS, RADII } from '../theme/colors';
 
 export function MiniPlayer() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const {
     currentTrack,
     isPlaying,
@@ -27,52 +29,38 @@ export function MiniPlayer() {
   const progress = durationSec > 0 ? Math.min(100, (positionSec / durationSec) * 100) : 0;
   const liked = isFavorite(currentTrack.id);
   const syncActive = isHosting || isClientConnected;
-  const bottomOffset = Math.max(insets.bottom, 8) + 60;
+  const bottomOffset = Math.max(insets.bottom, 8) + 66;
 
   return (
     <View pointerEvents="box-none" style={[styles.outer, { bottom: bottomOffset }]}>
       <FluidPressable
         style={[
-          styles.deckStrip,
-          syncActive && { borderColor: COLORS.syncBorder },
+          styles.container,
+          {
+            backgroundColor: colors.surfaceElevated,
+            borderColor: syncActive ? colors.syncBorder : colors.border,
+          },
         ]}
         onPress={() => setNowPlayingOpen(true)}
-        scaleTo={0.99}
+        scaleTo={0.985}
       >
-        <View style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${progress}%`,
-                backgroundColor: syncActive ? COLORS.syncAccent : COLORS.primary,
-              },
-            ]}
-          />
-        </View>
-
         <View style={styles.row}>
           {currentTrack.albumArtUrl ? (
             <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.art} />
           ) : (
-            <View style={styles.artFallback}>
-              <Ionicons name="musical-note" size={16} color={COLORS.primaryGlow} />
+            <View style={[styles.artFallback, { backgroundColor: colors.primaryMuted }]}>
+              <Ionicons name="musical-note" size={18} color={colors.primaryGlow} />
             </View>
           )}
 
           <View style={styles.meta}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <View
-                style={[
-                  styles.statusLed,
-                  { backgroundColor: syncActive ? COLORS.syncAccent : COLORS.primary },
-                ]}
-              />
-              <Text style={styles.title} numberOfLines={1}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {syncActive && <View style={[styles.syncDot, { backgroundColor: colors.syncAccent }]} />}
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                 {currentTrack.title}
               </Text>
             </View>
-            <Text style={styles.artist} numberOfLines={1}>
+            <Text style={[styles.artist, { color: colors.textMuted }]} numberOfLines={1}>
               {currentTrack.artistName}
             </Text>
           </View>
@@ -87,8 +75,8 @@ export function MiniPlayer() {
             >
               <Ionicons
                 name={liked ? 'heart' : 'heart-outline'}
-                size={18}
-                color={liked ? COLORS.favorite : COLORS.textMuted}
+                size={19}
+                color={liked ? colors.favorite : colors.textMuted}
               />
             </TouchableOpacity>
 
@@ -97,16 +85,15 @@ export function MiniPlayer() {
                 e.stopPropagation();
                 skipPrevious();
               }}
-              style={styles.keyBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             >
-              <Ionicons name="play-skip-back" size={15} color={COLORS.text} />
+              <Ionicons name="play-skip-back" size={18} color={colors.text} />
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[
-                styles.playKey,
-                syncActive && { backgroundColor: COLORS.syncAccent },
+                styles.playBtn,
+                { backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg },
               ]}
               onPress={(e) => {
                 e.stopPropagation();
@@ -114,9 +101,9 @@ export function MiniPlayer() {
               }}
             >
               {isBuffering && !isPlaying ? (
-                <ActivityIndicator size="small" color={COLORS.ctaText} />
+                <ActivityIndicator size="small" color={colors.ctaText} />
               ) : (
-                <Ionicons name={isPlaying ? 'pause' : 'play'} size={15} color={COLORS.ctaText} />
+                <Ionicons name={isPlaying ? 'pause' : 'play'} size={16} color={colors.ctaText} />
               )}
             </TouchableOpacity>
 
@@ -125,12 +112,23 @@ export function MiniPlayer() {
                 e.stopPropagation();
                 skipNext();
               }}
-              style={styles.keyBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             >
-              <Ionicons name="play-skip-forward" size={15} color={COLORS.text} />
+              <Ionicons name="play-skip-forward" size={18} color={colors.text} />
             </TouchableOpacity>
           </View>
+        </View>
+
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${progress}%`,
+                backgroundColor: syncActive ? colors.syncAccent : colors.primary,
+              },
+            ]}
+          />
         </View>
       </FluidPressable>
     </View>
@@ -140,69 +138,46 @@ export function MiniPlayer() {
 const styles = StyleSheet.create({
   outer: {
     position: 'absolute',
-    left: 8,
-    right: 8,
+    left: 10,
+    right: 10,
     zIndex: 35,
   },
-  deckStrip: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.tile,
+  container: {
+    borderRadius: RADII.card,
     borderWidth: 1,
-    borderColor: '#313746',
     overflow: 'hidden',
-  },
-  progressTrack: {
-    height: 2.5,
-    backgroundColor: COLORS.bg,
-  },
-  progressFill: {
-    height: '100%',
+    ...LIVING_SHADOWS.island,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
     gap: 10,
   },
-  art: {
-    width: 40,
-    height: 40,
-    borderRadius: RADII.xs,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
+  art: { width: 42, height: 42, borderRadius: 10 },
   artFallback: {
-    width: 40,
-    height: 40,
-    borderRadius: RADII.xs,
-    backgroundColor: COLORS.bgDeep,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    width: 42,
+    height: 42,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   meta: { flex: 1, gap: 2 },
-  statusLed: { width: 6, height: 6 },
-  title: { color: COLORS.text, fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
-  artist: { color: COLORS.textMuted, fontFamily: MONO_FONT, fontSize: 11 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  keyBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: RADII.xs,
-    backgroundColor: COLORS.bgDeep,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playKey: {
+  syncDot: { width: 7, height: 7, borderRadius: 4 },
+  title: { fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
+  artist: { fontSize: 11.5 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  playBtn: {
     width: 34,
-    height: 32,
-    borderRadius: RADII.xs,
-    backgroundColor: COLORS.ctaBg,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  progressTrack: {
+    height: 2.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  progressFill: { height: '100%' },
 });

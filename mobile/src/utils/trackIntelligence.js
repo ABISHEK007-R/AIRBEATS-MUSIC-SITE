@@ -13,6 +13,7 @@ const KEYWORD_LANGUAGE_PATTERNS = [
   { lang: 'tamil', re: /\b(tamil|kollywood)\b/i },
   { lang: 'telugu', re: /\b(telugu|tollywood)\b/i },
   { lang: 'hindi', re: /\b(hindi|bollywood)\b/i },
+  { lang: 'marathi', re: /\b(marathi)\b/i },
   { lang: 'punjabi', re: /\b(punjabi|bhangra)\b/i },
   { lang: 'malayalam', re: /\b(malayalam|mollywood)\b/i },
   { lang: 'kannada', re: /\b(kannada|sandalwood)\b/i },
@@ -20,6 +21,7 @@ const KEYWORD_LANGUAGE_PATTERNS = [
   { lang: 'korean', re: /\b(korean|k-pop|kpop)\b/i },
   { lang: 'japanese', re: /\b(japanese|j-pop|jpop|anime)\b/i },
   { lang: 'french', re: /\b(french|chanson)\b/i },
+  { lang: 'german', re: /\b(german|deutsch)\b/i },
   { lang: 'portuguese', re: /\b(portuguese|brazilian|samba|bossa)\b/i },
   { lang: 'spanish', re: /\b(spanish|latin|reggaeton)\b/i },
   { lang: 'english', re: /\b(english|american|british|synthwave|indie pop|deep house)\b/i },
@@ -145,5 +147,18 @@ export function languagesStrictlyMatch(sourceTrack, candidateTrack) {
     return Boolean(sArtist && sArtist !== 'unknown artist' && cArtist.includes(sArtist));
   }
   return sourceLang === candLang;
+}
+
+export function trackMatchesAllowedLanguages(track, allowedLanguages = []) {
+  if (!track || !Array.isArray(allowedLanguages) || allowedLanguages.length === 0) {
+    return true;
+  }
+  const normalizedAllowed = allowedLanguages.map((l) => String(l || '').trim().toLowerCase()).filter(Boolean);
+  if (normalizedAllowed.length === 0) return true;
+  const detected = detectTrackLanguage(track);
+  if (detected && detected !== 'unknown') {
+    return normalizedAllowed.includes(detected);
+  }
+  return false;
 }
 

@@ -21,14 +21,19 @@ import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { useTheme } from '../../context/ThemeContext';
 import { genrePlaylistsService } from '../../services/genrePlaylistsService';
-import { getCountryDisplayName } from '../../services/locationStore';
-import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
+import {
+  getCountryDisplayName,
+  getStateLanguageProfile,
+} from '../../services/locationStore';
+import { RADII } from '../../theme/colors';
 
 const PAGE_CHUNK = 30;
 
 export function GenrePlaylistScreen({ route }) {
   const { genre } = route.params || {};
+  const { colors } = useTheme();
   const { location } = useLocation();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const {
@@ -48,6 +53,7 @@ export function GenrePlaylistScreen({ route }) {
   const countryDisplay = getCountryDisplayName(
     effectiveLocation?.countryName || effectiveLocation?.countryCode
   );
+  const langProfile = getStateLanguageProfile(effectiveLocation);
 
   const loadGenreTracks = useCallback(
     async ({ forceRefresh = false } = {}) => {
@@ -56,7 +62,7 @@ export function GenrePlaylistScreen({ route }) {
         const res = await genrePlaylistsService.getGenrePlaylistTracks(
           genre.id,
           effectiveLocation,
-          { forceRefresh, desiredCount: 80 }
+          { forceRefresh, desiredCount: 75 }
         );
         setTracks(res.tracks || []);
         setVisibleCount(PAGE_CHUNK);
@@ -107,7 +113,7 @@ export function GenrePlaylistScreen({ route }) {
       if (downloadedTracks.length === 0) {
         Alert.alert(
           'Offline Genre Mix',
-          'No tracks in this genre mix are downloaded yet. Connect to download missing songs.'
+          'No tracks in this playlist are downloaded yet. Connect online and tap Download Missing.'
         );
         return;
       }
@@ -122,7 +128,7 @@ export function GenrePlaylistScreen({ route }) {
       if (isOffline && !isDownloaded(t)) {
         Alert.alert(
           'Offline Mode',
-          `"${t.title}" is not downloaded yet. Connect online or play a downloaded song.`
+          `"${t.title}" is not downloaded yet. Connect online or play a downloaded track.`
         );
         return;
       }
@@ -134,84 +140,115 @@ export function GenrePlaylistScreen({ route }) {
   const handleDownloadMissing = async () => {
     if (missingCount === 0) return;
     if (isOffline) {
-      Alert.alert('Offline', 'Connect to internet to download missing genre songs.');
+      Alert.alert('Offline', 'Connect to the internet to download missing songs.');
       return;
     }
     const stats = await downloadMissingPlaylist({ tracks });
     Alert.alert(
-      'Genre Mix Queue Started',
-      `Queued ${stats.queuedCount} missing songs (${stats.skippedDownloadedCount} already downloaded skipped).`
+      'Downloads Queued',
+      `Queued ${stats.queuedCount} missing ${langProfile.displayLanguage} songs (${stats.skippedDownloadedCount} already downloaded).`
     );
   };
 
   const listHeader = (
     <View style={styles.headerBlock}>
-      <AcrylicCard elevated accentColor={genre?.accent || COLORS.primary} style={styles.heroCard}>
+      <AcrylicCard elevated style={styles.heroCard}>
         <View style={styles.topRow}>
-          <View style={[styles.badgeSquare, { borderColor: genre?.accent || COLORS.primary }]}>
-            <Text style={[styles.tagMono, { color: genre?.accent || COLORS.primary }]}>
-              {genre?.tag || 'MIX'}
-            </Text>
+          <View
+            style={[
+              styles.badgeBox,
+              { backgroundColor: genre?.accent || colors.primary },
+            ]}
+          >
+            <Ionicons name="musical-notes" size={22} color="#FFFFFF" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.title}>{genre?.title || 'Genre Mix'}</Text>
-            <Text style={styles.locSub}>
-              {effectiveLocation?.state}, {countryDisplay} • {tracks.length} TRK
+            <Text style={[styles.title, { color: colors.text }]}>{genre?.title || 'Genre Mix'}</Text>
+            <Text style={[styles.locSub, { color: colors.textMuted }]}>
+              {langProfile.displayLanguage} • {effectiveLocation?.state}, {countryDisplay}
             </Text>
           </View>
           <TouchableOpacity
-            style={styles.refreshBtn}
+            style={[
+              styles.refreshBtn,
+              { backgroundColor: colors.bgDeep, borderColor: colors.border },
+            ]}
             onPress={() => {
               setLoading(true);
               loadGenreTracks({ forceRefresh: true });
             }}
           >
-            <Ionicons name="refresh" size={16} color={COLORS.textMuted} />
+            <Ionicons name="refresh" size={16} color={colors.textMuted} />
           </TouchableOpacity>
         </View>
 
-        {genre?.subtitle ? <Text style={styles.desc}>{genre.subtitle}</Text> : null}
+        {genre?.subtitle ? (
+          <Text style={[styles.desc, { color: colors.textMuted }]}>{genre.subtitle}</Text>
+        ) : null}
 
-        <View style={styles.telemetryStrip}>
-          <Text style={styles.telemetryMono}>
-            POOL: {tracks.length} FULL TRACKS
-          </Text>
-          <Text style={styles.telemetryMono}>
-            OFFLINE: {downloadedTracks.length} SAVED
-          </Text>
-        </View>
+        <Text style={[styles.metaRowText, { color: colors.textSubtle }]}>
+          {tracks.length} songs • {downloadedTracks.length} downloaded offline
+        </Text>
 
         {tracks.length > 0 && (
           <View style={styles.actionRow}>
-            <FluidPressable style={styles.playBtn} onPress={handlePlayAll}>
-              <Ionicons name="play" size={15} color={COLORS.ctaText} />
-              <Text style={styles.playBtnText}>
-                {isOffline ? `PLAY OFFLINE (${downloadedTracks.length})` : 'PLAY MIX'}
+            <FluidPressable
+              style={[styles.playBtn, { backgroundColor: colors.ctaBg }]}
+              onPress={handlePlayAll}
+            >
+              <Ionicons name="play" size={15} color={colors.ctaText} />
+              <Text style={[styles.playBtnText, { color: colors.ctaText }]}>
+                {isOffline ? `Play Offline (${downloadedTracks.length})` : 'Play Mix'}
               </Text>
             </FluidPressable>
 
             <FluidPressable
-              style={[styles.dlBtn, missingCount === 0 && styles.dlDoneBtn]}
+              style={[
+                styles.dlBtn,
+                {
+                  backgroundColor:
+                    missingCount === 0 && activeBatchCount === 0
+                      ? colors.syncMuted
+                      : colors.bgDeep,
+                  borderColor:
+                    missingCount === 0 && activeBatchCount === 0
+                      ? colors.syncBorder
+                      : colors.border,
+                },
+              ]}
               disabled={missingCount === 0}
               onPress={handleDownloadMissing}
             >
               <Ionicons
-                name={missingCount === 0 && activeBatchCount === 0 ? 'checkmark-done' : 'arrow-down'}
-                size={15}
-                color={missingCount === 0 && activeBatchCount === 0 ? COLORS.syncAccent : COLORS.text}
+                name={
+                  missingCount === 0 && activeBatchCount === 0
+                    ? 'checkmark-done'
+                    : 'arrow-down-circle-outline'
+                }
+                size={16}
+                color={
+                  missingCount === 0 && activeBatchCount === 0
+                    ? colors.syncAccent
+                    : colors.text
+                }
               />
               <Text
                 style={[
                   styles.dlBtnText,
-                  missingCount === 0 && activeBatchCount === 0 && { color: COLORS.syncAccent },
+                  {
+                    color:
+                      missingCount === 0 && activeBatchCount === 0
+                        ? colors.syncAccent
+                        : colors.text,
+                  },
                 ]}
                 numberOfLines={1}
               >
                 {activeBatchCount > 0 && missingCount === 0
-                  ? `QUEUED (${activeBatchCount})`
+                  ? `Downloading (${activeBatchCount})`
                   : missingCount > 0
-                    ? `DL MISSING (${missingCount})`
-                    : 'ALL DOWNLOADED'}
+                    ? `Download Missing (${missingCount})`
+                    : 'All Downloaded'}
               </Text>
             </FluidPressable>
           </View>
@@ -219,18 +256,18 @@ export function GenrePlaylistScreen({ route }) {
       </AcrylicCard>
 
       <AcrylicCard style={styles.filterBox}>
-        <Ionicons name="search" size={15} color={COLORS.textMuted} />
+        <Ionicons name="search" size={15} color={colors.textMuted} />
         <TextInput
-          style={styles.filterInput}
-          placeholder={`Filter inside ${genre?.title || 'mix'}...`}
-          placeholderTextColor={COLORS.textSubtle}
+          style={[styles.filterInput, { color: colors.text }]}
+          placeholder={`Filter ${langProfile.displayLanguage} ${genre?.title || 'tracks'}...`}
+          placeholderTextColor={colors.textSubtle}
           value={filterText}
           onChangeText={setFilterText}
           autoCapitalize="none"
         />
         {filterText.length > 0 && (
           <TouchableOpacity onPress={() => setFilterText('')}>
-            <Ionicons name="close" size={16} color={COLORS.textMuted} />
+            <Ionicons name="close" size={16} color={colors.textMuted} />
           </TouchableOpacity>
         )}
       </AcrylicCard>
@@ -238,7 +275,7 @@ export function GenrePlaylistScreen({ route }) {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
       <LivingAmbientBackdrop variant="blue" />
       <FlatList
         data={visibleTracks}
@@ -256,26 +293,35 @@ export function GenrePlaylistScreen({ route }) {
         }
         contentContainerStyle={[
           styles.list,
-          { paddingBottom: currentTrack ? 148 : 84 },
+          { paddingBottom: currentTrack ? 154 : 88 },
         ]}
         ListEmptyComponent={
           loading ? (
             <View style={styles.center}>
-              <ActivityIndicator size="large" color={COLORS.primary} />
-              <Text style={styles.loadingMono}>CURATING 50-100 REGIONAL TRACKS...</Text>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={[styles.loadingHint, { color: colors.textMuted }]}>
+                Loading {langProfile.displayLanguage} {genre?.title || 'playlist'}...
+              </Text>
             </View>
           ) : (
-            <Text style={styles.empty}>No matching songs found in this genre mix.</Text>
+            <Text style={[styles.empty, { color: colors.textMuted }]}>
+              No matching songs found in this {langProfile.displayLanguage} playlist.
+            </Text>
           )
         }
         ListFooterComponent={
           hasMore ? (
             <FluidPressable
-              style={styles.loadMoreBtn}
-              onPress={() => setVisibleCount((prev) => Math.min(filteredTracks.length, prev + PAGE_CHUNK))}
+              style={[
+                styles.loadMoreBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+              onPress={() =>
+                setVisibleCount((prev) => Math.min(filteredTracks.length, prev + PAGE_CHUNK))
+              }
             >
-              <Text style={styles.loadMoreText}>
-                LOAD MORE ({filteredTracks.length - visibleCount} REMAINING)
+              <Text style={[styles.loadMoreText, { color: colors.primaryGlow }]}>
+                Load More ({filteredTracks.length - visibleCount} remaining)
               </Text>
             </FluidPressable>
           ) : null
@@ -297,101 +343,53 @@ export function GenrePlaylistScreen({ route }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
+  safe: { flex: 1 },
   list: { paddingHorizontal: 14 },
-  headerBlock: { gap: 10, paddingTop: 8, marginBottom: 8 },
-  heroCard: { padding: 14, gap: 11 },
+  headerBlock: { gap: 10, paddingTop: 6, marginBottom: 8 },
+  heroCard: { padding: 15, gap: 11 },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  badgeSquare: {
-    paddingHorizontal: 10,
-    height: 46,
-    minWidth: 66,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.bgDeep,
-    borderWidth: 1,
+  badgeBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tagMono: {
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  title: { color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
-  locSub: {
-    color: COLORS.textMuted,
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    marginTop: 2,
-  },
+  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  locSub: { fontSize: 12.5, marginTop: 2, fontWeight: '600' },
   refreshBtn: {
     width: 34,
     height: 34,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.bgDeep,
+    borderRadius: 17,
     borderWidth: 1,
-    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  desc: { color: COLORS.textMuted, fontSize: 12.5, lineHeight: 18 },
-  telemetryStrip: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    paddingVertical: 7,
-  },
-  telemetryMono: {
-    color: COLORS.textSubtle,
-    fontFamily: MONO_FONT,
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  actionRow: { flexDirection: 'row', gap: 8 },
+  desc: { fontSize: 12.5, lineHeight: 18 },
+  metaRowText: { fontSize: 12, fontWeight: '600' },
+  actionRow: { flexDirection: 'row', gap: 9 },
   playBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.ctaBg,
-    height: 42,
-    borderRadius: RADII.tile,
+    height: 43,
+    borderRadius: RADII.pill,
   },
-  playBtnText: {
-    color: COLORS.ctaText,
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
+  playBtnText: { fontSize: 13.5, fontWeight: '700' },
   dlBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    backgroundColor: COLORS.bgDeep,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    height: 42,
-    paddingHorizontal: 8,
-    borderRadius: RADII.tile,
+    height: 43,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
   },
-  dlDoneBtn: {
-    backgroundColor: COLORS.syncMuted,
-    borderColor: COLORS.syncBorder,
-  },
-  dlBtnText: {
-    color: COLORS.text,
-    fontFamily: MONO_FONT,
-    fontSize: 11.5,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
+  dlBtnText: { fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
   filterBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -399,35 +397,18 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: RADII.tile,
   },
-  filterInput: {
-    flex: 1,
-    color: COLORS.text,
-    fontSize: 13.5,
-    paddingVertical: 10,
-  },
-  center: { alignItems: 'center', paddingVertical: 40, gap: 12 },
-  loadingMono: {
-    color: COLORS.textMuted,
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    letterSpacing: 0.6,
-  },
-  empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 32, fontSize: 13.5 },
+  filterInput: { flex: 1, fontSize: 14, paddingVertical: 10 },
+  center: { alignItems: 'center', paddingVertical: 40, gap: 10 },
+  loadingHint: { fontSize: 13 },
+  empty: { textAlign: 'center', marginTop: 32, fontSize: 13.5 },
   loadMoreBtn: {
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 10,
     marginBottom: 14,
     paddingVertical: 12,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.surface,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  loadMoreText: {
-    color: COLORS.primaryGlow,
-    fontFamily: MONO_FONT,
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
+  loadMoreText: { fontSize: 13, fontWeight: '700' },
 });

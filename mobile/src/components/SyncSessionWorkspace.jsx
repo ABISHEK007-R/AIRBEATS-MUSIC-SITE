@@ -23,7 +23,8 @@ import {
 import { SYNC_CONFIG } from '../config/syncConfig';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { usePlayer } from '../context/PlayerContext';
-import { COLORS, LIVING_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
+import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
 
 function formatSignedMs(val) {
   const num = Math.round(Number(val) || 0);
@@ -111,6 +112,7 @@ function getEngineLabel(activeEngine) {
 }
 
 export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) {
+  const { colors } = useTheme();
   const { currentTrack } = usePlayer();
   const {
     isHosting,
@@ -335,13 +337,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
       : null);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <LivingAmbientBackdrop variant="sync" />
 
       <View style={styles.topBar}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>SYNC_BUS // MASTER CLOCK ENGINE</Text>
-          <Text style={styles.heading}>GROUP SYNC</Text>
+          <Text style={[styles.eyebrow, { color: colors.syncAccent }]}>HOTSPOT WI-FI SYNC</Text>
+          <Text style={[styles.heading, { color: colors.text }]}>Group Sync</Text>
         </View>
         {onClose && (
           <FluidPressable style={styles.closeBtn} onPress={onClose}>
@@ -950,13 +952,11 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   eyebrow: {
-    color: COLORS.syncAccent,
-    fontFamily: MONO_FONT,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 1.2,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.1,
   },
-  heading: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
+  heading: { fontSize: 25, fontWeight: '800', letterSpacing: -0.5 },
   closeBtn: {
     width: 38,
     height: 38,

@@ -18,6 +18,7 @@ import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { useTheme } from '../../context/ThemeContext';
 import { COLORS, RADII } from '../../theme/colors';
 
 function formatStorageSize(bytes) {
@@ -27,6 +28,7 @@ function formatStorageSize(bytes) {
 }
 
 export function DownloadsScreen({ navigation, embedded = false }) {
+  const { colors } = useTheme();
   const {
     completedDownloads,
     activeDownloads,
@@ -230,7 +232,7 @@ export function DownloadsScreen({ navigation, embedded = false }) {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
       <LivingAmbientBackdrop variant="sync" />
       {innerContent}
     </SafeAreaView>

@@ -22,10 +22,12 @@ import { useDownloads } from '../context/DownloadContext';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
-import { COLORS, LIVING_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
+import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
 export function NowPlayingModal() {
+  const { colors } = useTheme();
   const {
     currentTrack,
     upcomingTracks,
@@ -59,17 +61,17 @@ export function NowPlayingModal() {
   const isTrackDlBusy = dlState.status === 'DOWNLOADING' || dlState.status === 'QUEUED';
   const syncActive = isHosting || isClientConnected;
 
-  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS // STUDIO DECK`;
+  let syncBannerLabel = `${grantedQualityKbps || 320} kbps Audio`;
   if (syncActive) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(localSyncStatus?.downloadPct) || 0)));
     if (localSyncStatus?.readyState === 'DOWNLOADING') {
-      syncBannerLabel = `BUFFER ${pct}% // ARM @ 30%`;
+      syncBannerLabel = `Buffering ${pct}% (Starts at 30%)`;
     } else if (pct < 100) {
-      syncBannerLabel = `SYNC LOCKED • BG ${pct}%`;
+      syncBannerLabel = `Synced • Background ${pct}%`;
     } else if (readySummary?.totalCount > 1) {
-      syncBannerLabel = `SYNCED • ${readySummary.readyCount}/${readySummary.totalCount} READY`;
+      syncBannerLabel = `Synced • ${readySummary.readyCount}/${readySummary.totalCount} Ready`;
     } else {
-      syncBannerLabel = 'WIFI CLOCK LOCKED';
+      syncBannerLabel = 'Wi-Fi Sync Active';
     }
   }
 
@@ -82,7 +84,7 @@ export function NowPlayingModal() {
 
   return (
     <Modal visible={nowPlayingOpen} animationType="slide" presentationStyle="fullScreen">
-      <SafeAreaView style={styles.root} edges={['top', 'bottom', 'left', 'right']}>
+      <SafeAreaView style={[styles.root, { backgroundColor: colors.bg }]} edges={['top', 'bottom', 'left', 'right']}>
         <LivingAmbientBackdrop variant={syncActive ? 'sync' : 'blue'} />
 
         <View style={styles.header}>
@@ -556,20 +558,20 @@ const styles = StyleSheet.create({
     marginVertical: 6,
   },
   artworkCard: {
-    padding: 5,
-    borderRadius: RADII.card,
+    padding: 4,
+    borderRadius: 22,
     ...LIVING_SHADOWS.luminous,
   },
   artwork: {
-    width: 268,
-    height: 268,
-    borderRadius: RADII.xs,
+    width: 274,
+    height: 274,
+    borderRadius: 18,
     backgroundColor: COLORS.surfaceElevated,
   },
   artworkFallback: {
-    width: 268,
-    height: 268,
-    borderRadius: RADII.xs,
+    width: 274,
+    height: 274,
+    borderRadius: 18,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
@@ -649,10 +651,10 @@ const styles = StyleSheet.create({
   },
   scrubberThumb: {
     position: 'absolute',
-    marginLeft: -4,
-    width: 8,
-    height: 18,
-    borderRadius: 2,
+    marginLeft: -7,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
   },
   timeRow: {
     flexDirection: 'row',
@@ -660,15 +662,15 @@ const styles = StyleSheet.create({
   },
   timeText: {
     color: COLORS.textMuted,
-    fontFamily: MONO_FONT,
-    fontSize: 11.5,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
   },
   seekBtn: {
     flexDirection: 'row',
@@ -677,30 +679,26 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    borderRadius: RADII.tile,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: RADII.pill,
   },
   seekLabel: {
     color: COLORS.textMuted,
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   skipBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playBtn: {
-    width: 72,
-    height: 58,
-    borderRadius: RADII.card,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     backgroundColor: COLORS.ctaBg,
     alignItems: 'center',
     justifyContent: 'center',

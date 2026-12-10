@@ -5,95 +5,95 @@ export const COUNTRIES_AND_STATES = [
     countryCode: 'IN',
     countryName: 'India',
     states: [
-      { name: 'Tamil Nadu', musicTag: 'Tamil hits' },
-      { name: 'Maharashtra', musicTag: 'Bollywood Hindi hits' },
-      { name: 'Punjab', musicTag: 'Punjabi hits' },
-      { name: 'Karnataka', musicTag: 'Kannada hits' },
-      { name: 'Kerala', musicTag: 'Malayalam hits' },
-      { name: 'Telangana', musicTag: 'Telugu hits' },
-      { name: 'Delhi', musicTag: 'Hindi Pop Indie' },
-      { name: 'West Bengal', musicTag: 'Bengali hits' },
+      { name: 'Tamil Nadu', musicTag: 'Tamil hits', primaryLanguage: 'tamil', languages: ['tamil'] },
+      { name: 'Maharashtra', musicTag: 'Marathi Hindi hits', primaryLanguage: 'marathi', languages: ['marathi', 'hindi'] },
+      { name: 'Punjab', musicTag: 'Punjabi hits', primaryLanguage: 'punjabi', languages: ['punjabi'] },
+      { name: 'Karnataka', musicTag: 'Kannada hits', primaryLanguage: 'kannada', languages: ['kannada'] },
+      { name: 'Kerala', musicTag: 'Malayalam hits', primaryLanguage: 'malayalam', languages: ['malayalam'] },
+      { name: 'Telangana', musicTag: 'Telugu hits', primaryLanguage: 'telugu', languages: ['telugu'] },
+      { name: 'Delhi', musicTag: 'Hindi Pop Indie', primaryLanguage: 'hindi', languages: ['hindi', 'punjabi'] },
+      { name: 'West Bengal', musicTag: 'Bengali hits', primaryLanguage: 'bengali', languages: ['bengali'] },
     ],
   },
   {
     countryCode: 'US',
     countryName: 'United States',
     states: [
-      { name: 'California', musicTag: 'Pop Indie hits' },
-      { name: 'New York', musicTag: 'Hip Hop R&B hits' },
-      { name: 'Texas', musicTag: 'Country Rock hits' },
-      { name: 'Georgia', musicTag: 'Trap Rap hits' },
-      { name: 'Florida', musicTag: 'Latin Pop Dance' },
-      { name: 'Illinois', musicTag: 'House Soul hits' },
+      { name: 'California', musicTag: 'Pop Indie hits', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'New York', musicTag: 'Hip Hop R&B hits', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Texas', musicTag: 'Country Rock hits', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Georgia', musicTag: 'Trap Rap hits', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Florida', musicTag: 'Latin Pop Dance', primaryLanguage: 'spanish', languages: ['spanish', 'english'] },
+      { name: 'Illinois', musicTag: 'House Soul hits', primaryLanguage: 'english', languages: ['english'] },
     ],
   },
   {
     countryCode: 'GB',
     countryName: 'United Kingdom',
     states: [
-      { name: 'London', musicTag: 'UK Pop Grime' },
-      { name: 'Manchester', musicTag: 'Indie Rock Electronic' },
-      { name: 'Scotland', musicTag: 'Celtic Pop Folk' },
-      { name: 'Wales', musicTag: 'Alternative Rock' },
+      { name: 'London', musicTag: 'UK Pop Grime', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Manchester', musicTag: 'Indie Rock Electronic', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Scotland', musicTag: 'Celtic Pop Folk', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Wales', musicTag: 'Alternative Rock', primaryLanguage: 'english', languages: ['english'] },
     ],
   },
   {
     countryCode: 'CA',
     countryName: 'Canada',
     states: [
-      { name: 'Ontario', musicTag: 'Toronto R&B Pop' },
-      { name: 'Quebec', musicTag: 'French Pop Indie' },
-      { name: 'British Columbia', musicTag: 'Indie Chill Electronic' },
+      { name: 'Ontario', musicTag: 'Toronto R&B Pop', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Quebec', musicTag: 'French Pop Indie', primaryLanguage: 'french', languages: ['french', 'english'] },
+      { name: 'British Columbia', musicTag: 'Indie Chill Electronic', primaryLanguage: 'english', languages: ['english'] },
     ],
   },
   {
     countryCode: 'AU',
     countryName: 'Australia',
     states: [
-      { name: 'New South Wales', musicTag: 'Australian Pop Indie' },
-      { name: 'Victoria', musicTag: 'Electronic Indie' },
-      { name: 'Queensland', musicTag: 'Acoustic Surf Pop' },
+      { name: 'New South Wales', musicTag: 'Australian Pop Indie', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Victoria', musicTag: 'Electronic Indie', primaryLanguage: 'english', languages: ['english'] },
+      { name: 'Queensland', musicTag: 'Acoustic Surf Pop', primaryLanguage: 'english', languages: ['english'] },
     ],
   },
   {
     countryCode: 'JP',
     countryName: 'Japan',
     states: [
-      { name: 'Tokyo', musicTag: 'J-Pop Anime City Pop' },
-      { name: 'Osaka', musicTag: 'J-Rock Electronic' },
-      { name: 'Kyoto', musicTag: 'Ambient Acoustic Japan' },
+      { name: 'Tokyo', musicTag: 'J-Pop Anime City Pop', primaryLanguage: 'japanese', languages: ['japanese'] },
+      { name: 'Osaka', musicTag: 'J-Rock Electronic', primaryLanguage: 'japanese', languages: ['japanese'] },
+      { name: 'Kyoto', musicTag: 'Ambient Acoustic Japan', primaryLanguage: 'japanese', languages: ['japanese'] },
     ],
   },
   {
     countryCode: 'KR',
     countryName: 'South Korea',
     states: [
-      { name: 'Seoul', musicTag: 'K-Pop hits' },
-      { name: 'Busan', musicTag: 'K-Indie R&B' },
+      { name: 'Seoul', musicTag: 'K-Pop hits', primaryLanguage: 'korean', languages: ['korean'] },
+      { name: 'Busan', musicTag: 'K-Indie R&B', primaryLanguage: 'korean', languages: ['korean'] },
     ],
   },
   {
     countryCode: 'DE',
     countryName: 'Germany',
     states: [
-      { name: 'Berlin', musicTag: 'Techno Electronic' },
-      { name: 'Bavaria', musicTag: 'German Pop Dance' },
+      { name: 'Berlin', musicTag: 'Techno Electronic', primaryLanguage: 'german', languages: ['german', 'english'] },
+      { name: 'Bavaria', musicTag: 'German Pop Dance', primaryLanguage: 'german', languages: ['german'] },
     ],
   },
   {
     countryCode: 'FR',
     countryName: 'France',
     states: [
-      { name: 'Paris', musicTag: 'French House Electro' },
-      { name: 'Lyon', musicTag: 'French Pop Chanson' },
+      { name: 'Paris', musicTag: 'French House Electro', primaryLanguage: 'french', languages: ['french', 'english'] },
+      { name: 'Lyon', musicTag: 'French Pop Chanson', primaryLanguage: 'french', languages: ['french'] },
     ],
   },
   {
     countryCode: 'BR',
     countryName: 'Brazil',
     states: [
-      { name: 'São Paulo', musicTag: 'Brazilian Funk Pop' },
-      { name: 'Rio de Janeiro', musicTag: 'Bossa Nova Samba' },
+      { name: 'São Paulo', musicTag: 'Brazilian Funk Pop', primaryLanguage: 'portuguese', languages: ['portuguese'] },
+      { name: 'Rio de Janeiro', musicTag: 'Bossa Nova Samba', primaryLanguage: 'portuguese', languages: ['portuguese'] },
     ],
   },
 ];
@@ -103,6 +103,8 @@ export const DEFAULT_LOCATION = {
   countryName: 'India',
   state: 'Tamil Nadu',
   musicTag: 'Tamil hits',
+  primaryLanguage: 'tamil',
+  languages: ['tamil'],
 };
 
 const COUNTRY_CODE_MAP = Object.fromEntries(
@@ -147,6 +149,24 @@ export function normalizeLocation(input) {
     countryName: matchedCountry.countryName,
     state: matchedState.name,
     musicTag: matchedState.musicTag,
+    primaryLanguage: matchedState.primaryLanguage || 'english',
+    languages: Array.isArray(matchedState.languages)
+      ? matchedState.languages
+      : [matchedState.primaryLanguage || 'english'],
+  };
+}
+
+export function getStateLanguageProfile(input) {
+  const norm = normalizeLocation(input);
+  const primary = norm.primaryLanguage || 'english';
+  const displayLanguage = primary.charAt(0).toUpperCase() + primary.slice(1);
+  return {
+    primaryLanguage: primary,
+    languages: norm.languages || [primary],
+    displayLanguage,
+    state: norm.state,
+    countryCode: norm.countryCode,
+    countryName: norm.countryName,
   };
 }
 

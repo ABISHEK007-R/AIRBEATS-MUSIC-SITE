@@ -22,17 +22,20 @@ import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
+import { useTheme } from '../../context/ThemeContext';
 import { extractPrimaryArtist } from '../../services/openCatalogService';
-import { getCountryDisplayName } from '../../services/locationStore';
+import { getCountryDisplayName, getStateLanguageProfile } from '../../services/locationStore';
 import { searchHistoryStore } from '../../services/searchHistoryStore';
-import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
+import { RADII } from '../../theme/colors';
 
-export function SearchScreen({ navigation }) {
+export function SearchScreen({ navigation, route }) {
+  const { colors } = useTheme();
   const { location, setPickerVisible } = useLocation();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { isOffline, isSlowConnection, downstreamKbps } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
   const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
+  const langProfile = getStateLanguageProfile(location);
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -40,6 +43,46 @@ export function SearchScreen({ navigation }) {
   const [recentSearches, setRecentSearches] = useState([]);
   const searchSeqRef = useRef(0);
   const abortRef = useRef(null);
+  const leftSearchTabRef = useRef(false);
+
+  const tabFocusNonce = route?.params?.tabFocusNonce;
+
+  // Reset stale transient query/results cleanly when user switches away to Home/Vault and comes back
+  useEffect(() => {
+    const parentTab = navigation.getParent();
+    const unsubTabBlur = parentTab?.addListener('blur', () => {
+      leftSearchTabRef.current = true;
+      abortRef.current?.abort?.();
+      searchSeqRef.current += 1;
+      setSearching(false);
+      setQuery('');
+      setResults([]);
+    });
+    const unsubScreenFocus = navigation.addListener('focus', () => {
+      searchHistoryStore.load().then(setRecentSearches).catch(() => {});
+      if (leftSearchTabRef.current) {
+        leftSearchTabRef.current = false;
+        setQuery('');
+        setResults([]);
+        setSearching(false);
+      }
+    });
+    return () => {
+      unsubTabBlur?.();
+      unsubScreenFocus();
+    };
+  }, [navigation]);
+
+  useEffect(() => {
+    if (tabFocusNonce) {
+      abortRef.current?.abort?.();
+      searchSeqRef.current += 1;
+      setQuery('');
+      setResults([]);
+      setSearching(false);
+      searchHistoryStore.load().then(setRecentSearches).catch(() => {});
+    }
+  }, [tabFocusNonce]);
 
   useEffect(() => {
     searchHistoryStore.load().then(setRecentSearches).catch(() => {});
@@ -47,14 +90,14 @@ export function SearchScreen({ navigation }) {
 
   const quickTags = useMemo(
     () => [
+      langProfile.displayLanguage,
       location.musicTag,
-      'Electronic',
-      'Ambient',
-      'Indie',
+      'Love Songs',
       'Chill',
+      'Workout',
       'Acoustic',
     ],
-    [location.musicTag]
+    [langProfile.displayLanguage, location.musicTag]
   );
 
   const runSearch = useCallback(
@@ -98,7 +141,7 @@ export function SearchScreen({ navigation }) {
       return undefined;
     }
 
-    const delayMs = isSlowConnection ? 520 : 400;
+    const delayMs = isSlowConnection ? 520 : 380;
     const handle = setTimeout(() => {
       runSearch(trimmed, { recordHistory: true });
     }, delayMs);
@@ -106,13 +149,10 @@ export function SearchScreen({ navigation }) {
     return () => clearTimeout(handle);
   }, [query, isSlowConnection, runSearch]);
 
-  const handleSelectHistory = useCallback(
-    (term) => {
-      setQuery(term);
-      searchHistoryStore.recordQuery(term).then(setRecentSearches).catch(() => {});
-    },
-    []
-  );
+  const handleSelectHistory = useCallback((term) => {
+    setQuery(term);
+    searchHistoryStore.recordQuery(term).then(setRecentSearches).catch(() => {});
+  }, []);
 
   const handleRemoveHistoryItem = useCallback((term) => {
     searchHistoryStore.removeQuery(term).then(setRecentSearches).catch(() => {});
@@ -130,31 +170,33 @@ export function SearchScreen({ navigation }) {
   }, [query, results]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-      <LivingAmbientBackdrop variant="violet" />
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <LivingAmbientBackdrop variant="blue" />
       <View style={styles.header}>
         <View style={styles.topRow}>
           <View>
-            <Text style={styles.eyebrow}>MONOLITH // CATALOG SEARCH</Text>
-            <Text style={styles.title}>SEARCH</Text>
+            <Text style={[styles.title, { color: colors.text }]}>Search</Text>
+            <Text style={[styles.sub, { color: colors.textMuted }]}>
+              {location.state} ({langProfile.displayLanguage})
+            </Text>
           </View>
           <FluidPressable
-            style={styles.locationBtn}
+            style={[styles.locationBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
             onPress={() => setPickerVisible(true)}
           >
-            <Ionicons name="location-sharp" size={13} color={COLORS.primaryGlow} />
-            <Text style={styles.locationBtnText} numberOfLines={1}>
+            <Ionicons name="location-sharp" size={13} color={colors.primaryGlow} />
+            <Text style={[styles.locationBtnText, { color: colors.text }]} numberOfLines={1}>
               {location.state}, {countryDisplay}
             </Text>
           </FluidPressable>
         </View>
 
         <AcrylicCard style={styles.searchBar}>
-          <Ionicons name="search" size={18} color={COLORS.primaryGlow} />
+          <Ionicons name="search" size={18} color={colors.primaryGlow} />
           <TextInput
-            style={styles.input}
-            placeholder={isOffline ? 'Search your downloaded songs' : 'Songs, artists, or albums'}
-            placeholderTextColor={COLORS.textSubtle}
+            style={[styles.input, { color: colors.text }]}
+            placeholder={isOffline ? 'Search offline downloads...' : 'Songs, artists, or albums'}
+            placeholderTextColor={colors.textSubtle}
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={() => runSearch(query, { recordHistory: true })}
@@ -163,22 +205,22 @@ export function SearchScreen({ navigation }) {
           />
           {query.length > 0 && (
             <TouchableOpacity onPress={() => setQuery('')}>
-              <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
+              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           )}
         </AcrylicCard>
 
         {(isOffline || isSlowConnection) && (
-          <View style={styles.netStrip}>
+          <View style={[styles.netStrip, { backgroundColor: colors.surface }]}>
             <Ionicons
               name={isOffline ? 'cloud-offline-outline' : 'speedometer-outline'}
               size={13}
-              color={isOffline ? COLORS.gold : COLORS.primaryGlow}
+              color={isOffline ? colors.gold : colors.primaryGlow}
             />
-            <Text style={styles.netStripText}>
+            <Text style={[styles.netStripText, { color: colors.textMuted }]}>
               {isOffline
-                ? 'Offline Mode • Showing locally downloaded songs'
-                : `Adaptive Slow-Network Mode (${downstreamKbps || '<400'} kbps)`}
+                ? 'Offline Mode • Searching downloaded songs'
+                : `Slow network (${downstreamKbps || '<400'} kbps) • Adaptive search active`}
             </Text>
           </View>
         )}
@@ -193,10 +235,24 @@ export function SearchScreen({ navigation }) {
             return (
               <FluidPressable
                 key={tag}
-                style={[styles.tagPill, active && styles.tagPillActive]}
+                style={[
+                  styles.tagPill,
+                  {
+                    backgroundColor: active ? colors.ctaBg : colors.surface,
+                    borderColor: active ? colors.ctaBg : colors.border,
+                  },
+                ]}
                 onPress={() => handleSelectHistory(tag)}
               >
-                <Text style={[styles.tagText, active && styles.tagTextActive]}>{tag}</Text>
+                <Text
+                  style={[
+                    styles.tagText,
+                    { color: active ? colors.ctaText : colors.textMuted },
+                    active && { fontWeight: '700' },
+                  ]}
+                >
+                  {tag}
+                </Text>
               </FluidPressable>
             );
           })}
@@ -205,8 +261,8 @@ export function SearchScreen({ navigation }) {
 
       {searching ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.searchingHint}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={[styles.searchingHint, { color: colors.textMuted }]}>
             {isSlowConnection ? 'Optimizing fetch for slow network...' : 'Searching catalog...'}
           </Text>
         </View>
@@ -220,7 +276,7 @@ export function SearchScreen({ navigation }) {
           removeClippedSubviews
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: currentTrack ? 172 : 104 },
+            { paddingBottom: currentTrack ? 154 : 88 },
           ]}
           ListHeaderComponent={
             matchedAuthorName ? (
@@ -237,14 +293,18 @@ export function SearchScreen({ navigation }) {
                 }
               >
                 <AcrylicCard elevated style={styles.authorBanner}>
-                  <View style={styles.authorBadge}>
-                    <Ionicons name="person" size={17} color={COLORS.ctaText} />
+                  <View style={[styles.authorBadge, { backgroundColor: colors.primaryMuted }]}>
+                    <Ionicons name="person" size={17} color={colors.primaryGlow} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.authorBannerTitle}>{matchedAuthorName}</Text>
-                    <Text style={styles.authorBannerSub}>View artist catalog & filter songs</Text>
+                    <Text style={[styles.authorBannerTitle, { color: colors.text }]}>
+                      {matchedAuthorName}
+                    </Text>
+                    <Text style={[styles.authorBannerSub, { color: colors.textMuted }]}>
+                      View artist catalog & filter songs
+                    </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
                 </AcrylicCard>
               </FluidPressable>
             ) : null
@@ -253,20 +313,23 @@ export function SearchScreen({ navigation }) {
             !query.trim() && recentSearches.length > 0 ? (
               <AcrylicCard style={styles.historyCard}>
                 <View style={styles.historyHeader}>
-                  <Text style={styles.historyTitle}>Recently Searched</Text>
+                  <Text style={[styles.historyTitle, { color: colors.text }]}>Recently Searched</Text>
                   <TouchableOpacity onPress={handleClearHistory}>
-                    <Text style={styles.clearAllText}>Clear All</Text>
+                    <Text style={[styles.clearAllText, { color: colors.primaryGlow }]}>Clear All</Text>
                   </TouchableOpacity>
                 </View>
 
                 {recentSearches.map((term) => (
-                  <View key={term} style={styles.historyRow}>
+                  <View
+                    key={term}
+                    style={[styles.historyRow, { borderTopColor: colors.borderSubtle }]}
+                  >
                     <TouchableOpacity
                       style={styles.historyTermBtn}
                       onPress={() => handleSelectHistory(term)}
                     >
-                      <Ionicons name="time-outline" size={16} color={COLORS.textMuted} />
-                      <Text style={styles.historyTermText} numberOfLines={1}>
+                      <Ionicons name="time-outline" size={16} color={colors.textMuted} />
+                      <Text style={[styles.historyTermText, { color: colors.text }]} numberOfLines={1}>
                         {term}
                       </Text>
                     </TouchableOpacity>
@@ -274,27 +337,27 @@ export function SearchScreen({ navigation }) {
                       onPress={() => handleRemoveHistoryItem(term)}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
-                      <Ionicons name="close" size={16} color={COLORS.textSubtle} />
+                      <Ionicons name="close" size={16} color={colors.textSubtle} />
                     </TouchableOpacity>
                   </View>
                 ))}
               </AcrylicCard>
             ) : (
               <AcrylicCard style={styles.emptyBox}>
-                <Ionicons name="search-outline" size={30} color={COLORS.primaryGlow} />
-                <Text style={styles.emptyTitle}>
+                <Ionicons name="search-outline" size={30} color={colors.primaryGlow} />
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
                   {query.trim()
                     ? isOffline
                       ? 'No matching downloaded songs'
                       : 'No matching full tracks'
-                    : `Search ${location.state}`}
+                    : `Search ${langProfile.displayLanguage} & Global Music`}
                 </Text>
-                <Text style={styles.empty}>
+                <Text style={[styles.empty, { color: colors.textMuted }]}>
                   {query.trim()
                     ? isOffline
-                      ? 'Connect to the internet or try searching one of your offline tracks.'
+                      ? 'Connect online or search one of your offline downloads.'
                       : 'Try another song title or artist name.'
-                    : 'Tap any mood capsule above or search your favorite artist.'}
+                    : 'Tap any quick tag above or search your favorite track.'}
                 </Text>
               </AcrylicCard>
             )
@@ -321,65 +384,35 @@ export function SearchScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
-  header: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 10, gap: 12 },
+  safe: { flex: 1 },
+  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, gap: 11 },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  eyebrow: {
-    color: COLORS.primaryGlow,
-    fontFamily: MONO_FONT,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1.1,
-  },
-  title: { color: COLORS.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
+  title: { fontSize: 25, fontWeight: '800', letterSpacing: -0.5 },
+  sub: { fontSize: 12, marginTop: 1 },
   locationBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: RADII.tile,
+    borderRadius: RADII.pill,
     maxWidth: 185,
   },
-  locationBtnText: { color: COLORS.text, fontFamily: MONO_FONT, fontSize: 11, fontWeight: '700', flexShrink: 1 },
+  locationBtnText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: RADII.tile,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     gap: 10,
   },
-  input: {
-    flex: 1,
-    color: COLORS.text,
-    fontSize: 15,
-    paddingVertical: 13,
-  },
-  tagsRow: { gap: 8, paddingVertical: 2 },
-  tagPill: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: RADII.pill,
-  },
-  tagPillActive: {
-    backgroundColor: COLORS.ctaBg,
-    borderColor: COLORS.ctaBg,
-  },
-  tagText: { color: COLORS.textMuted, fontSize: 12.5, fontWeight: '600' },
-  tagTextActive: { color: COLORS.ctaText, fontWeight: '700' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
-  searchingHint: { color: COLORS.textMuted, fontSize: 12.5 },
+  input: { flex: 1, fontSize: 15, paddingVertical: 12 },
   netStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -387,29 +420,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADII.xs,
-    backgroundColor: COLORS.surface,
   },
-  netStripText: { color: COLORS.textMuted, fontSize: 11.5, fontWeight: '600' },
-  historyCard: { padding: 14, gap: 6, marginTop: 4 },
-  historyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
+  netStripText: { fontSize: 11.5, fontWeight: '600' },
+  tagsRow: { gap: 8, paddingVertical: 2 },
+  tagPill: {
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: RADII.pill,
   },
-  historyTitle: { color: COLORS.text, fontSize: 14.5, fontWeight: '800' },
-  clearAllText: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '700' },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
-    gap: 10,
-  },
-  historyTermBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  historyTermText: { color: COLORS.text, fontSize: 14, fontWeight: '500', flexShrink: 1 },
+  tagText: { fontSize: 12.5, fontWeight: '600' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
+  searchingHint: { fontSize: 12.5 },
   list: { paddingHorizontal: 16 },
   authorBanner: {
     flexDirection: 'row',
@@ -422,19 +444,37 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: COLORS.primaryGlow,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  authorBannerTitle: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
-  authorBannerSub: { color: COLORS.textMuted, fontSize: 12 },
+  authorBannerTitle: { fontSize: 15, fontWeight: '700' },
+  authorBannerSub: { fontSize: 12 },
+  historyCard: { padding: 14, gap: 6, marginTop: 4 },
+  historyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  historyTitle: { fontSize: 14.5, fontWeight: '800' },
+  clearAllText: { fontSize: 12.5, fontWeight: '700' },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    gap: 10,
+  },
+  historyTermBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  historyTermText: { fontSize: 14, fontWeight: '500', flexShrink: 1 },
   emptyBox: {
     alignItems: 'center',
-    paddingHorizontal: 28,
-    paddingVertical: 32,
-    marginTop: 28,
+    paddingHorizontal: 26,
+    paddingVertical: 30,
+    marginTop: 22,
     gap: 8,
   },
-  emptyTitle: { color: COLORS.text, fontSize: 16, fontWeight: '700' },
-  empty: { color: COLORS.textMuted, fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
+  emptyTitle: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  empty: { fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
 });
