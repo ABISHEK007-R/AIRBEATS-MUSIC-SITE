@@ -1,16 +1,22 @@
+import { SYNC_CONFIG } from '../config/syncConfig.js';
+
 /**
  * Master Clock Synchronization Service over Hotspot LAN.
- * Implements NTP-style (t0, t1, t2, t3) round-trip exchanges with percentile RTT
- * outlier filtering and trimmed-mean EMA smoothing.
+ * Uses native CLOCK_MONOTONIC binary UDP exchanges when available (TCP/monotonic fallback otherwise),
+ * lowest-25% RTT selection, and an alpha-beta Kalman-style filter estimating both
+ * clock offset (ms) and crystal skew rate (ppm).
  */
 
 export const DEFAULT_CLOCK_SYNC_POLICY = {
-  maxWindowSamples: 14,
-  burstSampleCount: 7,
-  burstIntervalMs: 75,
-  periodicIntervalMs: 4000,
-  outlierMultiplier: 1.35,
-  minCleanSamplesFloor: 2,
+  maxWindowSamples: SYNC_CONFIG.clockWindowMaxSamples,
+  burstSampleCount: SYNC_CONFIG.clockSyncBurstCount,
+  burstIntervalMs: SYNC_CONFIG.clockSyncBurstIntervalMs,
+  periodicIntervalMs: SYNC_CONFIG.clockSyncRefreshMs,
+  minRttFraction: SYNC_CONFIG.minRttFraction,
+  offsetFilterAlpha: SYNC_CONFIG.clockOffsetEmaAlpha,
+  skewFilterAlpha: SYNC_CONFIG.clockSkewEmaAlpha,
+  maxSkewPpm: SYNC_CONFIG.maxSkewPpm,
+  udpPort: SYNC_CONFIG.clockSyncUdpPort,
 };
 
 function computePercentile(sortedAsc, p) {
@@ -20,35 +26,77 @@ function computePercentile(sortedAsc, p) {
 }
 
 export class ClockSyncService {
-  constructor({ policy = {}, nowProvider = () => Date.now() } = {}) {
+  constructor({ policy = {}, nowProvider = null } = {}) {
     this.policy = { ...DEFAULT_CLOCK_SYNC_POLICY, ...policy };
-    this.nowProvider = nowProvider;
+    this.customNowProvider = nowProvider;
     this.periodicTimer = null;
     this.burstTimers = [];
+    this.monoAnchorNativeMs = 0;
+    this.monoAnchorPerfMs = 0;
+    this.hasNativeAnchor = false;
     this.reset();
   }
 
   /**
-   * Computes clock offset (theta) and round-trip delay (delta) from one exchange:
-   *   t0 = client send, t1 = host recv, t2 = host send, t3 = client recv
-   *   theta = ((t1 - t0) + (t2 - t3)) / 2
-   *   delta = (t3 - t0) - (t2 - t1)
+   * Aligns local high-resolution perf clock to native Android CLOCK_MONOTONIC timestamps.
    */
-  recordSample(t0ClientSent, t1HostRecv, t2HostSent, t3ClientRecv = this.nowProvider()) {
+  anchorNativeMonotonicMs(nativeMonoMs) {
+    const val = Number(nativeMonoMs);
+    if (!Number.isFinite(val) || val <= 0) return;
+    const perfNow =
+      typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now();
+    this.monoAnchorNativeMs = val;
+    this.monoAnchorPerfMs = perfNow;
+    this.hasNativeAnchor = true;
+  }
+
+  getLocalMonotonicMs() {
+    if (this.customNowProvider) {
+      return this.customNowProvider();
+    }
+    const perfNow =
+      typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now();
+    if (this.hasNativeAnchor) {
+      return this.monoAnchorNativeMs + (perfNow - this.monoAnchorPerfMs);
+    }
+    return perfNow;
+  }
+
+  /**
+   * Records one round-trip exchange using native CLOCK_MONOTONIC ms:
+   *   t0 = client send, t1 = host recv, t2 = host send, t3 = client recv
+   *   offset (theta) = ((t1 - t0) + (t2 - t3)) / 2
+   *   delay (delta)  = (t3 - t0) - (t2 - t1)
+   */
+  recordSample(
+    t0ClientSent,
+    t1HostRecv,
+    t2HostSent,
+    t3ClientRecv = this.getLocalMonotonicMs(),
+    { transportType = 'UDP_NATIVE' } = {}
+  ) {
     const t0 = Number(t0ClientSent) || 0;
     const t1 = Number(t1HostRecv) || 0;
     const t2 = Number(t2HostSent) || t1;
-    const t3 = Number(t3ClientRecv) || this.nowProvider();
+    const t3 = Number(t3ClientRecv) || this.getLocalMonotonicMs();
+
+    this.transportType = transportType;
+
+    // Synchronize local monotonic anchor directly from native t3 if running in native UDP mode
+    if (!this.customNowProvider && transportType === 'UDP_NATIVE' && t3 > 0) {
+      this.anchorNativeMonotonicMs(t3);
+    }
 
     const rtt = Math.max(0, (t3 - t0) - Math.max(0, t2 - t1));
     const rawOffset = ((t1 - t0) + (t2 - t3)) / 2;
+    const sampleLocalMidMs = (t0 + t3) / 2;
     this.sampleCount += 1;
 
     if (rtt < this.bestRttMs) {
       this.bestRttMs = rtt;
     }
 
-    this.samples.push({ rtt, offset: rawOffset, ts: t3 });
+    this.samples.push({ rtt, offset: rawOffset, tLocal: sampleLocalMidMs });
     if (this.samples.length > this.policy.maxWindowSamples) {
       this.samples.shift();
     }
@@ -56,82 +104,126 @@ export class ClockSyncService {
     const rttsAsc = this.samples.map((s) => s.rtt).sort((a, b) => a - b);
     this.medianRttMs = computePercentile(rttsAsc, 0.5);
     this.p75RttMs = computePercentile(rttsAsc, 0.75);
+    this.p95RttMs = computePercentile(rttsAsc, 0.95);
 
-    let cleanSamples = this.samples;
-    let isOutlier = false;
-    if (this.samples.length >= 3) {
-      const rttCeiling = Math.max(
-        this.p75RttMs,
-        this.medianRttMs * this.policy.outlierMultiplier,
-        this.bestRttMs + 18
-      );
-      cleanSamples = this.samples
-        .filter((s) => s.rtt <= rttCeiling)
-        .sort((a, b) => a.rtt - b.rtt);
-      if (cleanSamples.length < this.policy.minCleanSamplesFloor) {
-        cleanSamples = [...this.samples]
-          .sort((a, b) => a.rtt - b.rtt)
-          .slice(0, this.policy.minCleanSamplesFloor);
-      }
-      isOutlier = rtt > rttCeiling;
-    }
+    // Min-RTT selection: take the lowest-RTT 25% of samples (at least 2 samples once >= 2)
+    const minK = Math.max(
+      Math.min(this.samples.length, 2),
+      Math.ceil(this.samples.length * this.policy.minRttFraction)
+    );
+    const lowestSamples = [...this.samples]
+      .sort((a, b) => a.rtt - b.rtt)
+      .slice(0, minK);
+    const cutoffRtt = lowestSamples[lowestSamples.length - 1]?.rtt ?? rtt;
+    const isSelectedClean = this.samples.length <= 3 || rtt <= cutoffRtt + 0.5;
 
-    if (isOutlier) {
-      this.rejectedOutlierCount += 1;
-    } else {
+    if (isSelectedClean) {
       this.acceptedSampleCount += 1;
+    } else {
+      this.rejectedOutlierCount += 1;
     }
 
-    const offsetsAsc = cleanSamples.map((s) => s.offset).sort((a, b) => a - b);
-    const trimmedOffsets =
-      offsetsAsc.length >= 5 ? offsetsAsc.slice(1, offsetsAsc.length - 1) : offsetsAsc;
-    const trimmedMeanOffset =
-      trimmedOffsets.reduce((sum, val) => sum + val, 0) / trimmedOffsets.length;
     const cleanRttMean =
-      cleanSamples.reduce((sum, s) => sum + s.rtt, 0) / cleanSamples.length;
+      lowestSamples.reduce((sum, s) => sum + s.rtt, 0) / lowestSamples.length;
+    const lowestRttMedianOffset = computePercentile(
+      lowestSamples.map((s) => s.offset).sort((a, b) => a - b),
+      0.5
+    );
 
     if (this.sampleCount === 1) {
-      this.clockOffsetMs = Math.round(trimmedMeanOffset);
-      this.rttMs = Math.round(cleanRttMean);
-    } else if (!isOutlier) {
-      const alphaOffset = this.sampleCount <= 6 ? 0.6 : 0.35;
-      const alphaRtt = this.sampleCount <= 6 ? 0.55 : 0.3;
-      this.clockOffsetMs = Math.round(
-        this.clockOffsetMs * (1 - alphaOffset) + trimmedMeanOffset * alphaOffset
-      );
-      this.rttMs = Math.round(this.rttMs * (1 - alphaRtt) + cleanRttMean * alphaRtt);
-    } else if (this.rttMs === 0) {
-      this.rttMs = Math.round(cleanRttMean);
+      this.clockOffsetMs = rawOffset;
+      this.lastFilterLocalMs = sampleLocalMidMs;
+      this.rttMs = Math.round(cleanRttMean * 10) / 10;
+    } else if (isSelectedClean) {
+      const dtMs = Math.max(0, sampleLocalMidMs - this.lastFilterLocalMs);
+      const predictedOffset =
+        this.clockOffsetMs + (this.skewPpm * 1e-6) * dtMs;
+      const innovation = lowestRttMedianOffset - predictedOffset;
+
+      const alpha = this.acceptedSampleCount <= 8 ? 0.5 : this.policy.offsetFilterAlpha;
+      this.clockOffsetMs = predictedOffset + alpha * innovation;
+      this.lastFilterLocalMs = sampleLocalMidMs;
+
+      // Update skew (ppm) from weighted linear fit over clean lowest-RTT window when time span >= 800 ms
+      const timeSorted = [...lowestSamples].sort((a, b) => a.tLocal - b.tLocal);
+      const spanMs =
+        timeSorted.length >= 3
+          ? timeSorted[timeSorted.length - 1].tLocal - timeSorted[0].tLocal
+          : 0;
+      if (spanMs >= 800) {
+        const slopePpm = this.estimateWindowSlopePpm(timeSorted);
+        if (slopePpm !== null) {
+          const beta = this.policy.skewFilterAlpha;
+          this.skewPpm = Math.max(
+            -this.policy.maxSkewPpm,
+            Math.min(this.policy.maxSkewPpm, this.skewPpm * (1 - beta) + slopePpm * beta)
+          );
+        }
+      }
+
+      this.rttMs = Math.round((this.rttMs * 0.65 + cleanRttMean * 0.35) * 10) / 10;
     }
 
     return {
-      sampleRttMs: Math.round(rtt),
+      sampleRttMs: Math.round(rtt * 10) / 10,
       rttMs: this.rttMs,
-      medianRttMs: Math.round(this.medianRttMs),
-      p75RttMs: Math.round(this.p75RttMs),
-      bestRttMs: this.bestRttMs === Number.MAX_SAFE_INTEGER ? 0 : Math.round(this.bestRttMs),
-      clockOffsetMs: this.clockOffsetMs,
-      rawOffsetMs: Math.round(rawOffset),
-      isOutlier,
+      medianRttMs: Math.round(this.medianRttMs * 10) / 10,
+      p75RttMs: Math.round(this.p75RttMs * 10) / 10,
+      p95RttMs: Math.round(this.p95RttMs * 10) / 10,
+      bestRttMs: this.bestRttMs === Number.MAX_SAFE_INTEGER ? 0 : Math.round(this.bestRttMs * 10) / 10,
+      clockOffsetMs: Math.round(this.clockOffsetMs * 10) / 10,
+      skewPpm: Math.round(this.skewPpm * 10) / 10,
+      rawOffsetMs: Math.round(rawOffset * 10) / 10,
+      isOutlier: !isSelectedClean,
+      transportType: this.transportType,
       sampleCount: this.sampleCount,
       acceptedSampleCount: this.acceptedSampleCount,
       rejectedOutlierCount: this.rejectedOutlierCount,
     };
   }
 
+  estimateWindowSlopePpm(sortedCleanSamples) {
+    const n = sortedCleanSamples.length;
+    if (n < 3) return null;
+    const t0 = sortedCleanSamples[0].tLocal;
+    let sumX = 0;
+    let sumY = 0;
+    for (const s of sortedCleanSamples) {
+      sumX += s.tLocal - t0;
+      sumY += s.offset;
+    }
+    const meanX = sumX / n;
+    const meanY = sumY / n;
+    let num = 0;
+    let den = 0;
+    for (const s of sortedCleanSamples) {
+      const dx = s.tLocal - t0 - meanX;
+      const dy = s.offset - meanY;
+      num += dx * dy;
+      den += dx * dx;
+    }
+    if (den < 1000) return null;
+    const ppm = (num / den) * 1e6;
+    if (!Number.isFinite(ppm)) return null;
+    return Math.max(-this.policy.maxSkewPpm, Math.min(this.policy.maxSkewPpm, ppm));
+  }
+
   startSyncLoop(sendPingFn) {
     this.stopSyncLoop();
     if (typeof sendPingFn !== 'function') return;
 
+    this.burstSeq = 0;
     for (let i = 0; i < this.policy.burstSampleCount; i += 1) {
       const t = setTimeout(() => {
-        sendPingFn(this.nowProvider());
+        this.burstSeq += 1;
+        sendPingFn(this.getLocalMonotonicMs(), this.burstSeq);
       }, i * this.policy.burstIntervalMs);
       this.burstTimers.push(t);
     }
 
     this.periodicTimer = setInterval(() => {
-      sendPingFn(this.nowProvider());
+      this.burstSeq += 1;
+      sendPingFn(this.getLocalMonotonicMs(), this.burstSeq);
     }, this.policy.periodicIntervalMs);
   }
 
@@ -146,33 +238,47 @@ export class ClockSyncService {
     }
   }
 
-  getOffsetMs() {
-    return this.clockOffsetMs;
+  getOffsetMs(atLocalMs = this.getLocalMonotonicMs()) {
+    if (this.sampleCount === 0) return 0;
+    const dtMs = atLocalMs - this.lastFilterLocalMs;
+    return this.clockOffsetMs + (this.skewPpm * 1e-6) * dtMs;
   }
 
   getRttMs() {
     return this.rttMs;
   }
 
-  getHostNowMs(localNowMs = this.nowProvider()) {
-    return localNowMs + this.clockOffsetMs;
+  getP95RttMs() {
+    return this.p95RttMs || this.rttMs;
   }
 
-  hostToLocalEpochMs(hostEpochMs) {
-    return Math.round(Number(hostEpochMs) - this.clockOffsetMs);
+  getSkewPpm() {
+    return Math.round(this.skewPpm * 10) / 10;
+  }
+
+  getHostNowMs(localNowMs = this.getLocalMonotonicMs()) {
+    return localNowMs + this.getOffsetMs(localNowMs);
+  }
+
+  hostToLocalEpochMs(hostEpochMs, refLocalNowMs = this.getLocalMonotonicMs()) {
+    return Number(hostEpochMs) - this.getOffsetMs(refLocalNowMs);
   }
 
   localToHostEpochMs(localEpochMs) {
-    return Math.round(Number(localEpochMs) + this.clockOffsetMs);
+    return Number(localEpochMs) + this.getOffsetMs(localEpochMs);
   }
 
   getStats() {
     return {
-      clockOffsetMs: this.clockOffsetMs,
-      rttMs: this.rttMs,
-      medianRttMs: Math.round(this.medianRttMs),
-      p75RttMs: Math.round(this.p75RttMs),
-      bestRttMs: this.bestRttMs === Number.MAX_SAFE_INTEGER ? 0 : Math.round(this.bestRttMs),
+      clockOffsetMs: Math.round(this.clockOffsetMs * 10) / 10,
+      skewPpm: Math.round(this.skewPpm * 10) / 10,
+      rttMs: Math.round(this.rttMs * 10) / 10,
+      medianRttMs: Math.round(this.medianRttMs * 10) / 10,
+      p75RttMs: Math.round(this.p75RttMs * 10) / 10,
+      p95RttMs: Math.round(this.p95RttMs * 10) / 10,
+      bestRttMs:
+        this.bestRttMs === Number.MAX_SAFE_INTEGER ? 0 : Math.round(this.bestRttMs * 10) / 10,
+      transportType: this.transportType,
       sampleCount: this.sampleCount,
       acceptedSampleCount: this.acceptedSampleCount,
       rejectedOutlierCount: this.rejectedOutlierCount,
@@ -182,13 +288,18 @@ export class ClockSyncService {
   reset() {
     this.stopSyncLoop();
     this.clockOffsetMs = 0;
+    this.skewPpm = 0;
+    this.lastFilterLocalMs = 0;
     this.rttMs = 0;
     this.medianRttMs = 0;
     this.p75RttMs = 0;
+    this.p95RttMs = 0;
     this.bestRttMs = Number.MAX_SAFE_INTEGER;
     this.sampleCount = 0;
     this.acceptedSampleCount = 0;
     this.rejectedOutlierCount = 0;
     this.samples = [];
+    this.burstSeq = 0;
+    this.transportType = 'IDLE';
   }
 }

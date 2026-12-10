@@ -6,3 +6,4 @@ export {
   DEFAULT_TIMELINE_POLICY,
 } from './PlaybackTimelineScheduler.js';
 export { DriftController, DEFAULT_DRIFT_POLICY } from './DriftController.js';
+export { OutputLatencyService } from './OutputLatencyService.js';

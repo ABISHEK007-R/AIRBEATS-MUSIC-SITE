@@ -114,6 +114,18 @@ class HotspotWifiTransport {
     return AirBeatsNative.connectToHotspotHost(hostAddress);
   }
 
+  async sendUdpClockPing(hostIp, port, seq) {
+    if (!AirBeatsNative?.sendUdpClockPing) return false;
+    return AirBeatsNative.sendUdpClockPing(hostIp, port, seq);
+  }
+
+  async getMonotonicMs() {
+    if (AirBeatsNative?.getMonotonicMs) {
+      return AirBeatsNative.getMonotonicMs();
+    }
+    return typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now();
+  }
+
   async sendPacketToPeer(address, jsonLine) {
     if (!AirBeatsNative?.sendPacketToPeer) return false;
     return AirBeatsNative.sendPacketToPeer(address, jsonLine);
