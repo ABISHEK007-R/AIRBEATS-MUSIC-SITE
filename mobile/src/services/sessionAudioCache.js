@@ -394,6 +394,15 @@ class SessionAudioCacheManager {
     }
   }
 
+  async computeSha256(fileUri) {
+    const uri = String(fileUri || '');
+    if (!uri.startsWith('file://')) return '';
+    if (Platform.OS === 'android' && AirBeatsNative?.computeFileSha256) {
+      return AirBeatsNative.computeFileSha256(uri).catch(() => '');
+    }
+    return '';
+  }
+
   async clearSessionCache() {
     this.localPathCache.clear();
     if (!SYNC_CACHE_DIR) return;

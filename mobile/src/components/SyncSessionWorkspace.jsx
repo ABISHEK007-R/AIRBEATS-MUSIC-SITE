@@ -41,11 +41,14 @@ function getDeviceBadgeInfo(dev) {
   }
   if (st === 'READY') {
     return pct < 100
-      ? { label: `Ready • ${pct}% (>=30%)`, tone: 'ready' }
-      : { label: 'Ready • 100%', tone: 'ready' };
+      ? { label: `Ready • ${pct}%`, tone: 'ready' }
+      : { label: 'Ready to Sync', tone: 'ready' };
+  }
+  if (st === 'DECODING') {
+    return { label: 'Decoding PCM', tone: 'downloading' };
   }
   if (st === 'DOWNLOADING') {
-    return { label: `Buffering ${pct}%`, tone: 'downloading' };
+    return { label: `Caching ${pct}%`, tone: 'downloading' };
   }
   if (st === 'ERROR') return { label: 'Error', tone: 'error' };
   return { label: 'Waiting', tone: 'idle' };
@@ -63,7 +66,9 @@ function getSyncLockQuality({ isHosting, isClientConnected, isReconnecting, diag
     return {
       label: 'MASTER CLOCK',
       tone: 'good',
-      sub: 'Keep-alive active • Starts synced playback at 30%',
+      sub: SYNC_CONFIG.progressiveDownloadEnabled
+        ? 'Keep-alive active • Starts synced playback at 30%'
+        : 'Keep-alive active • SHA-256 verified + PCM decoded',
     };
   }
   if (!isClientConnected) {
@@ -79,7 +84,7 @@ function getSyncLockQuality({ isHosting, isClientConnected, isReconnecting, diag
     return {
       label: 'CALIBRATING',
       tone: 'warn',
-      sub: 'Locking NTP clock offset (TCP fallback ready)...',
+      sub: 'Locking UDP MONOTONIC clock offset...',
     };
   }
   if (absDrift <= SYNC_CONFIG.deadbandMs) {
@@ -182,10 +187,11 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
   const handleSliderLocation = (locationX) => {
     if (!sliderWidth) return;
     const ratio = Math.min(1, Math.max(0, Number(locationX) / sliderWidth));
-    const nextOffset = Math.round(
+    const step = Math.max(1, SYNC_CONFIG.manualOffsetStepMs || 1);
+    const raw =
       SYNC_CONFIG.manualOffsetMinMs +
-        ratio * (SYNC_CONFIG.manualOffsetMaxMs - SYNC_CONFIG.manualOffsetMinMs)
-    );
+      ratio * (SYNC_CONFIG.manualOffsetMaxMs - SYNC_CONFIG.manualOffsetMinMs);
+    const nextOffset = Math.round(raw / step) * step;
     setManualLatencyOffsetMs(nextOffset).catch(() => {});
   };
 
@@ -874,7 +880,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
 
             <View style={styles.calibrationBox}>
               <View style={styles.rowBetween}>
-                <Text style={styles.metricLabel}>PER-DEVICE CALIBRATION OFFSET</Text>
+                <Text style={styles.metricLabel}>CALIBRATION (-300..+300 MS, 1 MS STEP)</Text>
                 <Text style={styles.telemetryHint}>{formatSignedMs(manualOffsetMs)}</Text>
               </View>
               <View
@@ -890,7 +896,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 <View style={[styles.sliderThumb, { left: `${manualOffsetPct}%` }]} />
               </View>
               <View style={styles.hudBtnRow}>
-                {[-10, -2, 0, 2, 10].map((delta) => (
+                {[-10, -1, 0, 1, 10].map((delta) => (
                   <FluidPressable
                     key={`cal-${delta}`}
                     style={styles.hudChipBtn}

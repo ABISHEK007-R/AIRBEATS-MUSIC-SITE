@@ -721,7 +721,21 @@ export class GroupSyncEngine {
       if (this.stageSeq !== seq || this.status !== 'HOSTING' || !localUri) return null;
 
       this.hostCachedLocalUri = localUri;
-      // Pre-warm audio buffer (progressive proxy at >=30% or Oboe at 100%) BEFORE releasing SYNC_START
+      const preSnap = this.trackCache.getSnapshot();
+      const hostSha256 = preSnap.sha256 || '';
+      this.hostTrackSha256 = hostSha256;
+      const pctBeforeDecode = isTestImpulse
+        ? 100
+        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 30, preSnap.downloadPct || this.localSyncStatus.downloadPct || 100);
+      this.localSyncStatus = {
+        ...this.localSyncStatus,
+        downloadPct: pctBeforeDecode,
+        readyState: DEVICE_READY_STATES.DECODING,
+      };
+      this.emitUiSnapshot({ message: `Decoding "${leanTrack.title}" to PCM & pre-warming Oboe...` });
+      await this.broadcastHostRoster(true);
+
+      // Decode cached file to PCM in memory & pre-warm silent stream BEFORE releasing SYNC_START
       await this.playerCallbacks?.onSyncPrepareLocalTrack?.(leanTrack, localUri, { role: 'HOST' });
       const liveTele = await this.playerCallbacks?.getLivePlaybackState?.().catch(() => null);
       if (liveTele?.outputLatencyMs) {
@@ -732,7 +746,7 @@ export class GroupSyncEngine {
       const cacheSnap = this.trackCache.getSnapshot();
       const readyPct = isTestImpulse
         ? 100
-        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 30, cacheSnap.downloadPct || this.localSyncStatus.downloadPct || 30);
+        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 30, cacheSnap.downloadPct || this.localSyncStatus.downloadPct || 100);
       this.localSyncStatus = {
         ...this.localSyncStatus,
         downloadPct: readyPct,
@@ -813,6 +827,7 @@ export class GroupSyncEngine {
     const hostSentEpochMs = this.clockSync.getLocalMonotonicMs();
     const startPkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_START, {
       track: this.lastActiveTrack,
+      trackSha256: this.hostTrackSha256 || this.trackCache.getSnapshot().sha256 || '',
       isTestImpulse,
       stageSeq: seq,
       anchorPositionMs: 0,
@@ -1355,7 +1370,7 @@ export class GroupSyncEngine {
     await this.getTransport().sendPacketToPeer(hostAddress, pkt).catch(() => {});
   }
 
-  async stageClientTrack(track, seq, hostAddress) {
+  async stageClientTrack(track, seq, hostAddress, expectedSha256 = null) {
     if (!track || this.status !== 'CONNECTED') return;
 
     this.isPreparingClientTrack = true;
@@ -1373,16 +1388,17 @@ export class GroupSyncEngine {
       const localUri = isTestImpulse
         ? 'pcm://sync-test-impulse'
         : await this.trackCache.stageTrack(track, seq, {
+            expectedSha256,
             onProgress: (pct, st) => {
               if (this.status !== 'CONNECTED' || this.stageSeq !== seq) return;
-              // Hold READY until buffer pre-warm finishes below (>= 30% threshold reached)
+              // Hold READY until buffer pre-warm & PCM decode finish below
               const effectiveState =
                 st === DEVICE_READY_STATES.READY
-                  ? DEVICE_READY_STATES.DOWNLOADING
+                  ? DEVICE_READY_STATES.DECODING
                   : st;
               const effectivePct =
                 effectiveState === DEVICE_READY_STATES.DOWNLOADING ? Math.min(99, pct) : pct;
-              this.sendClientProgress(hostAddress, track.id, effectivePct, effectiveState, '', false);
+              this.sendClientProgress(hostAddress, track.id, effectivePct, effectiveState, '', effectiveState === DEVICE_READY_STATES.DECODING);
             },
             onBackgroundProgress: (pct, completed) => {
               if (this.status !== 'CONNECTED' || this.stageSeq !== seq) return;
@@ -1409,6 +1425,11 @@ export class GroupSyncEngine {
 
       if (!this.clientCachedTracks) this.clientCachedTracks = new Map();
       this.clientCachedTracks.set(String(track.id), localUri);
+
+      const decodePct = isTestImpulse
+        ? 100
+        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 100, this.trackCache.getSnapshot().downloadPct || 100);
+      await this.sendClientProgress(hostAddress, track.id, decodePct, DEVICE_READY_STATES.DECODING, '', true);
 
       await this.playerCallbacks?.onSyncPrepareLocalTrack?.(track, localUri, { role: 'CLIENT' });
       if (this.status !== 'CONNECTED' || this.stageSeq !== seq) return;
@@ -1616,7 +1637,12 @@ export class GroupSyncEngine {
       this.stageSeq = pkt.payload.stageSeq || this.stageSeq + 1;
       this.clientStartedStageSeq = 0;
       this.deferredStartPayload = null;
-      await this.stageClientTrack(pkt.payload.track, this.stageSeq, hostAddress);
+      await this.stageClientTrack(
+        pkt.payload.track,
+        this.stageSeq,
+        hostAddress,
+        pkt.payload.trackSha256 || null
+      );
       return;
     }
 

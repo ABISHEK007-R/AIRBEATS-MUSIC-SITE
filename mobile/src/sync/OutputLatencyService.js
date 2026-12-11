@@ -47,9 +47,11 @@ export class OutputLatencyService {
         if (raw !== null && raw !== undefined) {
           const parsed = Number(raw);
           if (Number.isFinite(parsed)) {
+            const step = Math.max(1, SYNC_CONFIG.manualOffsetStepMs || 1);
+            const stepped = Math.round(parsed / step) * step;
             this.manualCalibrationOffsetMs = Math.min(
               SYNC_CONFIG.manualOffsetMaxMs,
-              Math.max(SYNC_CONFIG.manualOffsetMinMs, Math.round(parsed))
+              Math.max(SYNC_CONFIG.manualOffsetMinMs, stepped)
             );
           }
         }
@@ -107,9 +109,11 @@ export class OutputLatencyService {
   }
 
   async setManualOffsetMs(offsetMs) {
+    const step = Math.max(1, SYNC_CONFIG.manualOffsetStepMs || 1);
+    const stepped = Math.round((Number(offsetMs) || 0) / step) * step;
     const clamped = Math.min(
       SYNC_CONFIG.manualOffsetMaxMs,
-      Math.max(SYNC_CONFIG.manualOffsetMinMs, Math.round(Number(offsetMs) || 0))
+      Math.max(SYNC_CONFIG.manualOffsetMinMs, stepped)
     );
     this.manualCalibrationOffsetMs = clamped;
     this.emit();

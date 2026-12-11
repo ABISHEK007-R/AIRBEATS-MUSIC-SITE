@@ -9,6 +9,7 @@ import { SYNC_CONFIG } from '../config/syncConfig.js';
 export const CACHE_STAGE_STATES = {
   IDLE: 'IDLE',
   DOWNLOADING: 'DOWNLOADING',
+  DECODING: 'DECODING',
   READY_TO_SYNC: 'READY',
   PLAYING: 'PLAYING',
   ERROR: 'ERROR',
@@ -30,6 +31,7 @@ export class TrackCacheManager {
     this.cacheKey = '';
     this.bytesWritten = 0;
     this.expectedBytes = -1;
+    this.sha256 = '';
     this.chunkSource = 'OWN_INTERNET';
     this.peerChunksReceived = 0;
     this.errorMessage = '';
@@ -44,6 +46,7 @@ export class TrackCacheManager {
       cacheKey: this.cacheKey,
       bytesWritten: this.bytesWritten,
       expectedBytes: this.expectedBytes,
+      sha256: this.sha256,
       chunkSource: this.chunkSource,
       peerChunksReceived: this.peerChunksReceived,
       errorMessage: this.errorMessage,
@@ -85,7 +88,7 @@ export class TrackCacheManager {
   async stageTrack(
     track,
     stageSeq,
-    { onProgress, onBackgroundProgress, onPrepared, onError } = {}
+    { expectedSha256 = null, onProgress, onBackgroundProgress, onPrepared, onError } = {}
   ) {
     if (!track) throw new Error('Track is required for staging.');
 
@@ -109,6 +112,7 @@ export class TrackCacheManager {
     this.progressPct = 0;
     this.thresholdReached = false;
     this.isCompleted = false;
+    this.sha256 = '';
     this.errorMessage = '';
     await onProgress?.(0, CACHE_STAGE_STATES.DOWNLOADING);
 
@@ -183,6 +187,30 @@ export class TrackCacheManager {
       if (Number.isFinite(result?.peerChunksReceived)) {
         this.peerChunksReceived = result.peerChunksReceived;
       }
+
+      if (
+        (result?.isCompleted || initialPct >= 100) &&
+        typeof this.cacheBackend.computeSha256 === 'function'
+      ) {
+        const computedHash = await this.cacheBackend.computeSha256(
+          result?.localFileUri || resolvedUri
+        );
+        if (computedHash) {
+          this.sha256 = String(computedHash).toLowerCase();
+          if (
+            SYNC_CONFIG.requireSha256Verification &&
+            expectedSha256 &&
+            String(expectedSha256).toLowerCase() !== this.sha256
+          ) {
+            throw new Error('Downloaded track failed SHA-256 integrity verification.');
+          }
+        }
+      }
+
+      this.state = CACHE_STAGE_STATES.DECODING;
+      this.progressPct = initialPct;
+      await onProgress?.(initialPct, CACHE_STAGE_STATES.DECODING);
+
       this.cachedTrackUris.set(String(track.id), resolvedUri);
       await onPrepared?.(resolvedUri, result);
 
@@ -219,6 +247,7 @@ export class TrackCacheManager {
     this.progressPct = 0;
     this.thresholdReached = false;
     this.isCompleted = false;
+    this.sha256 = '';
     this.errorMessage = '';
     if (typeof this.cacheBackend.clearSessionCache === 'function') {
       this.cacheBackend.clearSessionCache().catch(() => {});
