@@ -34,6 +34,7 @@ export class PlaybackTimelineScheduler {
     this.customNowProvider = nowProvider;
     this.pendingTimer = null;
     this.lastLeadTimeMs = 0;
+    this.sessionEpoch = 0;
   }
 
   getNowMs() {
@@ -56,11 +57,28 @@ export class PlaybackTimelineScheduler {
     );
     const leadTimeMs = Math.min(this.policy.maxLeadMs, Math.max(this.policy.minLeadMs, rawLead));
     this.lastLeadTimeMs = leadTimeMs;
+    this.sessionEpoch += 1;
     const targetHostStartEpochMs = this.getNowMs() + leadTimeMs;
     return {
       targetHostStartEpochMs,
+      targetHostStartNs: Math.round(targetHostStartEpochMs * 1e6),
       startAtHostMs: targetHostStartEpochMs,
       leadTimeMs,
+      sessionEpoch: this.sessionEpoch,
+    };
+  }
+
+  /**
+   * Future scheduled Host control instant for pause, resume, and seek commands.
+   */
+  planHostControl({ leadMs = SYNC_CONFIG.controlScheduleLeadMs || 260 } = {}) {
+    const safeLead = Math.max(60, Math.min(this.policy.maxLeadMs || 1500, Number(leadMs) || 260));
+    const targetHostExecuteEpochMs = this.getNowMs() + safeLead;
+    return {
+      targetHostExecuteEpochMs,
+      targetHostExecuteNs: Math.round(targetHostExecuteEpochMs * 1e6),
+      leadTimeMs: safeLead,
+      sessionEpoch: Math.max(1, this.sessionEpoch),
     };
   }
 
@@ -119,6 +137,10 @@ export class PlaybackTimelineScheduler {
       typeof this.clockSync.hasConverged === 'function'
         ? this.clockSync.hasConverged()
         : (this.clockSync.sampleCount || 0) > 0;
+    const clockConfidence =
+      typeof this.clockSync.hasConfidence === 'function'
+        ? this.clockSync.hasConfidence()
+        : converged;
 
     let targetLocalStartEpochMs;
     if (converged) {
@@ -181,6 +203,7 @@ export class PlaybackTimelineScheduler {
         startPositionSec: clampPosMs(anchorPositionMs) / 1000,
         lateByMs: 0,
         outputLatencyMs: resolvedLatencyMs,
+        clockConfidence,
       };
     }
 
@@ -229,5 +252,6 @@ export class PlaybackTimelineScheduler {
   reset() {
     this.cancelScheduled();
     this.lastLeadTimeMs = 0;
+    this.sessionEpoch = 0;
   }
 }

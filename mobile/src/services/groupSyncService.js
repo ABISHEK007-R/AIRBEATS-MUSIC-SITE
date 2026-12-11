@@ -800,8 +800,9 @@ export class GroupSyncEngine {
       this.barrierTimeoutTimer = null;
     }
 
-    const { startAtHostMs: startAt, leadTimeMs } = this.getScheduledStartPlan();
-    this.recordDiagnosticLog('START', `Scheduled start in ${leadTimeMs}ms for "${this.lastActiveTrack?.title || 'track'}"`);
+    const startPlan = this.getScheduledStartPlan();
+    const { startAtHostMs: startAt, leadTimeMs, sessionEpoch } = startPlan;
+    this.recordDiagnosticLog('START', `Scheduled start in ${leadTimeMs}ms (epoch ${sessionEpoch}) for "${this.lastActiveTrack?.title || 'track'}"`);
     if (this.nowPlaying) {
       this.nowPlaying = { ...this.nowPlaying, stateLabel: 'PLAYING' };
     }
@@ -826,12 +827,16 @@ export class GroupSyncEngine {
     const isTestImpulse = this.lastActiveTrack?.externalSource === 'TEST_IMPULSE';
     const hostSentEpochMs = this.clockSync.getLocalMonotonicMs();
     const startPkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_START, {
+      trackId: String(this.lastActiveTrack?.id || ''),
       track: this.lastActiveTrack,
       trackSha256: this.hostTrackSha256 || this.trackCache.getSnapshot().sha256 || '',
       isTestImpulse,
       stageSeq: seq,
+      sessionEpoch,
+      startPositionMs: 0,
       anchorPositionMs: 0,
       hostEpochMs: startAt,
+      hostStartTimeNs: Math.round(startAt * 1e6),
       hostSentEpochMs,
       targetStartEpochMs: startAt,
       leadTimeMs,
@@ -889,7 +894,7 @@ export class GroupSyncEngine {
     await this.evaluateHostBarrier(this.stageSeq, true);
   }
 
-  async broadcastHostPlayState({ track, isPlaying, positionSec }) {
+  async scheduleHostPlayState({ track, isPlaying, positionSec }) {
     if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
     const type = isPlaying ? SYNC_PACKET_TYPES.SYNC_PLAY : SYNC_PACKET_TYPES.SYNC_PAUSE;
     const leanTrack = this.compactSyncTrack(track || this.lastActiveTrack);
@@ -901,31 +906,99 @@ export class GroupSyncEngine {
     if (live?.outputLatencyMs) {
       this.outputLatency.updateLiveMeasuredLatency(live.outputLatencyMs, true);
     }
+    const hostLatMs = this.outputLatency.getTotalOutputLatencyMs();
     const rawPosMs = Math.max(0, Math.round(((live?.positionSec ?? positionSec) || 0) * 1000));
-    const hostAudiblePosMs = Math.max(0, rawPosMs - this.outputLatency.getTotalOutputLatencyMs());
+    const peers = Array.from(this.connectedPeers.values());
+    const maxP95 = peers.reduce((m, p) => Math.max(m, p.p95RttMs || p.rttMs || 0), 12);
+    const controlLeadMs = Math.min(
+      SYNC_CONFIG.leadMaxMs || 1500,
+      Math.max(SYNC_CONFIG.controlScheduleLeadMs || 260, Math.round(maxP95 * 4 + hostLatMs + 80))
+    );
+    const ctrlPlan = this.timelineScheduler.planHostControl({ leadMs: controlLeadMs });
+    const targetExecHostMs = ctrlPlan.targetHostExecuteEpochMs;
     const hostMonoNow = live?.sampleEpochMs || this.clockSync.getLocalMonotonicMs();
+    const elapsedToExecMs = Math.max(0, targetExecHostMs - hostMonoNow);
+    const hostAudibleAnchorMs = isPlaying
+      ? Math.max(0, rawPosMs - hostLatMs)
+      : Math.max(0, rawPosMs + elapsedToExecMs - hostLatMs);
+
     const pkt = this.security.signPacket(type, {
+      trackId: String(leanTrack?.id || ''),
       track: leanTrack,
       isTestImpulse: leanTrack?.externalSource === 'TEST_IMPULSE',
       stageSeq: this.stageSeq,
-      anchorPositionMs: hostAudiblePosMs,
-      hostEpochMs: hostMonoNow,
+      sessionEpoch: ctrlPlan.sessionEpoch,
+      anchorPositionMs: hostAudibleAnchorMs,
+      targetStartEpochMs: targetExecHostMs,
+      hostStartTimeNs: ctrlPlan.targetHostExecuteNs,
+      hostEpochMs: targetExecHostMs,
       hostSentEpochMs: hostMonoNow,
+      leadTimeMs: controlLeadMs,
     });
     await this.getTransport().broadcastPacket(pkt).catch(() => {});
+
+    const armLocalMs = targetExecHostMs - hostLatMs;
+    const delayMs = Math.max(0, Math.round(armLocalMs - this.clockSync.getLocalMonotonicMs()));
+    if (isPlaying) {
+      await this.playerCallbacks?.onSyncScheduleResume?.({
+        seekSec: rawPosMs / 1000,
+        armMonoMs: armLocalMs,
+        delayMs,
+      });
+    } else {
+      await this.playerCallbacks?.onSyncSchedulePause?.({
+        seekSec: (rawPosMs + elapsedToExecMs) / 1000,
+        delayMs,
+      });
+    }
+  }
+
+  async broadcastHostPlayState(args) {
+    return this.scheduleHostPlayState(args);
+  }
+
+  async scheduleHostSeek(positionSec, currentlyPlaying = null) {
+    if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
+    const live = await this.playerCallbacks?.getLivePlaybackState?.().catch(() => null);
+    if (live?.outputLatencyMs) {
+      this.outputLatency.updateLiveMeasuredLatency(live.outputLatencyMs, true);
+    }
+    const hostLatMs = this.outputLatency.getTotalOutputLatencyMs();
+    const isPlayingNow =
+      currentlyPlaying === null ? Boolean(live?.isPlaying) : Boolean(currentlyPlaying);
+    const peers = Array.from(this.connectedPeers.values());
+    const maxP95 = peers.reduce((m, p) => Math.max(m, p.p95RttMs || p.rttMs || 0), 12);
+    const controlLeadMs = Math.min(
+      SYNC_CONFIG.leadMaxMs || 1500,
+      Math.max(SYNC_CONFIG.controlScheduleLeadMs || 260, Math.round(maxP95 * 4 + hostLatMs + 80))
+    );
+    const ctrlPlan = this.timelineScheduler.planHostControl({ leadMs: controlLeadMs });
+    const targetExecHostMs = ctrlPlan.targetHostExecuteEpochMs;
+    const audibleMs = Math.max(0, Math.round((positionSec || 0) * 1000 - hostLatMs));
+    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_SEEK, {
+      sessionEpoch: ctrlPlan.sessionEpoch,
+      anchorPositionMs: audibleMs,
+      targetStartEpochMs: targetExecHostMs,
+      hostStartTimeNs: ctrlPlan.targetHostExecuteNs,
+      hostEpochMs: targetExecHostMs,
+      hostSentEpochMs: this.clockSync.getLocalMonotonicMs(),
+      isPlaying: isPlayingNow,
+      leadTimeMs: controlLeadMs,
+    });
+    await this.getTransport().broadcastPacket(pkt).catch(() => {});
+
+    const armLocalMs = targetExecHostMs - hostLatMs;
+    const delayMs = Math.max(0, Math.round(armLocalMs - this.clockSync.getLocalMonotonicMs()));
+    await this.playerCallbacks?.onSyncScheduleSeek?.({
+      seekSec: Math.max(0, Number(positionSec) || 0),
+      isPlaying: isPlayingNow,
+      armMonoMs: armLocalMs,
+      delayMs,
+    });
   }
 
   async broadcastHostSeek(positionSec) {
-    if (this.status !== 'HOSTING' || this.connectedPeers.size === 0) return;
-    const audibleMs = Math.max(
-      0,
-      Math.round((positionSec || 0) * 1000 - this.outputLatency.getTotalOutputLatencyMs())
-    );
-    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_SEEK, {
-      anchorPositionMs: audibleMs,
-      hostEpochMs: this.clockSync.getLocalMonotonicMs(),
-    });
-    await this.getTransport().broadcastPacket(pkt).catch(() => {});
+    return this.scheduleHostSeek(positionSec);
   }
 
   async broadcastHostHeartbeat() {
@@ -1439,25 +1512,29 @@ export class GroupSyncEngine {
         this.outputLatency.updateLiveMeasuredLatency(liveTele.outputLatencyMs, true);
       }
       this.isPreparingClientTrack = false;
-      const cacheSnap = this.trackCache.getSnapshot();
-      const readyPct = isTestImpulse
-        ? 100
-        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 30, cacheSnap.downloadPct || this.localSyncStatus.downloadPct || 30);
-      await this.sendClientProgress(hostAddress, track.id, readyPct, DEVICE_READY_STATES.READY, '', true);
-
-      // Give native UDP/TCP clock sync a brief max 250ms window if zero samples have arrived yet
-      if (!this.clockSync.hasConverged()) {
-        const deadlineMs = Date.now() + 250;
+      // Gate scheduling until clock confidence unlocks (std-dev < 2ms, >= 6 clean UDP samples) up to max gate cap
+      const checkConfident = () =>
+        typeof this.clockSync.hasConfidence === 'function'
+          ? this.clockSync.hasConfidence()
+          : this.clockSync.hasConverged();
+      if (!checkConfident()) {
+        const deadlineMs = Date.now() + Math.max(250, SYNC_CONFIG.clockConfidenceGateMaxWaitMs || 1200);
         while (
-          !this.clockSync.hasConverged() &&
+          !checkConfident() &&
           Date.now() < deadlineMs &&
           this.status === 'CONNECTED' &&
           this.stageSeq === seq
         ) {
-          await new Promise((r) => setTimeout(r, 25));
+          await new Promise((r) => setTimeout(r, 30));
         }
       }
       if (this.status !== 'CONNECTED' || this.stageSeq !== seq) return;
+
+      const cacheSnap = this.trackCache.getSnapshot();
+      const readyPct = isTestImpulse
+        ? 100
+        : Math.max(SYNC_CONFIG.syncStartThresholdPct || 100, cacheSnap.downloadPct || this.localSyncStatus.downloadPct || 100);
+      await this.sendClientProgress(hostAddress, track.id, readyPct, DEVICE_READY_STATES.READY, '', true);
 
       const deferred = this.deferredStartPayload;
       if (deferred && String(deferred.track?.id) === String(track.id)) {
@@ -1707,16 +1784,32 @@ export class GroupSyncEngine {
           }
         }
       } else {
-        await this.playerCallbacks?.onSyncSetPlaying?.(true);
-        const evalRes = this.driftController.evaluate({
-          anchorPositionMs: pkt.payload.anchorPositionMs || 0,
-          hostEpochMs: pkt.payload.hostEpochMs || recvEpochMs,
-          actualPositionMs: (localState.positionSec || 0) * 1000,
-          outputLatencyMs: this.outputLatency.getTotalOutputLatencyMs(),
-          isBuffering: Boolean(localState.isBuffering),
-          nowLocalMs: localState.sampleEpochMs || this.clockSync.getLocalMonotonicMs(),
-        });
-        await this.applyClientDriftResult(evalRes, track.id, hostAddress);
+        const execPlan = pkt.payload.targetStartEpochMs
+          ? this.timelineScheduler.resolveExecutionPlan({
+              targetHostStartEpochMs: pkt.payload.targetStartEpochMs,
+              hostSentEpochMs: pkt.payload.hostSentEpochMs ?? null,
+              anchorPositionMs: pkt.payload.anchorPositionMs || 0,
+              durationMs: Number(track.durationMs) || 0,
+            })
+          : null;
+        if (execPlan) {
+          await this.playerCallbacks?.onSyncScheduleResume?.({
+            seekSec: execPlan.startPositionSec,
+            armMonoMs: execPlan.armMonoMs,
+            delayMs: execPlan.waitMs,
+          });
+        } else {
+          await this.playerCallbacks?.onSyncSetPlaying?.(true);
+          const evalRes = this.driftController.evaluate({
+            anchorPositionMs: pkt.payload.anchorPositionMs || 0,
+            hostEpochMs: pkt.payload.hostEpochMs || recvEpochMs,
+            actualPositionMs: (localState.positionSec || 0) * 1000,
+            outputLatencyMs: this.outputLatency.getTotalOutputLatencyMs(),
+            isBuffering: Boolean(localState.isBuffering),
+            nowLocalMs: localState.sampleEpochMs || this.clockSync.getLocalMonotonicMs(),
+          });
+          await this.applyClientDriftResult(evalRes, track.id, hostAddress);
+        }
       }
       return;
     }
@@ -1731,7 +1824,27 @@ export class GroupSyncEngine {
       }
       this.activeSyncRate = 1.0;
       await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
-      await this.playerCallbacks?.onSyncSetPlaying?.(false);
+      const localLatMs = this.outputLatency.getTotalOutputLatencyMs();
+      const targetFreezeSec =
+        Number.isFinite(Number(pkt.payload?.anchorPositionMs))
+          ? Math.max(0, (Number(pkt.payload.anchorPositionMs) + localLatMs) / 1000)
+          : null;
+      if (pkt.payload?.targetStartEpochMs && this.playerCallbacks?.onSyncSchedulePause) {
+        const execPlan = this.timelineScheduler.resolveExecutionPlan({
+          targetHostStartEpochMs: pkt.payload.targetStartEpochMs,
+          hostSentEpochMs: pkt.payload.hostSentEpochMs ?? null,
+          anchorPositionMs: Number(pkt.payload.anchorPositionMs) || 0,
+        });
+        await this.playerCallbacks.onSyncSchedulePause({
+          seekSec: targetFreezeSec,
+          delayMs: execPlan.waitMs,
+        });
+      } else {
+        await this.playerCallbacks?.onSyncSetPlaying?.(false);
+        if (targetFreezeSec !== null) {
+          await this.playerCallbacks?.onSyncSeek?.(targetFreezeSec).catch(() => {});
+        }
+      }
       this.emitUiSnapshot();
       return;
     }
@@ -1740,11 +1853,26 @@ export class GroupSyncEngine {
       const targetAudibleSec = Math.max(0, (pkt.payload?.anchorPositionMs || 0) / 1000);
       const localWriteSec =
         targetAudibleSec + this.outputLatency.getTotalOutputLatencyMs() / 1000;
-      const rttLeadSec = Math.min(0.05, (this.clockSync.getRttMs() || 10) / 2000);
       this.activeSyncRate = 1.0;
       await this.playerCallbacks?.onSyncRateAdjust?.(1.0);
-      await this.playerCallbacks?.onSyncSeek?.(localWriteSec + rttLeadSec);
-      this.recordDiagnosticLog('SEEK', `Host seek -> ${(localWriteSec + rttLeadSec).toFixed(2)}s`);
+      if (pkt.payload?.targetStartEpochMs && this.playerCallbacks?.onSyncScheduleSeek) {
+        const execPlan = this.timelineScheduler.resolveExecutionPlan({
+          targetHostStartEpochMs: pkt.payload.targetStartEpochMs,
+          hostSentEpochMs: pkt.payload.hostSentEpochMs ?? null,
+          anchorPositionMs: pkt.payload.anchorPositionMs || 0,
+        });
+        await this.playerCallbacks.onSyncScheduleSeek({
+          seekSec: localWriteSec,
+          isPlaying: Boolean(pkt.payload.isPlaying),
+          armMonoMs: execPlan.armMonoMs,
+          delayMs: execPlan.waitMs,
+        });
+        this.recordDiagnosticLog('SEEK', `Scheduled seek -> ${localWriteSec.toFixed(2)}s (wait ${execPlan.waitMs}ms)`);
+      } else {
+        const rttLeadSec = Math.min(0.05, (this.clockSync.getRttMs() || 10) / 2000);
+        await this.playerCallbacks?.onSyncSeek?.(localWriteSec + rttLeadSec);
+        this.recordDiagnosticLog('SEEK', `Host seek -> ${(localWriteSec + rttLeadSec).toFixed(2)}s`);
+      }
       return;
     }
 

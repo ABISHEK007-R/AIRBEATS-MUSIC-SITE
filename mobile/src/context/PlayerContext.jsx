@@ -659,6 +659,82 @@ export function PlayerProvider({ children }) {
         const nextState = await audioManager.setPlaying(Boolean(shouldPlay));
         setIsPlaying(Boolean(nextState));
       },
+      onSyncScheduleResume: async ({ seekSec = 0, armMonoMs = null, delayMs = 0 } = {}) => {
+        clearSyncScheduleTimer();
+        const reqSeq = playRequestSeqRef.current;
+        if (audioManager.usingNativeOboe && Number.isFinite(armMonoMs)) {
+          const wait = Math.max(0, Math.round(Number(delayMs) || 0));
+          const ok = await audioManager.scheduleNativeStart(armMonoMs, Math.max(0, seekSec * 1000));
+          if (ok) {
+            syncScheduleTimerRef.current = setTimeout(() => {
+              if (reqSeq === playRequestSeqRef.current) setIsPlaying(true);
+            }, wait);
+            return;
+          }
+        }
+        const wait = Math.max(0, Math.round(Number(delayMs) || 0));
+        if (seekSec > 0.05) {
+          lastSeekTsRef.current = Date.now();
+          await audioManager.seekToSeconds(seekSec).catch(() => {});
+        }
+        syncScheduleTimerRef.current = setTimeout(async () => {
+          if (reqSeq !== playRequestSeqRef.current) return;
+          const nextState = await audioManager.setPlaying(true).catch(() => false);
+          setIsPlaying(Boolean(nextState));
+        }, wait);
+      },
+      onSyncSchedulePause: async ({ seekSec = null, delayMs = 0 } = {}) => {
+        clearSyncScheduleTimer();
+        const reqSeq = playRequestSeqRef.current;
+        const wait = Math.max(0, Math.round(Number(delayMs) || 0));
+        const runPause = async () => {
+          if (reqSeq !== playRequestSeqRef.current) return;
+          await audioManager.setPlaying(false).catch(() => {});
+          setIsPlaying(false);
+          if (Number.isFinite(Number(seekSec))) {
+            lastSeekTsRef.current = Date.now();
+            setProgressState((prev) => ({ ...prev, positionSec: Number(seekSec) }));
+            await audioManager.seekToSeconds(Number(seekSec)).catch(() => {});
+          }
+        };
+        if (wait <= 6) {
+          await runPause();
+        } else {
+          syncScheduleTimerRef.current = setTimeout(() => {
+            runPause().catch(() => {});
+          }, wait);
+        }
+      },
+      onSyncScheduleSeek: async ({ seekSec = 0, isPlaying: shouldPlay = false, armMonoMs = null, delayMs = 0 } = {}) => {
+        clearSyncScheduleTimer();
+        const reqSeq = playRequestSeqRef.current;
+        const targetSec = Math.max(0, Number(seekSec) || 0);
+        if (shouldPlay && audioManager.usingNativeOboe && Number.isFinite(armMonoMs)) {
+          const ok = await audioManager.scheduleNativeStart(armMonoMs, targetSec * 1000);
+          if (ok) {
+            lastSeekTsRef.current = Date.now();
+            setProgressState((prev) => ({ ...prev, positionSec: targetSec }));
+            syncScheduleTimerRef.current = setTimeout(() => {
+              if (reqSeq === playRequestSeqRef.current) setIsPlaying(true);
+            }, Math.max(0, Math.round(Number(delayMs) || 0)));
+            return;
+          }
+        }
+        const wait = Math.max(0, Math.round(Number(delayMs) || 0));
+        const runSeek = async () => {
+          if (reqSeq !== playRequestSeqRef.current) return;
+          lastSeekTsRef.current = Date.now();
+          setProgressState((prev) => ({ ...prev, positionSec: targetSec }));
+          await audioManager.seekToSeconds(targetSec).catch(() => {});
+        };
+        if (wait <= 6) {
+          await runSeek();
+        } else {
+          syncScheduleTimerRef.current = setTimeout(() => {
+            runSeek().catch(() => {});
+          }, wait);
+        }
+      },
       onSyncSeek: async (seekSec) => {
         lastSeekTsRef.current = Date.now();
         setProgressState((prev) => ({ ...prev, positionSec: seekSec }));
@@ -836,26 +912,29 @@ export function PlayerProvider({ children }) {
   const togglePlayPause = useCallback(async () => {
     if (guardListenerManualAction()) return;
     if (!currentTrack) return;
-    const nextState = await audioManager.togglePlayPause(isPlaying);
-    setIsPlaying(nextState);
-    if (groupSyncService.status === 'HOSTING') {
-      groupSyncService.broadcastHostPlayState({
+    const nextPlay = !isPlaying;
+    if (groupSyncService.status === 'HOSTING' && groupSyncService.connectedPeers.size > 0) {
+      await groupSyncService.scheduleHostPlayState({
         track: currentTrack,
-        isPlaying: nextState,
+        isPlaying: nextPlay,
         positionSec: progressRef.current.positionSec,
       });
+      return;
     }
+    const nextState = await audioManager.togglePlayPause(isPlaying);
+    setIsPlaying(nextState);
   }, [currentTrack, isPlaying, guardListenerManualAction]);
 
   const seekTo = useCallback(async (seconds) => {
     if (guardListenerManualAction()) return;
     const clamped = Math.max(0, Number(seconds) || 0);
+    if (groupSyncService.status === 'HOSTING' && groupSyncService.connectedPeers.size > 0) {
+      await groupSyncService.scheduleHostSeek(clamped, isPlayingRef.current);
+      return;
+    }
     lastSeekTsRef.current = Date.now();
     setProgressState((prev) => ({ ...prev, positionSec: clamped }));
     await audioManager.seekToSeconds(clamped);
-    if (groupSyncService.status === 'HOSTING') {
-      groupSyncService.broadcastHostSeek(clamped);
-    }
   }, [guardListenerManualAction]);
 
   const playerValue = useMemo(
