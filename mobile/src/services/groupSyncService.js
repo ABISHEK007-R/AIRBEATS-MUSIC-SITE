@@ -303,8 +303,10 @@ export class GroupSyncEngine {
           this.broadcastHostRoster(true).catch(() => {});
           this.broadcastHostHeartbeat().catch(() => {});
         } else if (this.status === 'CONNECTED') {
+          this.pendingForegroundHardResync = true;
           this.requestHostSyncState().catch(() => {});
         } else if (this.status === 'RECONNECTING' && this.lastJoinParams && !this.explicitStopRequested) {
+          this.pendingForegroundHardResync = true;
           this.attemptClientReconnect();
         }
       });
@@ -1638,8 +1640,8 @@ export class GroupSyncEngine {
         this.recordDiagnosticLog(
           nextRate === 1.0 ? 'LOCK' : 'TRIM',
           nextRate === 1.0
-            ? `Inside +/-30ms deadband (drift ${evalRes.driftMs}ms) -> 1.0x`
-            : `Rate trim ${nextRate.toFixed(3)}x (drift ${evalRes.driftMs}ms)`
+            ? `Settled inside <=${SYNC_CONFIG.hysteresisStopMs}ms hysteresis (drift ${evalRes.driftMs}ms) -> 1.0x`
+            : `PI trim ${nextRate.toFixed(4)}x (drift ${evalRes.driftMs}ms)`
         );
       }
     }
@@ -1927,13 +1929,15 @@ export class GroupSyncEngine {
       }
 
       if (pkt.payload.isPlaying) {
+        const fgRecovery = Boolean(this.pendingForegroundHardResync);
+        this.pendingForegroundHardResync = false;
         const evalRes = this.driftController.evaluate({
           anchorPositionMs: pkt.payload.anchorPositionMs || 0,
           hostEpochMs: pkt.payload.hostEpochMs || recvEpochMs,
           actualPositionMs: (localState.positionSec || 0) * 1000,
           outputLatencyMs: this.outputLatency.getTotalOutputLatencyMs(),
           isBuffering,
-          forceHardResync: recoveredFromBuffering || resumedFromPause,
+          forceHardResync: recoveredFromBuffering || resumedFromPause || fgRecovery,
           nowLocalMs: localState.sampleEpochMs || this.clockSync.getLocalMonotonicMs(),
         });
         await this.applyClientDriftResult(evalRes, track.id, hostAddress);

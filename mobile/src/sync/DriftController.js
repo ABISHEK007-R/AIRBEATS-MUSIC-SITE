@@ -113,7 +113,7 @@ export class DriftController {
 
     const cooldownOk = nowLocalMs - this.lastSeekTs >= this.policy.seekCooldownMs;
 
-    // 1. Hard seek: |filteredDrift| > 50 ms OR explicit recovery (seek using raw sample immediately on recovery)
+    // 1. Hard seek: |filteredDrift| > 40 ms OR explicit recovery (buffering/pause/app foreground)
     const hardCheckAbs = forceHardResync ? Math.abs(rawDriftMs) : absFiltered;
     if ((hardCheckAbs > this.policy.hardSeekThresholdMs || forceHardResync) && cooldownOk) {
       this.lastSeekTs = nowLocalMs;
