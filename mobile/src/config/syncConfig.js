@@ -23,9 +23,9 @@ export const SYNC_CONFIG = {
   hardSeekThresholdMs: 40,            // Hard seek when |filteredDrift| > 40 ms or after buffering/pause/foreground recovery
   minTrimRate: 0.995,                 // -0.5% playback rate floor (~ -8.6 cents, pitch-imperceptible)
   maxTrimRate: 1.005,                 // +0.5% playback rate ceiling (~ +8.6 cents)
-  piProportionalGain: 0.00024,        // Proportional trim gain per ms of filtered drift
-  piIntegralGain: 0.00004,            // Integral trim gain cancelling persistent clock/oscillator skew
-  rateSlewPerStepMax: 0.0012,         // Max rate delta per evaluation cycle to avoid pitch flutter/oscillation
+  piProportionalGain: 0.00032,        // Proportional trim gain per ms of filtered drift
+  piIntegralGain: 0.000045,           // Integral trim gain cancelling persistent clock/oscillator skew
+  rateSlewPerStepMax: 0.0018,         // Max rate delta per evaluation cycle to avoid pitch flutter/oscillation
   driftMedianWindowSize: 5,           // Median filter window length over raw position readings
   driftEmaAlpha: 0.6,                 // Secondary EMA smoothing weight applied after median filter
   driftEvalIntervalMs: 250,           // Continuous drift evaluation cadence per device (within 250-500 ms target)
@@ -50,8 +50,8 @@ export const SYNC_CONFIG = {
   clockConfidenceStdDevMaxMs: 2.0,    // Required offset standard deviation (ms) for scheduling confidence gate
   clockMinConfidenceSamples: 6,       // Minimum clean samples required before clock confidence unlocks scheduling
   clockConfidenceGateMaxWaitMs: 1200, // Upper wait cap before proceeding on noisy Wi-Fi networks
-  clockOffsetEmaAlpha: 0.28,          // Alpha gain for smoothed clock offset prediction
-  clockSkewEmaAlpha: 0.14,            // Beta gain for linear-regression crystal skew estimation (ppm)
+  clockOffsetEmaAlpha: 0.34,          // Alpha gain for smoothed clock offset prediction
+  clockSkewEmaAlpha: 0.42,            // Beta gain for linear-regression crystal skew estimation (ppm)
   maxSkewPpm: 500,                    // Physical clock drift sanity clamp (+/-500 ppm)
 
   // Adaptive Host PlaybackScheduler lead & control scheduling

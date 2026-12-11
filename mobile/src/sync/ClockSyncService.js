@@ -99,9 +99,34 @@ export class ClockSyncService {
       this.bestRttMs = rtt;
     }
 
-    this.samples.push({ rtt, offset: rawOffset, tLocal: sampleLocalMidMs });
-    if (this.samples.length > this.policy.maxWindowSamples) {
-      this.samples.shift();
+    const windowBestBefore =
+      this.samples.length > 0
+        ? this.samples.reduce((m, s) => Math.min(m, s.rtt), Number.MAX_SAFE_INTEGER)
+        : rtt;
+    const spikeThreshold =
+      this.acceptedSampleCount >= 3 && windowBestBefore > 0
+        ? windowBestBefore * (this.policy.maxRttMultiplier || 2.0)
+        : Number.MAX_SAFE_INTEGER;
+    const isExtremeSpike = this.samples.length >= 2 && rtt > spikeThreshold;
+
+    // Keep sliding window clean: do not let extreme (>2x bestRtt) spikes evict clean baseline pings,
+    // and compress dense initial-burst (>1.5s old) samples so ongoing refreshes keep sliding cleanly.
+    if (!isExtremeSpike || this.samples.length < 4) {
+      this.samples.push({ rtt, offset: rawOffset, tLocal: sampleLocalMidMs });
+      if (this.samples.length > 16) {
+        const denseIdx = this.samples.findIndex(
+          (s, i) =>
+            i + 1 < this.samples.length &&
+            sampleLocalMidMs - s.tLocal > 5000 &&
+            Math.abs(this.samples[i + 1].tLocal - s.tLocal) < 120
+        );
+        if (denseIdx >= 0) {
+          this.samples.splice(denseIdx, 1);
+        }
+      }
+      if (this.samples.length > this.policy.maxWindowSamples) {
+        this.samples.shift();
+      }
     }
 
     const rttsAsc = this.samples.map((s) => s.rtt).sort((a, b) => a - b);
@@ -109,7 +134,7 @@ export class ClockSyncService {
     this.p75RttMs = computePercentile(rttsAsc, 0.75);
     this.p95RttMs = computePercentile(rttsAsc, 0.95);
 
-    // Min-RTT selection: take the lowest-RTT 25% of samples (at least 2 samples once >= 2)
+    // Min-RTT selection: take the lowest-RTT 25% of clean samples (at least 2 samples once >= 2)
     const minK = Math.max(
       Math.min(this.samples.length, 2),
       Math.ceil(this.samples.length * this.policy.minRttFraction)
@@ -117,14 +142,7 @@ export class ClockSyncService {
     const lowestSamples = [...this.samples]
       .sort((a, b) => a.rtt - b.rtt)
       .slice(0, minK);
-    // Reject asymmetric / spiky samples where RTT > 2x best observed RTT (after warm baseline)
-    const asymmetricFloor =
-      this.acceptedSampleCount >= 3 && this.bestRttMs > 0
-        ? this.bestRttMs * (this.policy.maxRttMultiplier || 2.0)
-        : Number.MAX_SAFE_INTEGER;
-    const cutoffRtt = Math.min(lowestSamples[lowestSamples.length - 1]?.rtt ?? rtt, asymmetricFloor);
-    const isExtremeSpike =
-      this.samples.length >= 2 && rtt > asymmetricFloor;
+    const cutoffRtt = lowestSamples[lowestSamples.length - 1]?.rtt ?? rtt;
     const isSelectedClean =
       !isExtremeSpike && (this.samples.length <= 2 || rtt <= cutoffRtt + 0.5);
 
@@ -164,7 +182,7 @@ export class ClockSyncService {
       this.clockOffsetMs = rawOffset;
       this.lastFilterLocalMs = sampleLocalMidMs;
       this.rttMs = Math.round(cleanRttMean * 10) / 10;
-    } else if (isSelectedClean) {
+    } else if (isSelectedClean || sampleLocalMidMs - this.lastFilterLocalMs >= 3000) {
       const dtMs = Math.max(0, sampleLocalMidMs - this.lastFilterLocalMs);
       const predictedOffset =
         this.clockOffsetMs + (this.skewPpm * 1e-6) * dtMs;
@@ -174,16 +192,17 @@ export class ClockSyncService {
       this.clockOffsetMs = predictedOffset + alpha * innovation;
       this.lastFilterLocalMs = sampleLocalMidMs;
 
-      // Update skew (ppm) from weighted linear fit over clean lowest-RTT window when time span >= 800 ms
+      // Only run linear-regression skew estimation over lowest-RTT clean samples spanning >= 22 s
+      // so short-window jitter spikes never inject bogus negative/positive slopes.
       const timeSorted = [...lowestSamples].sort((a, b) => a.tLocal - b.tLocal);
       const spanMs =
-        timeSorted.length >= 3
+        timeSorted.length >= 6
           ? timeSorted[timeSorted.length - 1].tLocal - timeSorted[0].tLocal
           : 0;
-      if (spanMs >= 800) {
+      if (spanMs >= 22000) {
         const slopePpm = this.estimateWindowSlopePpm(timeSorted);
         if (slopePpm !== null) {
-          const beta = this.policy.skewFilterAlpha;
+          const beta = Math.min(0.28, this.policy.skewFilterAlpha || 0.25);
           this.skewPpm = Math.max(
             -this.policy.maxSkewPpm,
             Math.min(this.policy.maxSkewPpm, this.skewPpm * (1 - beta) + slopePpm * beta)

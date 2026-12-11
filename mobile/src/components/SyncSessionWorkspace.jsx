@@ -129,6 +129,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
     pendingPeers,
     discoveredHosts,
     isScanning,
+    localSyncStatus,
     sessionDevices,
     nowPlaying,
     readySummary,
@@ -467,13 +468,18 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               <AcrylicCard style={styles.panel}>
                 <Text style={styles.panelTitle}>Broadcast Master Clock over Hotspot</Text>
                 <Text style={styles.panelCopy}>
-                  Enable Personal Hotspot so friends connect over local Wi-Fi. Devices start synced playback once everyone reaches {thresholdPct}% while the remaining 70% streams cleanly in background.
+                  {SYNC_CONFIG.progressiveDownloadEnabled
+                    ? `Enable Personal Hotspot so friends connect over local Wi-Fi. Devices start synced playback once everyone reaches ${thresholdPct}% while the remaining ${100 - thresholdPct}% caches in background.`
+                    : 'Enable Personal Hotspot (prefer 5 GHz band in AP settings if supported) so listeners connect over local Wi-Fi. Tracks are SHA-256 verified and PCM-decoded before scheduled playback.'}
                 </Text>
 
                 <View style={styles.infoStrip}>
                   <Ionicons name="hardware-chip-outline" size={16} color={COLORS.primaryGlow} />
                   <Text style={styles.infoStripText}>
-                    Status: {netState?.hotspotActive ? 'Hotspot appears active' : 'Turn Hotspot ON before friends join'}
+                    Status:{' '}
+                    {netState?.hotspotActive
+                      ? `Hotspot active${netState?.supports5GhzBand ? ' • 5 GHz recommended for <5 ms jitter' : ''}`
+                      : `Turn Hotspot ON${netState?.supports5GhzBand ? ' (prefer 5 GHz AP band)' : ' before friends join'}`}
                   </Text>
                 </View>
 
@@ -520,7 +526,10 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 </View>
 
                 <Text style={styles.panelCopy} numberOfLines={1}>
-                  Wi-Fi: {netState?.wifiConnected ? `Connected (${netState.localIp || 'LAN'})` : 'Join the Host’s Hotspot Wi-Fi first.'}
+                  Wi-Fi:{' '}
+                  {netState?.wifiConnected
+                    ? `Connected (${netState.localIp || 'LAN'}${netState.is5GhzBand ? ' • 5 GHz' : netState.wifiFrequencyMhz ? ' • 2.4 GHz (5 GHz faster)' : ''})`
+                    : 'Join the Host’s Hotspot Wi-Fi first.'}
                 </Text>
 
                 <FluidPressable
@@ -677,7 +686,9 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 </View>
               ) : (
                 <Text style={styles.panelCopy}>
-                  Pick any song in Discover or Search. Sync starts at {thresholdPct}% and finishes caching the remaining 70% in the background.
+                  {SYNC_CONFIG.progressiveDownloadEnabled
+                    ? `Pick any song in Discover or Search. Sync starts at ${thresholdPct}% and finishes caching in background.`
+                    : 'Pick any song in Discover or Search. Full track SHA-256 verification and Oboe PCM decoding run before scheduled start.'}
                 </Text>
               )}
             </AcrylicCard>
@@ -809,7 +820,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 <Text style={styles.metricLabel}>RTT (δ)</Text>
                 <Text style={styles.telemetryVal}>{syncDiagnostics?.rttMs || 0} ms</Text>
                 <Text style={styles.telemetryHint}>
-                  Best {syncDiagnostics?.bestRttMs || 0} • P75 {syncDiagnostics?.p75RttMs || 0}
+                  Best {syncDiagnostics?.bestRttMs || 0} • P95 {syncDiagnostics?.p95RttMs || 0} ms
                 </Text>
               </View>
               <View style={styles.telemetryCard}>
@@ -818,7 +829,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   {isHosting ? '0 ms' : formatSignedMs(syncDiagnostics?.clockOffsetMs)}
                 </Text>
                 <Text style={styles.telemetryHint}>
-                  {syncDiagnostics?.acceptedSampleCount || 0}/{syncDiagnostics?.sampleCount || 0} clean
+                  Conf {Math.round((syncDiagnostics?.confidence || 0) * 100)}% • σ {syncDiagnostics?.offsetStdDevMs ?? 0}ms ({syncDiagnostics?.acceptedSampleCount || 0}/{syncDiagnostics?.sampleCount || 0})
                 </Text>
               </View>
               <View style={styles.telemetryCard}>
@@ -859,21 +870,21 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 </Text>
               </View>
               <View style={styles.telemetryCard}>
-                <Text style={styles.metricLabel}>AUDIO ENGINE</Text>
+                <Text style={styles.metricLabel}>ENGINE & CACHE</Text>
                 <Text style={styles.telemetryVal} numberOfLines={1}>
                   {getEngineLabel(activeEngineCode)}
                 </Text>
                 <Text style={styles.telemetryHint} numberOfLines={1}>
-                  {activeEngineCode}
+                  {localSyncStatus?.readyState || 'IDLE'} ({localSyncStatus?.downloadPct || 0}%)
                 </Text>
               </View>
               <View style={styles.telemetryCard}>
                 <Text style={styles.metricLabel}>CLOCK TRANSPORT</Text>
                 <Text style={styles.telemetryVal} numberOfLines={1}>
-                  {clockTransport === 'UDP_NATIVE' ? 'UDP Binary' : clockTransport === 'TCP_FALLBACK' ? 'TCP LAN' : 'Standby'}
+                  {clockTransport === 'UDP_NATIVE' ? 'UDP Binary' : 'Standby'}
                 </Text>
                 <Text style={styles.telemetryHint}>
-                  P95 {syncDiagnostics?.p95RttMs || 0}ms • {clockTransport}
+                  Lead {syncDiagnostics?.leadTimeMs || 0}ms • {clockTransport}
                 </Text>
               </View>
             </View>
