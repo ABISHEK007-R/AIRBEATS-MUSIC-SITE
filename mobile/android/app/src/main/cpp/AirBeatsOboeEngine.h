@@ -27,11 +27,12 @@ public:
   bool prewarm();
   bool scheduleStartAtMonoNs(int64_t targetMonoNs, double startPosMs);
   bool pause();
+  bool stop();
   bool seekToMs(double posMs);
   bool setPlaybackRate(double rate);
   void release();
 
-  void getTelemetry(double outValues[8]);
+  void getTelemetry(double outValues[11]);
   static int64_t getMonotonicNs();
 
   oboe::DataCallbackResult onAudioReady(
@@ -65,4 +66,7 @@ private:
   std::atomic<double> estimatedOutputLatencyMs_{28.0};
   std::atomic<bool> hasHardwareTimestamp_{false};
   std::atomic<int32_t> audioApiCode_{0}; // 1 = AAudio, 2 = OpenSLES
+  std::atomic<int64_t> lastHwFramePosition_{0};
+  std::atomic<int64_t> lastHwTimestampNs_{0};
+  std::atomic<int64_t> lastFramesWritten_{0};
 };

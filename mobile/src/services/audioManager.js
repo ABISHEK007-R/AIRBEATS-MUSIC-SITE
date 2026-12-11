@@ -608,9 +608,13 @@ class BackgroundAudioManager {
             isPlaying: Boolean(tele.isPlaying),
             isBuffering: false,
             positionSec: (tele.positionMs || 0) / 1000,
+            heardPositionSec: (tele.heardPositionMs || 0) / 1000,
             durationSec: dur,
             sampleEpochMs: tele.monotonicNowMs,
             outputLatencyMs: tele.outputLatencyMs,
+            hwFramePosition: tele.hwFramePosition ?? null,
+            hwTimestampMs: tele.hwTimestampMs ?? null,
+            framesWritten: tele.framesWritten ?? null,
             engineName: this.activeEngineName,
             playbackRate: tele.playbackRate,
           };

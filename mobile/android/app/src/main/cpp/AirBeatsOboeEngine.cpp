@@ -53,13 +53,15 @@ bool AirBeatsOboeEngine::loadPcm(
 bool AirBeatsOboeEngine::openAndStartSilentStreamLocked() {
   if (totalSourceFrames_ <= 0) return false;
 
+  // Open at the device-native sample rate (omitting setSampleRate) so Oboe uses FastMixer
+  // without forcing OS AudioFlinger resampling. Source rate mismatch is resampled lock-free
+  // inside onAudioReady().
   oboe::AudioStreamBuilder builder;
   builder.setDirection(oboe::Direction::Output)
       ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
       ->setSharingMode(oboe::SharingMode::Shared)
       ->setFormat(oboe::AudioFormat::I16)
       ->setChannelCount(2)
-      ->setSampleRate(sourceSampleRate_)
       ->setUsage(oboe::Usage::Media)
       ->setContentType(oboe::ContentType::Music)
       ->setDataCallback(this)
@@ -67,22 +69,8 @@ bool AirBeatsOboeEngine::openAndStartSilentStreamLocked() {
 
   oboe::Result openRes = builder.openStream(stream_);
   if (openRes != oboe::Result::OK || !stream_) {
-    // Fallback without pinning sample rate if HAL rejects source sample rate
-    oboe::AudioStreamBuilder fallbackBuilder;
-    fallbackBuilder.setDirection(oboe::Direction::Output)
-        ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-        ->setSharingMode(oboe::SharingMode::Shared)
-        ->setFormat(oboe::AudioFormat::I16)
-        ->setChannelCount(2)
-        ->setUsage(oboe::Usage::Media)
-        ->setContentType(oboe::ContentType::Music)
-        ->setDataCallback(this)
-        ->setErrorCallback(this);
-    openRes = fallbackBuilder.openStream(stream_);
-    if (openRes != oboe::Result::OK || !stream_) {
-      stream_.reset();
-      return false;
-    }
+    stream_.reset();
+    return false;
   }
 
   streamSampleRate_ = std::max(8000, stream_->getSampleRate());
@@ -154,6 +142,15 @@ bool AirBeatsOboeEngine::pause() {
   return true;
 }
 
+bool AirBeatsOboeEngine::stop() {
+  state_.store(static_cast<int32_t>(PlaybackState::PREPARED), std::memory_order_release);
+  scheduledStartMonoNs_.store(0, std::memory_order_release);
+  scheduledStartFrame_.store(0.0, std::memory_order_release);
+  readCursorFrames_.store(0.0, std::memory_order_release);
+  playbackRate_.store(1.0, std::memory_order_release);
+  return true;
+}
+
 bool AirBeatsOboeEngine::seekToMs(double posMs) {
   if (totalSourceFrames_ <= 0) return false;
   const double clampedMs = std::max(0.0, posMs);
@@ -191,6 +188,10 @@ void AirBeatsOboeEngine::updateLatencyEstimate(oboe::AudioStream* stream, int64_
   const int64_t framesWritten = stream->getFramesWritten();
   if (hwFrame < 0 || framesWritten <= hwFrame || hwTimeNs <= 0) return;
 
+  lastHwFramePosition_.store(hwFrame, std::memory_order_release);
+  lastHwTimestampNs_.store(hwTimeNs, std::memory_order_release);
+  lastFramesWritten_.store(framesWritten, std::memory_order_release);
+
   const double queuedMs =
       (static_cast<double>(framesWritten - hwFrame) / static_cast<double>(streamSampleRate_)) * 1000.0;
   const double ageMs = static_cast<double>(nowNs - hwTimeNs) * kMsPerNs;
@@ -206,7 +207,7 @@ void AirBeatsOboeEngine::updateLatencyEstimate(oboe::AudioStream* stream, int64_
   }
 }
 
-void AirBeatsOboeEngine::getTelemetry(double outValues[8]) {
+void AirBeatsOboeEngine::getTelemetry(double outValues[11]) {
   const int64_t nowNs = getMonotonicNs();
   const double cursor = readCursorFrames_.load(std::memory_order_acquire);
   const double posMs = sourceSampleRate_ > 0
@@ -225,6 +226,9 @@ void AirBeatsOboeEngine::getTelemetry(double outValues[8]) {
   outValues[5] = static_cast<double>(audioApiCode_.load(std::memory_order_acquire));
   outValues[6] = st == static_cast<int32_t>(PlaybackState::ENDED) ? 1.0 : 0.0;
   outValues[7] = durMs;
+  outValues[8] = static_cast<double>(lastHwFramePosition_.load(std::memory_order_acquire));
+  outValues[9] = static_cast<double>(lastHwTimestampNs_.load(std::memory_order_acquire)) * kMsPerNs;
+  outValues[10] = static_cast<double>(lastFramesWritten_.load(std::memory_order_acquire));
 }
 
 oboe::DataCallbackResult AirBeatsOboeEngine::onAudioReady(

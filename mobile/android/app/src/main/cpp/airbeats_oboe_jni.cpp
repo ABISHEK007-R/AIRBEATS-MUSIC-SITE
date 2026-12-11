@@ -51,6 +51,11 @@ Java_com_airbeats_mobile_AirBeatsOboeBridge_nativePause(JNIEnv*, jobject) {
 }
 
 JNIEXPORT jboolean JNICALL
+Java_com_airbeats_mobile_AirBeatsOboeBridge_nativeStop(JNIEnv*, jobject) {
+  return gEngine.stop() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_com_airbeats_mobile_AirBeatsOboeBridge_nativeSeekMs(JNIEnv*, jobject, jdouble posMs) {
   return gEngine.seekToMs(static_cast<double>(posMs)) ? JNI_TRUE : JNI_FALSE;
 }
@@ -62,11 +67,11 @@ Java_com_airbeats_mobile_AirBeatsOboeBridge_nativeSetRate(JNIEnv*, jobject, jdou
 
 JNIEXPORT jdoubleArray JNICALL
 Java_com_airbeats_mobile_AirBeatsOboeBridge_nativeGetTelemetry(JNIEnv* env, jobject) {
-  double vals[8] = {0.0};
+  double vals[11] = {0.0};
   gEngine.getTelemetry(vals);
-  jdoubleArray arr = env->NewDoubleArray(8);
+  jdoubleArray arr = env->NewDoubleArray(11);
   if (arr) {
-    env->SetDoubleArrayRegion(arr, 0, 8, vals);
+    env->SetDoubleArrayRegion(arr, 0, 11, vals);
   }
   return arr;
 }

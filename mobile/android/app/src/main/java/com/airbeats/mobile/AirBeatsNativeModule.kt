@@ -34,8 +34,10 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.security.MessageDigest
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -675,6 +677,15 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun stopNativeSync(promise: Promise) {
+    if (!AirBeatsOboeBridge.nativeLoaded) {
+      promise.resolve(false)
+      return
+    }
+    promise.resolve(AirBeatsOboeBridge.nativeStop())
+  }
+
+  @ReactMethod
   fun seekNativeSyncMs(posMs: Double, promise: Promise) {
     if (!AirBeatsOboeBridge.nativeLoaded) {
       promise.resolve(false)
@@ -700,20 +711,65 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
     }
     val tele = AirBeatsOboeBridge.nativeGetTelemetry()
     val stateCode = tele[0].toInt()
+    val posMs = tele[1]
+    val outLatMs = tele[3]
     val map = Arguments.createMap().apply {
       putInt("stateCode", stateCode)
       putBoolean("isPlaying", stateCode == 4)
       putBoolean("isArmed", stateCode == 3)
       putBoolean("isWarming", stateCode == 2)
       putBoolean("didFinish", tele[6] > 0.5)
-      putDouble("positionMs", tele[1])
+      putDouble("positionMs", posMs)
+      putDouble("heardPositionMs", kotlin.math.max(0.0, posMs - outLatMs))
       putDouble("monotonicNowMs", tele[2])
-      putDouble("outputLatencyMs", tele[3])
+      putDouble("outputLatencyMs", outLatMs)
       putDouble("playbackRate", tele[4])
       putString("engineName", AirBeatsOboeBridge.mapApiName(tele[5].toInt()))
       putDouble("durationMs", tele[7])
+      if (tele.size >= 11) {
+        putDouble("hwFramePosition", tele[8])
+        putDouble("hwTimestampMs", tele[9])
+        putDouble("framesWritten", tele[10])
+      }
     }
     promise.resolve(map)
+  }
+
+  @ReactMethod
+  fun computeFileSha256(filePathOrUri: String, promise: Promise) {
+    ioExecutor.execute {
+      try {
+        val cleanPath = if (filePathOrUri.startsWith("file://")) {
+          filePathOrUri.removePrefix("file://")
+        } else {
+          filePathOrUri
+        }
+        val file = File(cleanPath)
+        val canonicalFile = file.canonicalPath
+        val canonicalCache = reactContext.cacheDir.canonicalPath
+        if (!file.exists() || !file.isFile || !canonicalFile.startsWith(canonicalCache)) {
+          promise.reject("INVALID_HASH_PATH", "File must exist inside app cache directory.")
+          return@execute
+        }
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(16384)
+        FileInputStream(file).use { fis ->
+          while (true) {
+            val read = fis.read(buf)
+            if (read <= 0) break
+            md.update(buf, 0, read)
+          }
+        }
+        val digest = md.digest()
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+          sb.append(String.format("%02x", b.toInt() and 0xFF))
+        }
+        promise.resolve(sb.toString())
+      } catch (ex: Exception) {
+        promise.reject("SHA256_FAILED", ex.message ?: "Unable to compute file SHA-256.")
+      }
+    }
   }
 
   @ReactMethod

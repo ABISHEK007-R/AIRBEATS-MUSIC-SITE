@@ -36,6 +36,7 @@ object AirBeatsOboeBridge {
   external fun nativePrewarm(): Boolean
   external fun nativeScheduleStart(targetMonoNs: Long, startPosMs: Double): Boolean
   external fun nativePause(): Boolean
+  external fun nativeStop(): Boolean
   external fun nativeSeekMs(posMs: Double): Boolean
   external fun nativeSetRate(rate: Double): Boolean
   external fun nativeGetTelemetry(): DoubleArray
