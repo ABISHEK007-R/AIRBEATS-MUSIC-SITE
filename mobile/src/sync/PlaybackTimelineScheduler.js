@@ -62,6 +62,7 @@ export class PlaybackTimelineScheduler {
     return {
       targetHostStartEpochMs,
       targetHostStartNs: Math.round(targetHostStartEpochMs * 1e6),
+      hostStartTimeNs: Math.round(targetHostStartEpochMs * 1e6),
       startAtHostMs: targetHostStartEpochMs,
       leadTimeMs,
       sessionEpoch: this.sessionEpoch,
