@@ -1087,18 +1087,13 @@ export class GroupSyncEngine {
           if (initMono) this.clockSync.anchorNativeMonotonicMs(initMono);
           await this.outputLatency.refreshHardwareEstimate().catch(() => {});
 
-          this.clockSync.startSyncLoop(async (t0, seqNum) => {
+          this.clockSync.startSyncLoop(async (_t0, seqNum) => {
             if (this.status !== 'CONNECTED') return;
             this.udpPingsWithoutPong += 1;
-            const sentUdp = await transport
+            // Dedicated native CLOCK_MONOTONIC UDP binary socket only (never TCP for clock sync)
+            await transport
               .sendUdpClockPing?.(hostIp, SYNC_CONFIG.clockSyncUdpPort, seqNum)
               .catch(() => false);
-            // Guarantee rapid clock convergence over TCP even if hotspot drops UDP port 47833
-            if (!sentUdp || this.udpPingsWithoutPong >= 2 || !this.clockSync.hasConverged()) {
-              const pingMono = (await transport.getMonotonicMs?.().catch(() => null)) || t0;
-              const ping = this.security.signPacket(SYNC_PACKET_TYPES.CLOCK_PING, { t0: pingMono });
-              transport.sendPacketToPeer(evt.address, ping).catch(() => {});
-            }
           });
 
           const initial = raw.payload.initialState;

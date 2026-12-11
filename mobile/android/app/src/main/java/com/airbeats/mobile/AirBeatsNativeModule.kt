@@ -335,6 +335,18 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
 
       val hotspotActive = apInterface != null || isHotspotEnabledOnWifiManager()
       val gatewayIp = getWifiGatewayIpv4()
+      @Suppress("DEPRECATION")
+      val connInfoFreq = try {
+        if (wifiConnected) wifi?.connectionInfo?.frequency ?: 0 else 0
+      } catch (_: Exception) {
+        0
+      }
+      val is5Ghz = connInfoFreq >= 4900
+      val supports5Ghz = try {
+        wifi?.is5GHzBandSupported == true
+      } catch (_: Exception) {
+        false
+      }
 
       val map = Arguments.createMap().apply {
         putBoolean("wifiEnabled", wifi?.isWifiEnabled == true)
@@ -343,6 +355,9 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
         putBoolean("isMetered", isMetered)
         putInt("downstreamBandwidthKbps", downstreamBandwidthKbps)
         putBoolean("hotspotActive", hotspotActive)
+        putInt("wifiFrequencyMhz", connInfoFreq)
+        putBoolean("is5GhzBand", is5Ghz)
+        putBoolean("supports5GhzBand", supports5Ghz)
         putString("localIp", preferred?.ip ?: "")
         putString("gatewayIp", gatewayIp ?: "")
         putBoolean("locationEnabled", isLocationEnabled())
@@ -501,14 +516,19 @@ class AirBeatsNativeModule(private val reactContext: ReactApplicationContext) :
       clientClockUdpSocket?.close()
     } catch (_: Exception) {
     }
+    // Bind synchronously before spawning reader thread so the initial UDP burst never races socket open
+    val udpSock = try {
+      DatagramSocket(0).apply {
+        reuseAddress = true
+        soTimeout = 1000
+      }
+    } catch (_: Exception) {
+      null
+    } ?: return
+    clientClockUdpSocket = udpSock
+
     ioExecutor.execute {
-      var udpSock: DatagramSocket? = null
       try {
-        udpSock = DatagramSocket(0).apply {
-          reuseAddress = true
-          soTimeout = 1000
-        }
-        clientClockUdpSocket = udpSock
         val buf = ByteArray(64)
 
         while (sessionActive.get() && !udpSock.isClosed) {

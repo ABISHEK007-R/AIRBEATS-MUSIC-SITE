@@ -13,6 +13,9 @@ export const DEFAULT_CLOCK_SYNC_POLICY = {
   burstIntervalMs: SYNC_CONFIG.clockSyncBurstIntervalMs,
   periodicIntervalMs: SYNC_CONFIG.clockSyncRefreshMs,
   minRttFraction: SYNC_CONFIG.minRttFraction,
+  maxRttMultiplier: SYNC_CONFIG.clockMaxRttMultiplier || 2.0,
+  confidenceStdDevMaxMs: SYNC_CONFIG.clockConfidenceStdDevMaxMs || 2.0,
+  minConfidenceSamples: SYNC_CONFIG.clockMinConfidenceSamples || 6,
   offsetFilterAlpha: SYNC_CONFIG.clockOffsetEmaAlpha,
   skewFilterAlpha: SYNC_CONFIG.clockSkewEmaAlpha,
   maxSkewPpm: SYNC_CONFIG.maxSkewPpm,
@@ -114,10 +117,14 @@ export class ClockSyncService {
     const lowestSamples = [...this.samples]
       .sort((a, b) => a.rtt - b.rtt)
       .slice(0, minK);
-    const cutoffRtt = lowestSamples[lowestSamples.length - 1]?.rtt ?? rtt;
+    // Reject asymmetric / spiky samples where RTT > 2x best observed RTT (after warm baseline)
+    const asymmetricFloor =
+      this.acceptedSampleCount >= 3 && this.bestRttMs > 0
+        ? this.bestRttMs * (this.policy.maxRttMultiplier || 2.0)
+        : Number.MAX_SAFE_INTEGER;
+    const cutoffRtt = Math.min(lowestSamples[lowestSamples.length - 1]?.rtt ?? rtt, asymmetricFloor);
     const isExtremeSpike =
-      this.samples.length >= 2 &&
-      rtt > Math.max(this.bestRttMs * 3, this.bestRttMs + 25);
+      this.samples.length >= 2 && rtt > asymmetricFloor;
     const isSelectedClean =
       !isExtremeSpike && (this.samples.length <= 2 || rtt <= cutoffRtt + 0.5);
 
@@ -127,14 +134,31 @@ export class ClockSyncService {
       this.rejectedOutlierCount += 1;
     }
 
+    const alignedCleanOffsets = lowestSamples.map(
+      (s) => s.offset + (this.skewPpm * 1e-6) * (sampleLocalMidMs - s.tLocal)
+    );
     const cleanRttMean =
       lowestSamples.reduce((sum, s) => sum + s.rtt, 0) / lowestSamples.length;
     const lowestRttMedianOffset = computePercentile(
-      lowestSamples
-        .map((s) => s.offset + (this.skewPpm * 1e-6) * (sampleLocalMidMs - s.tLocal))
-        .sort((a, b) => a - b),
+      [...alignedCleanOffsets].sort((a, b) => a - b),
       0.5
     );
+    const cleanMeanOffset =
+      alignedCleanOffsets.reduce((sum, v) => sum + v, 0) / alignedCleanOffsets.length;
+    const variance =
+      alignedCleanOffsets.reduce((sum, v) => sum + (v - cleanMeanOffset) * (v - cleanMeanOffset), 0) /
+      Math.max(1, alignedCleanOffsets.length);
+    this.offsetStdDevMs = Math.round(Math.sqrt(Math.max(0, variance)) * 100) / 100;
+    const sampleProgress = Math.min(
+      1,
+      this.acceptedSampleCount / Math.max(1, this.policy.minConfidenceSamples || 6)
+    );
+    const spreadPenalty = Math.max(
+      0,
+      1 - this.offsetStdDevMs / Math.max(0.5, (this.policy.confidenceStdDevMaxMs || 2.0) * 2.5)
+    );
+    this.confidence =
+      Math.round(sampleProgress * (0.4 + 0.6 * spreadPenalty) * 100) / 100;
 
     if (this.sampleCount === 1) {
       this.clockOffsetMs = rawOffset;
@@ -178,6 +202,9 @@ export class ClockSyncService {
       p95RttMs: Math.round(this.p95RttMs * 10) / 10,
       bestRttMs: this.bestRttMs === Number.MAX_SAFE_INTEGER ? 0 : Math.round(this.bestRttMs * 10) / 10,
       clockOffsetMs: Math.round(this.clockOffsetMs * 10) / 10,
+      offsetNs: Math.round(this.clockOffsetMs * 1e6),
+      offsetStdDevMs: this.offsetStdDevMs,
+      confidence: this.confidence,
       skewPpm: Math.round(this.skewPpm * 10) / 10,
       rawOffsetMs: Math.round(rawOffset * 10) / 10,
       isOutlier: !isSelectedClean,
@@ -248,6 +275,17 @@ export class ClockSyncService {
     return this.sampleCount > 0;
   }
 
+  hasConfidence() {
+    return (
+      this.acceptedSampleCount >= (this.policy.minConfidenceSamples || 6) &&
+      this.offsetStdDevMs <= (this.policy.confidenceStdDevMaxMs || 2.0)
+    );
+  }
+
+  getOffsetNs(atLocalMs = this.getLocalMonotonicMs()) {
+    return Math.round(this.getOffsetMs(atLocalMs) * 1e6);
+  }
+
   getOffsetMs(atLocalMs = this.getLocalMonotonicMs()) {
     if (this.sampleCount === 0) return 0;
     const dtMs = atLocalMs - this.lastFilterLocalMs;
@@ -281,6 +319,9 @@ export class ClockSyncService {
   getStats() {
     return {
       clockOffsetMs: Math.round(this.clockOffsetMs * 10) / 10,
+      offsetNs: Math.round(this.clockOffsetMs * 1e6),
+      offsetStdDevMs: this.offsetStdDevMs,
+      confidence: this.confidence,
       skewPpm: Math.round(this.skewPpm * 10) / 10,
       rttMs: Math.round(this.rttMs * 10) / 10,
       medianRttMs: Math.round(this.medianRttMs * 10) / 10,
@@ -298,6 +339,8 @@ export class ClockSyncService {
   reset() {
     this.stopSyncLoop();
     this.clockOffsetMs = 0;
+    this.offsetStdDevMs = 999;
+    this.confidence = 0;
     this.skewPpm = 0;
     this.lastFilterLocalMs = 0;
     this.rttMs = 0;
