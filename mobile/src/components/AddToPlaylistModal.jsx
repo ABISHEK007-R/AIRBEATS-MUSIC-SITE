@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { FluidPressable } from './LivingFlowUI';
+import { GlassPressable } from './PureGlassUI';
 import { useDownloads } from '../context/DownloadContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -75,9 +75,9 @@ export function AddToPlaylistModal() {
 
           <View style={styles.header}>
             <Text style={styles.heading}>Add to Playlist</Text>
-            <FluidPressable style={styles.closeBtn} onPress={closeAddToPlaylist}>
+            <GlassPressable style={styles.closeBtn} onPress={closeAddToPlaylist}>
               <Ionicons name="close" size={19} color={COLORS.textMuted} />
-            </FluidPressable>
+            </GlassPressable>
           </View>
 
           <View style={styles.trackPreview}>
@@ -99,7 +99,7 @@ export function AddToPlaylistModal() {
           </View>
 
           <View style={styles.quickActionRow}>
-            <FluidPressable
+            <GlassPressable
               style={[styles.playNextBtn, { flex: 1 }]}
               onPress={() => {
                 queueNextTrack(addTargetTrack);
@@ -109,9 +109,9 @@ export function AddToPlaylistModal() {
             >
               <Ionicons name="play-skip-forward" size={16} color={COLORS.primaryGlow} />
               <Text style={styles.playNextText}>Play Next</Text>
-            </FluidPressable>
+            </GlassPressable>
 
-            <FluidPressable
+            <GlassPressable
               style={[styles.playNextBtn, { flex: 1 }, isDlDone && styles.dlDoneQuickBtn]}
               disabled={isDlDone || isDlBusy}
               onPress={async () => {
@@ -133,7 +133,7 @@ export function AddToPlaylistModal() {
                       ? `${dlState.progressPct}%`
                       : 'Download'}
               </Text>
-            </FluidPressable>
+            </GlassPressable>
           </View>
 
           <View style={styles.createRow}>
@@ -145,13 +145,13 @@ export function AddToPlaylistModal() {
               onChangeText={setNewTitle}
               editable={!busy}
             />
-            <FluidPressable
+            <GlassPressable
               style={[styles.createBtn, !newTitle.trim() && styles.createBtnDisabled]}
               disabled={!newTitle.trim() || busy}
               onPress={handleCreateAndAdd}
             >
               <Text style={styles.createBtnText}>Create</Text>
-            </FluidPressable>
+            </GlassPressable>
           </View>
 
           <ScrollView contentContainerStyle={styles.list}>
@@ -166,7 +166,7 @@ export function AddToPlaylistModal() {
                       item?.track?.externalTrackId === addTargetTrack.externalTrackId)
                 );
                 return (
-                  <FluidPressable
+                  <GlassPressable
                     key={pl.publicId}
                     style={styles.playlistRow}
                     disabled={busy || alreadyIn}
@@ -188,7 +188,7 @@ export function AddToPlaylistModal() {
                     ) : (
                       <Ionicons name="add-circle-outline" size={20} color={COLORS.textMuted} />
                     )}
-                  </FluidPressable>
+                  </GlassPressable>
                 );
               })
             )}
@@ -207,11 +207,11 @@ const styles = StyleSheet.create({
   },
   sheet: {
     maxHeight: '78%',
-    backgroundColor: COLORS.floatingIslandBg,
+    backgroundColor: COLORS.glassSheetBg,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.glassBorder,
     paddingHorizontal: 20,
     paddingBottom: 20,
     gap: 12,

@@ -14,16 +14,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { HotspotSyncModal } from './HotspotSyncModal';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from './LivingFlowUI';
+  GlassBackdrop,
+  GlassPressable,
+  GlassSurface,
+} from './PureGlassUI';
 import { useDownloads } from '../context/DownloadContext';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { useTheme } from '../context/ThemeContext';
-import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
+import { COLORS, GLASS_SHADOWS, RADII } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
 export function NowPlayingModal() {
@@ -32,6 +32,8 @@ export function NowPlayingModal() {
     currentTrack,
     upcomingTracks,
     isPlaying,
+    shuffleEnabled,
+    toggleShuffle,
     grantedQualityKbps,
     nowPlayingOpen,
     setNowPlayingOpen,
@@ -85,14 +87,14 @@ export function NowPlayingModal() {
   return (
     <Modal visible={nowPlayingOpen} animationType="slide" presentationStyle="fullScreen">
       <SafeAreaView style={[styles.root, { backgroundColor: colors.bg }]} edges={['top', 'bottom', 'left', 'right']}>
-        <LivingAmbientBackdrop variant={syncActive ? 'sync' : 'blue'} />
+        <GlassBackdrop variant={syncActive ? 'sync' : 'default'} />
 
         <View style={styles.header}>
-          <FluidPressable style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
+          <GlassPressable style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
             <Ionicons name="chevron-down" size={22} color={COLORS.text} />
-          </FluidPressable>
+          </GlassPressable>
 
-          <FluidPressable
+          <GlassPressable
             style={[styles.statusChip, syncActive && { borderColor: COLORS.syncBorder }]}
             onPress={() => setSyncModalOpen(true)}
           >
@@ -100,10 +102,10 @@ export function NowPlayingModal() {
             <Text style={[styles.headerLabel, syncActive && { color: COLORS.syncAccent }]}>
               {syncBannerLabel}
             </Text>
-          </FluidPressable>
+          </GlassPressable>
 
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <FluidPressable
+            <GlassPressable
               style={[styles.headerBtn, showQueue && styles.headerBtnActive]}
               onPress={() => setShowQueue((prev) => !prev)}
             >
@@ -112,15 +114,15 @@ export function NowPlayingModal() {
                 size={19}
                 color={showQueue ? COLORS.primaryGlow : COLORS.textMuted}
               />
-            </FluidPressable>
-            <FluidPressable style={styles.headerBtn} onPress={() => setSyncModalOpen(true)}>
+            </GlassPressable>
+            <GlassPressable style={styles.headerBtn} onPress={() => setSyncModalOpen(true)}>
               <Ionicons
                 name="radio"
                 size={19}
                 color={syncActive ? COLORS.syncAccent : COLORS.textMuted}
               />
-            </FluidPressable>
-            <FluidPressable
+            </GlassPressable>
+            <GlassPressable
               style={styles.headerBtn}
               onPress={() => {
                 setNowPlayingOpen(false);
@@ -128,13 +130,13 @@ export function NowPlayingModal() {
               }}
             >
               <Ionicons name="add" size={21} color={COLORS.text} />
-            </FluidPressable>
+            </GlassPressable>
           </View>
         </View>
         <HotspotSyncModal visible={syncModalOpen} onClose={() => setSyncModalOpen(false)} />
 
         {showQueue ? (
-          <AcrylicCard elevated style={styles.queueCard}>
+          <GlassSurface elevated style={styles.queueCard}>
             <View style={styles.queueHeader}>
               <View>
                 <Text style={styles.queueOverline}>SMART SAME-LANGUAGE QUEUE</Text>
@@ -142,9 +144,9 @@ export function NowPlayingModal() {
                   Upcoming Songs ({upcomingTracks.length})
                 </Text>
               </View>
-              <FluidPressable style={styles.queueBackPill} onPress={() => setShowQueue(false)}>
+              <GlassPressable style={styles.queueBackPill} onPress={() => setShowQueue(false)}>
                 <Text style={styles.queueBackText}>Player</Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
 
             <FlatList
@@ -216,10 +218,10 @@ export function NowPlayingModal() {
                 </View>
               )}
             />
-          </AcrylicCard>
+          </GlassSurface>
         ) : (
           <View style={styles.artworkStage}>
-            <AcrylicCard elevated style={styles.artworkCard}>
+            <GlassSurface elevated noPadding style={styles.artworkCard}>
               {currentTrack.albumArtUrl ? (
                 <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
               ) : (
@@ -227,7 +229,7 @@ export function NowPlayingModal() {
                   <Ionicons name="musical-notes" size={76} color={COLORS.primaryGlow} />
                 </View>
               )}
-            </AcrylicCard>
+            </GlassSurface>
           </View>
         )}
 
@@ -246,7 +248,7 @@ export function NowPlayingModal() {
             ) : null}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <FluidPressable
+            <GlassPressable
               style={[
                 styles.dlActionBtn,
                 isTrackDownloaded && styles.dlActionDone,
@@ -273,9 +275,9 @@ export function NowPlayingModal() {
                       ? `${dlState.progressPct}%`
                       : 'Save'}
               </Text>
-            </FluidPressable>
+            </GlassPressable>
 
-            <FluidPressable
+            <GlassPressable
               style={[styles.heartBtn, liked && styles.heartBtnActive]}
               onPress={() => toggleFavorite(currentTrack)}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -285,7 +287,7 @@ export function NowPlayingModal() {
                 size={22}
                 color={liked ? COLORS.favorite : COLORS.textMuted}
               />
-            </FluidPressable>
+            </GlassPressable>
           </View>
         </View>
 
@@ -324,19 +326,37 @@ export function NowPlayingModal() {
         </View>
 
         <View style={styles.controls}>
-          <FluidPressable
+          <GlassPressable
+            style={[
+              styles.shuffleBtn,
+              shuffleEnabled && {
+                backgroundColor: colors.primaryMuted,
+                borderColor: colors.borderActive,
+              },
+            ]}
+            onPress={toggleShuffle}
+            accessibilityLabel={shuffleEnabled ? 'Disable shuffle' : 'Enable shuffle'}
+          >
+            <Ionicons
+              name="shuffle"
+              size={18}
+              color={shuffleEnabled ? colors.primaryGlow : colors.textMuted}
+            />
+          </GlassPressable>
+
+          <GlassPressable
             style={styles.seekBtn}
             onPress={() => seekTo(Math.max(0, positionSec - 15))}
           >
-            <Ionicons name="play-back-outline" size={18} color={COLORS.textMuted} />
+            <Ionicons name="play-back-outline" size={16} color={COLORS.textMuted} />
             <Text style={styles.seekLabel}>15s</Text>
-          </FluidPressable>
+          </GlassPressable>
 
-          <FluidPressable style={styles.skipBtn} onPress={skipPrevious}>
-            <Ionicons name="play-skip-back" size={26} color={COLORS.text} />
-          </FluidPressable>
+          <GlassPressable style={styles.skipBtn} onPress={skipPrevious}>
+            <Ionicons name="play-skip-back" size={25} color={COLORS.text} />
+          </GlassPressable>
 
-          <FluidPressable
+          <GlassPressable
             style={[
               styles.playBtn,
               syncActive && { backgroundColor: COLORS.syncAccent },
@@ -347,24 +367,24 @@ export function NowPlayingModal() {
             {isBuffering && !isPlaying ? (
               <ActivityIndicator size="large" color={COLORS.ctaText} />
             ) : (
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={32} color={COLORS.ctaText} />
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={30} color={COLORS.ctaText} />
             )}
-          </FluidPressable>
+          </GlassPressable>
 
-          <FluidPressable style={styles.skipBtn} onPress={skipNext}>
-            <Ionicons name="play-skip-forward" size={26} color={COLORS.text} />
-          </FluidPressable>
+          <GlassPressable style={styles.skipBtn} onPress={skipNext}>
+            <Ionicons name="play-skip-forward" size={25} color={COLORS.text} />
+          </GlassPressable>
 
-          <FluidPressable
+          <GlassPressable
             style={styles.seekBtn}
             onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}
           >
             <Text style={styles.seekLabel}>15s</Text>
-            <Ionicons name="play-forward-outline" size={18} color={COLORS.textMuted} />
-          </FluidPressable>
+            <Ionicons name="play-forward-outline" size={16} color={COLORS.textMuted} />
+          </GlassPressable>
         </View>
 
-        <FluidPressable style={styles.upNextStrip} onPress={() => setShowQueue((p) => !p)}>
+        <GlassPressable style={styles.upNextStrip} onPress={() => setShowQueue((p) => !p)}>
           <Ionicons name="musical-notes" size={14} color={COLORS.primaryGlow} />
           <Text style={styles.upNextText} numberOfLines={1}>
             {upcomingTracks[0]
@@ -376,7 +396,7 @@ export function NowPlayingModal() {
             size={15}
             color={COLORS.textMuted}
           />
-        </FluidPressable>
+        </GlassPressable>
       </SafeAreaView>
     </Modal>
   );
@@ -558,9 +578,9 @@ const styles = StyleSheet.create({
     marginVertical: 6,
   },
   artworkCard: {
-    padding: 4,
-    borderRadius: 22,
-    ...LIVING_SHADOWS.luminous,
+    padding: 5,
+    borderRadius: 24,
+    ...GLASS_SHADOWS.glow,
   },
   artwork: {
     width: 274,
@@ -670,7 +690,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
+  },
+  shuffleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   seekBtn: {
     flexDirection: 'row',
@@ -679,29 +709,29 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: RADII.pill,
   },
   seekLabel: {
     color: COLORS.textMuted,
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '700',
   },
   skipBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playBtn: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 66,
+    height: 66,
+    borderRadius: 33,
     backgroundColor: COLORS.ctaBg,
     alignItems: 'center',
     justifyContent: 'center',
-    ...LIVING_SHADOWS.luminous,
+    ...GLASS_SHADOWS.glow,
   },
 });

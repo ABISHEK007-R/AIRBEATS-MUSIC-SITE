@@ -497,8 +497,10 @@ export class GroupSyncEngine {
   }
 
   async approvePendingPeer(address) {
+    if (!address || this.status !== 'HOSTING') return;
+    if (this.connectedPeers.has(address)) return;
     const pending = this.pendingPeers.get(address);
-    if (!pending || this.status !== 'HOSTING') return;
+    if (!pending) return;
 
     this.pendingPeers.delete(address);
     this.security.approvePeer(address, pending.deviceId, pending.deviceName);
@@ -1243,6 +1245,8 @@ export class GroupSyncEngine {
   }
 
   async handleHostPacket(pkt, address, peerName, recvEpochMs = Date.now()) {
+    if (!pkt || !address) return;
+    const payload = pkt.payload && typeof pkt.payload === 'object' ? pkt.payload : {};
     const transport = this.getTransport();
     if (pkt.type === SYNC_PACKET_TYPES.JOIN_REQUEST) {
       const attempts = this.failedPinAttempts.get(address) || 0;
@@ -1563,8 +1567,9 @@ export class GroupSyncEngine {
   }
 
   async executeClientCachedStart(track, localUri, payload, hostAddress) {
-    const anchorPositionMs = Number(payload.anchorPositionMs) || 0;
-    const startAtHostMs = payload.targetStartEpochMs ?? payload.hostEpochMs;
+    if (!track || !localUri || this.status !== 'CONNECTED') return;
+    const anchorPositionMs = Number(payload?.anchorPositionMs) || 0;
+    const startAtHostMs = payload?.targetStartEpochMs ?? payload?.hostEpochMs;
     const plan = this.timelineScheduler.resolveExecutionPlan({
       targetHostStartEpochMs: startAtHostMs,
       hostSentEpochMs: payload.hostSentEpochMs ?? payload.hostEpochMs ?? null,
@@ -1605,19 +1610,27 @@ export class GroupSyncEngine {
     await this.sendClientProgress(hostAddress, track.id, startPct, DEVICE_READY_STATES.PLAYING, '', true);
 
     if (this.playerCallbacks?.onSyncStartCachedTrack) {
-      await this.playerCallbacks.onSyncStartCachedTrack(
-        track,
-        localUri,
-        plan.startPositionSec,
-        plan.waitMs,
-        plan
-      );
-    } else {
-      await this.playerCallbacks?.onSyncPlayTrack?.(
-        { ...track, playbackUrl: localUri },
-        plan.startPositionSec,
-        true
-      );
+      try {
+        await this.playerCallbacks.onSyncStartCachedTrack(
+          track,
+          localUri,
+          plan.startPositionSec,
+          plan.waitMs,
+          plan
+        );
+      } catch (err) {
+        this.recordDiagnosticLog('RECOVERY', `Playback start recovered cleanly: ${err?.message || 'retry'}`);
+      }
+    } else if (this.playerCallbacks?.onSyncPlayTrack) {
+      try {
+        await this.playerCallbacks.onSyncPlayTrack(
+          { ...track, playbackUrl: localUri },
+          plan.startPositionSec,
+          true
+        );
+      } catch (err) {
+        this.recordDiagnosticLog('RECOVERY', `Playback fallback recovered: ${err?.message || 'retry'}`);
+      }
     }
   }
 

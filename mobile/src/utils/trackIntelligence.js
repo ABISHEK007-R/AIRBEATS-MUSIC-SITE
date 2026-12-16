@@ -162,3 +162,45 @@ export function trackMatchesAllowedLanguages(track, allowedLanguages = []) {
   return false;
 }
 
+/**
+ * Computes deterministic genre purity match for genre playlists so Sad, Party, Workout,
+ * Vibe, or Chill tracks never leak into unrelated playlists (e.g. Sad/Vibe inside Love Songs).
+ */
+export function evaluateGenrePurity(track, spec) {
+  if (!track || !spec) return { allowed: false, score: 0 };
+  const haystack = `${track.title || ''} ${track.albumName || ''} ${track.genre || ''}`.toLowerCase();
+  const mood = inferTrackMood(track);
+
+  if (spec.excludeRe && spec.excludeRe.test(haystack)) {
+    return { allowed: false, score: 0 };
+  }
+  if (Array.isArray(spec.forbiddenMoods) && spec.forbiddenMoods.includes(mood)) {
+    return { allowed: false, score: 0 };
+  }
+
+  let purityScore = 0;
+  if (spec.positiveRe && spec.positiveRe.test(haystack)) {
+    purityScore += 120;
+  }
+  if (Array.isArray(spec.preferredMoods) && spec.preferredMoods.includes(mood)) {
+    purityScore += 70;
+  }
+  if (
+    track._sourceQuery &&
+    Array.isArray(spec.queryTerms) &&
+    spec.queryTerms.some((term) => String(track._sourceQuery).toLowerCase().includes(term))
+  ) {
+    purityScore += 35;
+  }
+  if (
+    String(track.genre || '').toLowerCase() === String(spec.title || '').toLowerCase()
+  ) {
+    purityScore += 100;
+  }
+
+  if (spec.requireExplicitSignal && purityScore < 70) {
+    return { allowed: false, score: 0 };
+  }
+  return { allowed: purityScore > 0 || Boolean(track._sourceQuery), score: purityScore };
+}
+

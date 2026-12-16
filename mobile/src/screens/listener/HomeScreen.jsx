@@ -16,10 +16,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadContext';
@@ -172,7 +172,7 @@ export function HomeScreen({ navigation }) {
     () => (
       <View style={styles.sectionsWrap}>
         {spotlightTrack && (
-          <AcrylicCard elevated style={styles.spotlightCard}>
+          <GlassSurface elevated style={styles.spotlightCard}>
             <View style={styles.spotlightRow}>
               <View style={styles.spotlightArtFrame}>
                 {spotlightTrack.albumArtUrl ? (
@@ -201,7 +201,7 @@ export function HomeScreen({ navigation }) {
             </View>
 
             <View style={styles.spotlightActions}>
-              <FluidPressable
+              <GlassPressable
                 style={[styles.spotlightPlayBtn, { backgroundColor: colors.ctaBg }]}
                 onPress={() => playTrack(spotlightTrack, topTracks)}
               >
@@ -209,8 +209,8 @@ export function HomeScreen({ navigation }) {
                 <Text style={[styles.spotlightPlayText, { color: colors.ctaText }]}>
                   Play Charts
                 </Text>
-              </FluidPressable>
-              <FluidPressable
+              </GlassPressable>
+              <GlassPressable
                 style={[
                   styles.spotlightSecBtn,
                   { backgroundColor: colors.bgDeep, borderColor: colors.border },
@@ -218,9 +218,9 @@ export function HomeScreen({ navigation }) {
                 onPress={jumpToAuthors}
               >
                 <Text style={[styles.spotlightSecText, { color: colors.text }]}>Artists</Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
-          </AcrylicCard>
+          </GlassSurface>
         )}
 
         <View style={styles.sectionBlock}>
@@ -239,7 +239,7 @@ export function HomeScreen({ navigation }) {
             contentContainerStyle={styles.genreCarousel}
           >
             {genrePlaylists.map((genre) => (
-              <FluidPressable
+              <GlassPressable
                 key={genre.id}
                 style={[
                   styles.genreCard,
@@ -266,7 +266,7 @@ export function HomeScreen({ navigation }) {
                 <Text style={[styles.genreSub, { color: colors.textMuted }]} numberOfLines={2}>
                   {genre.subtitle}
                 </Text>
-              </FluidPressable>
+              </GlassPressable>
             ))}
           </ScrollView>
         </View>
@@ -282,12 +282,12 @@ export function HomeScreen({ navigation }) {
           </View>
 
           {recentTracks.length === 0 ? (
-            <AcrylicCard style={styles.recentEmptyCard}>
+            <GlassSurface style={styles.recentEmptyCard}>
               <Ionicons name="musical-note-outline" size={16} color={colors.primaryGlow} />
               <Text style={[styles.recentEmpty, { color: colors.textMuted }]}>
                 Songs you play will appear here for easy replay.
               </Text>
-            </AcrylicCard>
+            </GlassSurface>
           ) : (
             <ScrollView
               horizontal
@@ -297,7 +297,7 @@ export function HomeScreen({ navigation }) {
               {recentTracks.map((item, idx) => {
                 const active = currentTrack?.id === item.id;
                 return (
-                  <FluidPressable
+                  <GlassPressable
                     key={`${item.id}-${idx}`}
                     style={[
                       styles.recentTile,
@@ -327,7 +327,7 @@ export function HomeScreen({ navigation }) {
                     <Text style={[styles.recentTileSub, { color: colors.textMuted }]} numberOfLines={1}>
                       {item.artistName}
                     </Text>
-                  </FluidPressable>
+                  </GlassPressable>
                 );
               })}
             </ScrollView>
@@ -369,7 +369,7 @@ export function HomeScreen({ navigation }) {
     () => (
       <View>
         {hasMore && (
-          <FluidPressable
+          <GlassPressable
             style={[
               styles.loadMoreBtn,
               { backgroundColor: colors.surface, borderColor: colors.border },
@@ -379,7 +379,7 @@ export function HomeScreen({ navigation }) {
             <Text style={[styles.loadMoreText, { color: colors.primaryGlow }]}>
               Load More ({topTracks.length - visibleCount} remaining)
             </Text>
-          </FluidPressable>
+          </GlassPressable>
         )}
 
         <View style={styles.authorsSection}>
@@ -395,7 +395,7 @@ export function HomeScreen({ navigation }) {
             contentContainerStyle={styles.authorsCarousel}
           >
             {famousAuthors.map((author) => (
-              <FluidPressable
+              <GlassPressable
                 key={author.name}
                 style={styles.authorCard}
                 onPress={() =>
@@ -413,7 +413,7 @@ export function HomeScreen({ navigation }) {
                 <Text style={[styles.authorRole, { color: colors.textMuted }]} numberOfLines={1}>
                   {author.role}
                 </Text>
-              </FluidPressable>
+              </GlassPressable>
             ))}
           </ScrollView>
         </View>
@@ -433,7 +433,7 @@ export function HomeScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <View style={styles.header}>
         <View style={styles.brandLeft}>
           <AirBeatsLogo size={34} />
@@ -454,7 +454,7 @@ export function HomeScreen({ navigation }) {
               <Text style={[styles.adminReturnText, { color: colors.adminAccent }]}>Admin</Text>
             </TouchableOpacity>
           )}
-          <FluidPressable
+          <GlassPressable
             style={[
               styles.themeBtn,
               { backgroundColor: colors.surface, borderColor: colors.border },
@@ -463,8 +463,8 @@ export function HomeScreen({ navigation }) {
             accessibilityLabel="Change adaptive theme color"
           >
             <View style={[styles.themeDot, { backgroundColor: activePreset.swatch }]} />
-          </FluidPressable>
-          <FluidPressable
+          </GlassPressable>
+          <GlassPressable
             style={[
               styles.locationBtn,
               { backgroundColor: colors.surface, borderColor: colors.border },
@@ -476,7 +476,7 @@ export function HomeScreen({ navigation }) {
               {location.state}
             </Text>
             <Ionicons name="chevron-down" size={13} color={colors.textMuted} />
-          </FluidPressable>
+          </GlassPressable>
         </View>
       </View>
 

@@ -12,10 +12,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -152,7 +152,7 @@ export function GenrePlaylistScreen({ route }) {
 
   const listHeader = (
     <View style={styles.headerBlock}>
-      <AcrylicCard elevated style={styles.heroCard}>
+      <GlassSurface elevated style={styles.heroCard}>
         <View style={styles.topRow}>
           <View
             style={[
@@ -192,7 +192,7 @@ export function GenrePlaylistScreen({ route }) {
 
         {tracks.length > 0 && (
           <View style={styles.actionRow}>
-            <FluidPressable
+            <GlassPressable
               style={[styles.playBtn, { backgroundColor: colors.ctaBg }]}
               onPress={handlePlayAll}
             >
@@ -200,9 +200,9 @@ export function GenrePlaylistScreen({ route }) {
               <Text style={[styles.playBtnText, { color: colors.ctaText }]}>
                 {isOffline ? `Play Offline (${downloadedTracks.length})` : 'Play Mix'}
               </Text>
-            </FluidPressable>
+            </GlassPressable>
 
-            <FluidPressable
+            <GlassPressable
               style={[
                 styles.dlBtn,
                 {
@@ -250,12 +250,12 @@ export function GenrePlaylistScreen({ route }) {
                     ? `Download Missing (${missingCount})`
                     : 'All Downloaded'}
               </Text>
-            </FluidPressable>
+            </GlassPressable>
           </View>
         )}
-      </AcrylicCard>
+      </GlassSurface>
 
-      <AcrylicCard style={styles.filterBox}>
+      <GlassSurface style={styles.filterBox}>
         <Ionicons name="search" size={15} color={colors.textMuted} />
         <TextInput
           style={[styles.filterInput, { color: colors.text }]}
@@ -270,13 +270,13 @@ export function GenrePlaylistScreen({ route }) {
             <Ionicons name="close" size={16} color={colors.textMuted} />
           </TouchableOpacity>
         )}
-      </AcrylicCard>
+      </GlassSurface>
     </View>
   );
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <FlatList
         data={visibleTracks}
         keyExtractor={(item, idx) => `${item.id}-${idx}`}
@@ -311,7 +311,7 @@ export function GenrePlaylistScreen({ route }) {
         }
         ListFooterComponent={
           hasMore ? (
-            <FluidPressable
+            <GlassPressable
               style={[
                 styles.loadMoreBtn,
                 { backgroundColor: colors.surface, borderColor: colors.border },
@@ -323,7 +323,7 @@ export function GenrePlaylistScreen({ route }) {
               <Text style={[styles.loadMoreText, { color: colors.primaryGlow }]}>
                 Load More ({filteredTracks.length - visibleCount} remaining)
               </Text>
-            </FluidPressable>
+            </GlassPressable>
           ) : null
         }
         renderItem={({ item, index }) => (

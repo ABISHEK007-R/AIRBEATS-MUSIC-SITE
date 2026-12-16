@@ -14,8 +14,8 @@ export function AdminTabs() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: COLORS.surface,
-          borderTopColor: COLORS.border,
+          backgroundColor: COLORS.glassFillDock,
+          borderTopColor: COLORS.glassBorder,
         },
         tabBarActiveTintColor: COLORS.adminAccent,
         tabBarInactiveTintColor: COLORS.textMuted,

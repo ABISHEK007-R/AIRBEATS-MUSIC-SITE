@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system';
 import { mediaSafety } from '../utils/mediaSafety';
 import {
   detectTrackLanguage,
+  evaluateGenrePurity,
   trackMatchesAllowedLanguages,
 } from '../utils/trackIntelligence';
 import {
@@ -16,7 +17,7 @@ import {
 } from './openCatalogService';
 
 const GENRE_CACHE_FILE = FileSystem.documentDirectory
-  ? `${FileSystem.documentDirectory}airbeats_genre_playlists_v2.json`
+  ? `${FileSystem.documentDirectory}airbeats_genre_playlists_v3.json`
   : null;
 
 const MIN_GENRE_TRACKS = 50;
@@ -55,28 +56,44 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Love Songs',
     tag: 'ROMANCE',
     accent: '#F45B7A',
-    subtitle: 'Heartfelt melodies & romantic chart favorites',
+    subtitle: 'Pure romantic melodies & love duets',
+    primaryMood: 'Romantic',
+    preferredMoods: ['Romantic'],
+    forbiddenMoods: ['Melancholy', 'Energetic'],
     keywords: ['love', 'romantic', 'ishq', 'pyaar', 'kadhal', 'prema', 'heart', 'forever', 'melody'],
-    buildQueries: (langProfile, stateTag) => [
+    positiveRe: /\b(love|romantic|romance|ishq|pyaar|pyar|mohabbat|kadhal|kaadhal|prema|prem|pranayam|valentine|heart|dil|nenjam|uyire|anbe|duet|melody|soulmate)\b/i,
+    excludeRe: /\b(sad|broken|heartbreak|tears|dard|bewafa|tanhai|pain|breakup|viragam|kanneer|alone|cry|miss\s*you|party|club|dj|remix|mashup|kuthu|item|bhangra|gym|workout|beast|power|motivational|vibe|phonk|trap|edm|lofi|lo-fi)\b/i,
+    queryTerms: ['love', 'romantic', 'melody', 'valentine', 'duet'],
+    buildQueries: (langProfile) => [
       `${langProfile.displayLanguage} romantic love songs`,
-      `${langProfile.displayLanguage} melody love hits`,
-      `${langProfile.displayLanguage} top love songs`,
-      `${stateTag} romantic`,
+      `${langProfile.displayLanguage} pure melody love duets`,
+      `${langProfile.displayLanguage} evergreen romantic hits`,
+      `${langProfile.displayLanguage} valentine love melodies`,
+      `${langProfile.displayLanguage} soft romantic hits`,
+      `${langProfile.displayLanguage} couple love songs`,
     ],
-    audiusQuery: 'romantic love pop',
+    audiusQuery: 'romantic love duet',
   })
   .register({
     id: 'genre-vibe',
     title: 'Vibe Songs',
     tag: 'GROOVE',
     accent: '#4E8EFF',
-    subtitle: 'Smooth rhythms & viral trending momentum',
-    keywords: ['vibe', 'groove', 'drive', 'night', 'trending', 'chill', 'feel', 'flow'],
-    buildQueries: (langProfile, stateTag) => [
-      `${langProfile.displayLanguage} vibe trending songs`,
-      `${langProfile.displayLanguage} latest super hits`,
-      `${langProfile.displayLanguage} feel good songs`,
-      `${stateTag} trending`,
+    subtitle: 'Smooth rhythms & effortless feel-good flow',
+    primaryMood: 'Chill',
+    preferredMoods: ['Chill', 'Balanced'],
+    forbiddenMoods: ['Melancholy'],
+    keywords: ['vibe', 'groove', 'drive', 'night', 'feel', 'flow'],
+    positiveRe: /\b(vibe|groove|drive|midnight|night|cruise|feel|flow|smooth|breeze|wave)\b/i,
+    excludeRe: /\b(sad|broken|heartbreak|tears|dard|bewafa|tanhai|pain|breakup|viragam|kanneer|gym|workout|beast|item\s*song|kuthu|lullaby|devotional|bhajan)\b/i,
+    queryTerms: ['vibe', 'groove', 'drive', 'feel good', 'night'],
+    buildQueries: (langProfile) => [
+      `${langProfile.displayLanguage} vibe songs`,
+      `${langProfile.displayLanguage} feel good groove hits`,
+      `${langProfile.displayLanguage} night drive songs`,
+      `${langProfile.displayLanguage} chill vibe playlist`,
+      `${langProfile.displayLanguage} aesthetic mood songs`,
+      `${langProfile.displayLanguage} smooth rhythm hits`,
     ],
     audiusQuery: 'chill vibe groove',
   })
@@ -85,13 +102,21 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Sad Songs',
     tag: 'SOUL',
     accent: '#7C8CFF',
-    subtitle: 'Acoustic ballads & emotional favorites',
+    subtitle: 'Heartbreak ballads & emotional soul',
+    primaryMood: 'Melancholy',
+    preferredMoods: ['Melancholy'],
+    forbiddenMoods: ['Energetic'],
     keywords: ['sad', 'broken', 'tears', 'dard', 'tanhai', 'miss', 'pain', 'alone', 'emotional'],
-    buildQueries: (langProfile, stateTag) => [
+    positiveRe: /\b(sad|broken|heartbreak|tears|dard|bewafa|tanhai|miss|pain|alone|emotional|breakup|cry|sorrow|viragam|kanneer|farewell)\b/i,
+    excludeRe: /\b(party|dance|club|dj|kuthu|item|bhangra|gym|workout|beast|happy|celebration|wedding|sangeet|vibe\s*mix|edm)\b/i,
+    queryTerms: ['sad', 'heartbreak', 'breakup', 'emotional', 'dard', 'pain'],
+    buildQueries: (langProfile) => [
       `${langProfile.displayLanguage} sad heartbreak songs`,
-      `${langProfile.displayLanguage} emotional soulful hits`,
-      `${langProfile.displayLanguage} breakup songs`,
-      `${stateTag} sad songs`,
+      `${langProfile.displayLanguage} emotional breakup hits`,
+      `${langProfile.displayLanguage} soulful sad melodies`,
+      `${langProfile.displayLanguage} crying heartbreak songs`,
+      `${langProfile.displayLanguage} loneliness emotional songs`,
+      `${langProfile.displayLanguage} painful love failure songs`,
     ],
     audiusQuery: 'sad emotional acoustic',
   })
@@ -100,13 +125,21 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Party & Club',
     tag: 'CLUB',
     accent: '#A855F7',
-    subtitle: 'High-energy dance floor & weekend anthems',
-    keywords: ['party', 'dance', 'club', 'dj', 'bass', 'kuthu', 'bhangra', 'remix', 'beat'],
-    buildQueries: (langProfile, stateTag) => [
+    subtitle: 'High-energy dance floor & club anthems',
+    primaryMood: 'Energetic',
+    preferredMoods: ['Energetic'],
+    forbiddenMoods: ['Melancholy'],
+    keywords: ['party', 'dance', 'club', 'dj', 'bass', 'kuthu', 'bhangra', 'beat'],
+    positiveRe: /\b(party|dance|club|dj|bass|kuthu|bhangra|beat|disco|floor|mass|nach|peppy)\b/i,
+    excludeRe: /\b(sad|heartbreak|tears|dard|bewafa|breakup|pain|lofi|lo-fi|unplugged|acoustic|sleep|devotional|bhajan|slowed|meditation|romantic\s*slow)\b/i,
+    queryTerms: ['party', 'dance', 'club', 'dj', 'peppy', 'mass'],
+    buildQueries: (langProfile) => [
       `${langProfile.displayLanguage} party dance hits`,
-      `${langProfile.displayLanguage} dj dance songs`,
-      `${langProfile.displayLanguage} peppy mass hits`,
-      `${stateTag} party dance`,
+      `${langProfile.displayLanguage} dj club songs`,
+      `${langProfile.displayLanguage} peppy mass dance hits`,
+      `${langProfile.displayLanguage} new year dance party songs`,
+      `${langProfile.displayLanguage} floor banger dance songs`,
+      `${langProfile.displayLanguage} celebration dj hits`,
     ],
     audiusQuery: 'party dance club',
   })
@@ -116,12 +149,20 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     tag: 'ENERGY',
     accent: '#22C58B',
     subtitle: 'Fast-tempo motivation & stamina builders',
+    primaryMood: 'Energetic',
+    preferredMoods: ['Energetic'],
+    forbiddenMoods: ['Melancholy'],
     keywords: ['workout', 'gym', 'motivation', 'power', 'beast', 'run', 'pump', 'energetic'],
-    buildQueries: (langProfile, stateTag) => [
+    positiveRe: /\b(workout|gym|motivation|motivational|power|beast|run|pump|energetic|training|rise|warrior|anthem|boss)\b/i,
+    excludeRe: /\b(sad|heartbreak|tears|dard|bewafa|breakup|pain|lofi|lo-fi|slowed|unplugged|lullaby|sleep|acoustic\s*chill)\b/i,
+    queryTerms: ['workout', 'gym', 'motivational', 'power', 'high beat', 'energetic'],
+    buildQueries: (langProfile) => [
       `${langProfile.displayLanguage} workout gym songs`,
       `${langProfile.displayLanguage} energetic motivational hits`,
-      `${langProfile.displayLanguage} high beat songs`,
-      `${stateTag} power hits`,
+      `${langProfile.displayLanguage} high beat running songs`,
+      `${langProfile.displayLanguage} power anthem gym hits`,
+      `${langProfile.displayLanguage} fitness motivation songs`,
+      `${langProfile.displayLanguage} adrenaline pump songs`,
     ],
     audiusQuery: 'workout gym energy',
   })
@@ -131,12 +172,20 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     tag: 'LO-FI',
     accent: '#14B8A6',
     subtitle: 'Unplugged warmth, calm focus & mellow waves',
+    primaryMood: 'Chill',
+    preferredMoods: ['Chill'],
+    forbiddenMoods: ['Energetic', 'Melancholy'],
     keywords: ['chill', 'lofi', 'lo-fi', 'acoustic', 'unplugged', 'ambient', 'calm', 'soft'],
-    buildQueries: (langProfile, stateTag) => [
+    positiveRe: /\b(chill|lofi|lo-fi|acoustic|unplugged|ambient|calm|soft|soothing|relax|breeze|mellow)\b/i,
+    excludeRe: /\b(dj|club|party|kuthu|item|bhangra|gym|workout|beast|heavy|breakup|heartbreak|crying|dard|bewafa|sad\s*breakup)\b/i,
+    queryTerms: ['unplugged', 'lofi', 'chill', 'soothing', 'acoustic', 'relaxing'],
+    buildQueries: (langProfile) => [
       `${langProfile.displayLanguage} acoustic unplugged songs`,
-      `${langProfile.displayLanguage} soothing melody songs`,
-      `${langProfile.displayLanguage} relaxing chill hits`,
-      `${stateTag} melody`,
+      `${langProfile.displayLanguage} relaxing chill lofi hits`,
+      `${langProfile.displayLanguage} soothing soft melodies`,
+      `${langProfile.displayLanguage} mellow calm night songs`,
+      `${langProfile.displayLanguage} peaceful acoustic hits`,
+      `${langProfile.displayLanguage} coffee chill music`,
     ],
     audiusQuery: 'chill ambient lofi',
   })
@@ -146,12 +195,20 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     tag: 'INDIE',
     accent: '#F59E0B',
     subtitle: 'Fresh crossover artists & regional indie charts',
+    primaryMood: 'Balanced',
+    preferredMoods: ['Balanced', 'Chill'],
+    forbiddenMoods: ['Melancholy'],
     keywords: ['indie', 'pop', 'alt', 'electronic', 'synth', 'crossover'],
-    buildQueries: (langProfile, stateTag) => [
+    positiveRe: /\b(indie|pop|independent|alt|synth|electro|crossover|singer-songwriter|album)\b/i,
+    excludeRe: /\b(item\s*song|gym|workout|sad\s*breakup|heartbreak|dard|bewafa|devotional|bhajan|kuthu)\b/i,
+    queryTerms: ['indie', 'independent', 'pop', 'synth', 'alt'],
+    buildQueries: (langProfile) => [
       `${langProfile.displayLanguage} indie pop songs`,
       `${langProfile.displayLanguage} independent artists hits`,
-      `${langProfile.displayLanguage} new pop hits`,
-      `${stateTag} indie pop`,
+      `${langProfile.displayLanguage} new pop singles`,
+      `${langProfile.displayLanguage} indie band songs`,
+      `${langProfile.displayLanguage} modern pop crossover hits`,
+      `${langProfile.displayLanguage} fresh indie gems`,
     ],
     audiusQuery: 'indie pop electronic',
   });
@@ -264,68 +321,49 @@ export const genrePlaylistsService = {
         audiusQuery: allowedLanguages.includes('english') ? spec.audiusQuery : '',
       });
       candidates.push(...rawBatch);
-
-      // If strict state-language filter produces < 55 tracks, query broader popular songs in that exact state language
-      const matchedSoFar = candidates.filter((t) => trackMatchesAllowedLanguages(t, allowedLanguages));
-      if (matchedSoFar.length < 55) {
-        const refillQueries = [
-          `${langProfile.displayLanguage} top songs`,
-          `${langProfile.displayLanguage} evergreen hits`,
-          `${langProfile.displayLanguage} latest songs`,
-        ];
-        const refillBatch = await openCatalogService.fetchGenreCandidateTracks(refillQueries, cc, {
-          pagesPerQuery: 3,
-          perPage: 40,
-          audiusQuery: '',
-        });
-        candidates.push(...refillBatch);
-      }
     }
 
     const strictMatched = [];
     const seenStrict = new Set();
 
     for (const item of candidates) {
-      if (!item || strictMatched.length >= cap) break;
+      if (!item || strictMatched.length >= cap * 2) break;
       const safe = mediaSafety.sanitizeTrack(item, { filterRingtones: true });
       if (!safe) continue;
       if (mediaSafety.hasUnoriginalModifier(safe.title, '')) continue;
       if (!trackMatchesAllowedLanguages(safe, allowedLanguages)) continue;
 
+      const purity = evaluateGenrePurity({ ...safe, _sourceQuery: item._sourceQuery }, spec);
+      if (!purity.allowed) continue;
+
       const baseKey = `${getBaseSongKey(safe.title)}|${extractPrimaryArtist(safe.artistName).toLowerCase()}`;
       if (!baseKey || seenStrict.has(baseKey)) continue;
       seenStrict.add(baseKey);
-      strictMatched.push(safe);
+      strictMatched.push({
+        ...safe,
+        genre: spec.title,
+        mood: safe.mood || spec.primaryMood || safe.genre,
+        _purityScore: purity.score,
+      });
     }
 
-    // Only fill with strictly state-language items from cached hits if online wasn't enough (never dump random country languages)
-    if (strictMatched.length < MIN_GENRE_TRACKS) {
-      const regional = await openCatalogService.getLocationTop10(location).catch(() => []);
-      for (const item of regional) {
-        if (strictMatched.length >= cap) break;
-        const safe = mediaSafety.sanitizeTrack(item, { filterRingtones: true });
-        if (!safe) continue;
-        if (!trackMatchesAllowedLanguages(safe, allowedLanguages)) continue;
-        const baseKey = `${getBaseSongKey(safe.title)}|${extractPrimaryArtist(safe.artistName).toLowerCase()}`;
-        if (!baseKey || seenStrict.has(baseKey)) continue;
-        seenStrict.add(baseKey);
-        strictMatched.push(safe);
-      }
-    }
-
-    // Sort so primary state language appears first cleanly
+    // Never mix non-genre tracks from Location Top 10! Only sort pure candidates by purity + primary language + popularity
     strictMatched.sort((a, b) => {
       const aPrimary = detectTrackLanguage(a) === langProfile.primaryLanguage ? 1 : 0;
       const bPrimary = detectTrackLanguage(b) === langProfile.primaryLanguage ? 1 : 0;
       if (aPrimary !== bPrimary) return bPrimary - aPrimary;
+      const pDiff = (b._purityScore || 0) - (a._purityScore || 0);
+      if (pDiff !== 0) return pDiff;
       return (b.popularityScore || 65) - (a.popularityScore || 65);
     });
 
-    if (strictMatched.length > 0) {
-      openCatalogService.cacheTracks(strictMatched);
+    const finalTracks = strictMatched.slice(0, cap).map(({ _purityScore, ...cleanTrack }) => cleanTrack);
+
+    if (finalTracks.length > 0) {
+      openCatalogService.cacheTracks(finalTracks);
       memoryCache[locKey][spec.id] = {
         updatedAtMs: Date.now(),
-        tracks: strictMatched,
+        tracks: finalTracks,
       };
       await saveDiskCache();
     } else if (existing?.tracks?.length) {
@@ -340,8 +378,8 @@ export const genrePlaylistsService = {
     return {
       ...spec,
       languageLabel: langProfile.displayLanguage,
-      tracks: strictMatched,
-      coverImageUrl: strictMatched[0]?.albumArtUrl || null,
+      tracks: finalTracks,
+      coverImageUrl: finalTracks[0]?.albumArtUrl || null,
     };
   },
 };

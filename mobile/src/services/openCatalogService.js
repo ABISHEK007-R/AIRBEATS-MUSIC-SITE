@@ -1298,19 +1298,23 @@ export const openCatalogService = {
     const isSlow = networkHealthService.isSlowConnection;
     const factories = [];
 
-    for (const q of queries.slice(0, isSlow ? 2 : 4)) {
+    for (const q of queries.slice(0, isSlow ? 3 : 6)) {
       const clean = mediaSafety.sanitizeText(q, 80, '');
       if (!clean) continue;
-      factories.push(() =>
-        fetchSaavnPages(clean, cc, {
+      factories.push(async () => {
+        const rows = await fetchSaavnPages(clean, cc, {
           pages: isSlow ? Math.min(2, pagesPerQuery) : pagesPerQuery,
           perPage: isSlow ? 30 : perPage,
-        })
-      );
+        });
+        return (Array.isArray(rows) ? rows : []).map((t) => ({ ...t, _sourceQuery: clean }));
+      });
     }
 
     if (audiusQuery) {
-      factories.push(() => fetchAudiusTracks(audiusQuery, isSlow ? 14 : 30));
+      factories.push(async () => {
+        const rows = await fetchAudiusTracks(audiusQuery, isSlow ? 14 : 30);
+        return (Array.isArray(rows) ? rows : []).map((t) => ({ ...t, _sourceQuery: audiusQuery }));
+      });
     }
 
     const batches = await runWithConcurrency(factories, networkHealthService.getCatalogConcurrency());

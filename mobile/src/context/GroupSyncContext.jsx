@@ -62,7 +62,17 @@ export function GroupSyncProvider({ children }) {
 
   useEffect(() => {
     const unsub = groupSyncService.subscribeUi((next) => {
-      setSyncState(next);
+      if (!next || typeof next !== 'object') return;
+      setSyncState((prev) => ({
+        ...prev,
+        ...next,
+        credentials: next.credentials || prev.credentials || {},
+        connectedPeers: Array.isArray(next.connectedPeers) ? next.connectedPeers : [],
+        pendingPeers: Array.isArray(next.pendingPeers) ? next.pendingPeers : [],
+        discoveredHosts: Array.isArray(next.discoveredHosts) ? next.discoveredHosts : [],
+        sessionDevices: Array.isArray(next.sessionDevices) ? next.sessionDevices : [],
+        syncDiagnostics: next.syncDiagnostics || prev.syncDiagnostics,
+      }));
     });
     return unsub;
   }, []);

@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { FluidPressable } from './LivingFlowUI';
+import { GlassPressable } from './PureGlassUI';
 import { useLocation } from '../context/LocationContext';
 import { COUNTRIES_AND_STATES } from '../services/locationStore';
 import { COLORS, RADII } from '../theme/colors';
@@ -46,9 +46,9 @@ export function LocationPickerModal() {
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>Select Location</Text>
-            <FluidPressable style={styles.closeBtn} onPress={() => setPickerVisible(false)}>
+            <GlassPressable style={styles.closeBtn} onPress={() => setPickerVisible(false)}>
               <Ionicons name="close" size={19} color={COLORS.textMuted} />
-            </FluidPressable>
+            </GlassPressable>
           </View>
           <Text style={styles.subtitle}>
             Switch country or state to tailor your charts and artists.
@@ -59,7 +59,7 @@ export function LocationPickerModal() {
             {COUNTRIES_AND_STATES.map((c) => {
               const active = c.countryCode === selectedCountry.countryCode;
               return (
-                <FluidPressable
+                <GlassPressable
                   key={c.countryCode}
                   style={[styles.chip, active && styles.chipActive]}
                   onPress={() => handleOpenCountry(c.countryCode)}
@@ -67,7 +67,7 @@ export function LocationPickerModal() {
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
                     {c.countryName}
                   </Text>
-                </FluidPressable>
+                </GlassPressable>
               );
             })}
           </View>
@@ -81,7 +81,7 @@ export function LocationPickerModal() {
                 location.countryCode === selectedCountry.countryCode &&
                 location.state === st.name;
               return (
-                <FluidPressable
+                <GlassPressable
                   key={st.name}
                   style={[styles.stateCard, isCurrent && styles.stateCardActive]}
                   onPress={() => handlePickState(selectedCountry, st)}
@@ -97,7 +97,7 @@ export function LocationPickerModal() {
                   ) : (
                     <Ionicons name="chevron-forward" size={18} color={COLORS.textSubtle} />
                   )}
-                </FluidPressable>
+                </GlassPressable>
               );
             })}
           </ScrollView>
@@ -115,11 +115,11 @@ const styles = StyleSheet.create({
   },
   sheet: {
     maxHeight: '88%',
-    backgroundColor: COLORS.floatingIslandBg,
+    backgroundColor: COLORS.glassSheetBg,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.glassBorder,
     paddingHorizontal: 20,
     paddingBottom: 20,
   },

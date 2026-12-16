@@ -9,10 +9,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -68,8 +68,8 @@ export function FavoritesScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      <LivingAmbientBackdrop variant="rose" />
-      <AcrylicCard elevated style={styles.heroCard}>
+      <GlassBackdrop variant="rose" />
+      <GlassSurface elevated style={styles.heroCard}>
         <View style={styles.headerRow}>
           <View style={styles.heartIcon}>
             <Ionicons name="heart" size={24} color="#FFFFFF" />
@@ -84,15 +84,15 @@ export function FavoritesScreen({ navigation }) {
 
         {favorites.length > 0 && (
           <View style={styles.actionBar}>
-            <FluidPressable style={styles.playAllBtn} onPress={handlePlayAll}>
+            <GlassPressable style={styles.playAllBtn} onPress={handlePlayAll}>
               <Ionicons name="play" size={16} color={COLORS.ctaText} />
               <Text style={styles.playAllText}>{isOffline ? `Offline (${downloadedFavs.length})` : 'Play All'}</Text>
-            </FluidPressable>
-            <FluidPressable style={styles.shuffleBtn} onPress={handleShufflePlay}>
+            </GlassPressable>
+            <GlassPressable style={styles.shuffleBtn} onPress={handleShufflePlay}>
               <Ionicons name="shuffle" size={17} color={COLORS.text} />
               <Text style={styles.shuffleText}>Shuffle</Text>
-            </FluidPressable>
-            <FluidPressable
+            </GlassPressable>
+            <GlassPressable
               style={[styles.dlBtn, missingCount === 0 && styles.dlDoneBtn]}
               disabled={missingCount === 0}
               onPress={handleDownloadMissingFavs}
@@ -102,10 +102,10 @@ export function FavoritesScreen({ navigation }) {
                 size={18}
                 color={missingCount === 0 ? COLORS.syncAccent : COLORS.text}
               />
-            </FluidPressable>
+            </GlassPressable>
           </View>
         )}
-      </AcrylicCard>
+      </GlassSurface>
 
       <FlatList
         data={favorites}
@@ -115,19 +115,19 @@ export function FavoritesScreen({ navigation }) {
           { paddingBottom: currentTrack ? 172 : 104 },
         ]}
         ListEmptyComponent={
-          <AcrylicCard style={styles.emptyBox}>
+          <GlassSurface style={styles.emptyBox}>
             <Ionicons name="heart-outline" size={32} color={COLORS.favorite} />
             <Text style={styles.emptyTitle}>No favorite songs yet</Text>
             <Text style={styles.emptySub}>
               Tap the heart icon on any track to save it here.
             </Text>
-            <FluidPressable
+            <GlassPressable
               style={styles.exploreBtn}
               onPress={() => navigation.navigate('Home')}
             >
               <Text style={styles.exploreBtnText}>Browse Charts</Text>
-            </FluidPressable>
-          </AcrylicCard>
+            </GlassPressable>
+          </GlassSurface>
         }
         renderItem={({ item }) => (
           <TrackRow

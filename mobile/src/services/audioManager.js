@@ -34,6 +34,8 @@ class BackgroundAudioManager {
     this.currentTrackMeta = null;
     this.finishNotifiedForToken = 0;
     this.playToken = 0;
+    this.isSwitchingTrack = false;
+    this.lastLoadTs = 0;
     this.onStatusChange = null;
     this.onRemoteNext = null;
     this.onRemotePrevious = null;
@@ -114,7 +116,7 @@ class BackgroundAudioManager {
         this.rntpListenersBound = true;
 
         rntp.addEventListener(Event.PlaybackState, async (event) => {
-          if (!this.usingRntp) return;
+          if (!this.usingRntp || this.isSwitchingTrack) return;
           const st = event?.state;
 
           if (st === State.Playing) {
@@ -136,6 +138,7 @@ class BackgroundAudioManager {
               didJustFinish: false,
             });
           } else if (st === State.Paused || st === State.Stopped) {
+            if (Date.now() - this.lastLoadTs < 600 && st === State.Stopped) return;
             this.intendedPlaying = false;
             this.onStatusChange?.({
               isPlaying: false,
@@ -145,6 +148,7 @@ class BackgroundAudioManager {
               didJustFinish: false,
             });
           } else if (st === State.Ended) {
+            if (Date.now() - this.lastLoadTs < 900) return;
             this.notifyFinishedOnce();
           } else if (st === State.Error) {
             await this.fallbackCurrentTrackToExpo();
@@ -152,7 +156,8 @@ class BackgroundAudioManager {
         });
 
         rntp.addEventListener(Event.PlaybackQueueEnded, (event) => {
-          if (!this.usingRntp) return;
+          if (!this.usingRntp || this.isSwitchingTrack) return;
+          if (Date.now() - this.lastLoadTs < 900) return;
           if ((event?.position || 0) > 1) {
             this.notifyFinishedOnce();
           }
@@ -213,6 +218,24 @@ class BackgroundAudioManager {
     }
   }
 
+  async unloadAllPlayers({ keepRntp = false } = {}) {
+    await this.stopNativeEngine().catch(() => {});
+    if (!keepRntp && this.usingRntp && rntp) {
+      this.usingRntp = false;
+      try {
+        await rntp.stop();
+      } catch {
+        // Ignore RNTP stop errors
+      }
+      try {
+        await rntp.reset();
+      } catch {
+        // Ignore RNTP reset errors
+      }
+    }
+    await this.unloadExpoSound();
+  }
+
   async fallbackCurrentTrackToExpo() {
     const trackMeta = this.currentTrackMeta;
     const token = this.playToken;
@@ -221,11 +244,13 @@ class BackgroundAudioManager {
       this.usingRntp = false;
       try {
         await rntp?.stop();
+        await rntp?.reset();
       } catch {
         // Ignore RNTP cleanup errors during fallback
       }
       await this.playWithExpoAv(trackMeta, token);
     } catch (err) {
+      if (token !== this.playToken) return;
       if (trackMeta.fallbackUrl && trackMeta.fallbackUrl !== trackMeta.url) {
         try {
           await this.playWithExpoAv({ ...trackMeta, url: trackMeta.fallbackUrl }, token);
@@ -234,6 +259,7 @@ class BackgroundAudioManager {
           // Fall through to error status
         }
       }
+      if (token !== this.playToken) return;
       this.intendedPlaying = false;
       this.onStatusChange?.({
         isPlaying: false,
@@ -359,10 +385,16 @@ class BackgroundAudioManager {
   ) {
     this.playToken += 1;
     const token = this.playToken;
+    this.isSwitchingTrack = true;
+    this.lastLoadTs = Date.now();
     this.finishNotifiedForToken = 0;
     this.currentTrackMeta = trackMeta;
     this.currentDurationSec = trackMeta.durationMs ? trackMeta.durationMs / 1000 : 0;
     this.intendedPlaying = Boolean(autoPlay);
+
+    try {
+      await this.unloadAllPlayers();
+      if (token !== this.playToken) return token;
 
     const { id, title, artist, album, artwork, url, durationMs } = trackMeta;
     const isLocalFile = String(url || '').startsWith('file://');
@@ -451,6 +483,8 @@ class BackgroundAudioManager {
         const rntpUri = isLoopbackProxy ? await this.resolveLoopbackProxyUri(url) : url;
         const rntpLocalOrLoopback =
           String(rntpUri || '').startsWith('file://') || String(rntpUri || '').startsWith('http://127.0.0.1:');
+        await rntp.stop().catch(() => {});
+        await rntp.reset().catch(() => {});
         this.usingRntp = true;
         this.activeEngineName = 'RNTP_EXOPLAYER';
         await rntp.setQueue([
@@ -474,6 +508,8 @@ class BackgroundAudioManager {
         }
         return token;
       } catch (err) {
+        this.usingRntp = false;
+        await rntp?.reset().catch(() => {});
         console.warn('RNTP load failed, falling back cleanly to Expo AV:', err?.message);
       }
     }
@@ -482,6 +518,11 @@ class BackgroundAudioManager {
     this.activeEngineName = 'EXPO_AV_FALLBACK';
     await this.playWithExpoAv(trackMeta, token, { autoPlay, initialSeekSec });
     return token;
+    } finally {
+      if (token === this.playToken) {
+        this.isSwitchingTrack = false;
+      }
+    }
   }
 
   async scheduleNativeStart(targetLocalMonoMs, startPosMs = 0) {

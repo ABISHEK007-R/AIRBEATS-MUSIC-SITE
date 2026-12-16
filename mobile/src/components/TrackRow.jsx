@@ -1,7 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { FluidPressable } from './LivingFlowUI';
+import { GlassPressable } from './PureGlassUI';
 import { useDownloads } from '../context/DownloadContext';
 import { useTheme } from '../context/ThemeContext';
 import { RADII } from '../theme/colors';
@@ -32,11 +32,11 @@ export const TrackRow = React.memo(function TrackRow({
   };
 
   return (
-    <FluidPressable
+    <GlassPressable
       style={[
         styles.row,
         isActive && {
-          backgroundColor: colors.surfaceElevated,
+          backgroundColor: colors.glassFillElevated,
           borderColor: colors.borderActive,
         },
         offlineUnavailable && styles.rowOfflineDim,
@@ -165,7 +165,7 @@ export const TrackRow = React.memo(function TrackRow({
           <Ionicons name="remove-circle-outline" size={19} color={colors.textSubtle} />
         </TouchableOpacity>
       )}
-    </FluidPressable>
+    </GlassPressable>
   );
 });
 

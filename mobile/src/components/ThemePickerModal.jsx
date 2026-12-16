@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { FluidPressable } from './LivingFlowUI';
+import { GlassPressable } from './PureGlassUI';
 import { useTheme } from '../context/ThemeContext';
 import { RADII } from '../theme/colors';
 
@@ -30,8 +30,8 @@ export function ThemePickerModal() {
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.bgDeep,
-              borderColor: colors.border,
+              backgroundColor: colors.glassSheetBg,
+              borderColor: colors.glassBorder,
             },
           ]}
           edges={['bottom', 'left', 'right']}
@@ -59,13 +59,13 @@ export function ThemePickerModal() {
             {themes.map((t) => {
               const active = t.id === selectedThemeId;
               return (
-                <FluidPressable
+                <GlassPressable
                   key={t.id}
                   style={[
                     styles.row,
                     {
-                      backgroundColor: active ? colors.surfaceElevated : colors.surface,
-                      borderColor: active ? t.swatch : colors.border,
+                      backgroundColor: active ? colors.glassFillElevated : colors.glassFill,
+                      borderColor: active ? t.swatch : colors.glassBorder,
                     },
                   ]}
                   onPress={() => {
@@ -83,7 +83,7 @@ export function ThemePickerModal() {
                   {active && (
                     <Ionicons name="checkmark-circle" size={20} color={t.swatch} />
                   )}
-                </FluidPressable>
+                </GlassPressable>
               );
             })}
           </ScrollView>

@@ -4,10 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../components/AirBeatsLogo';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../components/LivingFlowUI';
+  GlassBackdrop,
+  GlassPressable,
+  GlassSurface,
+} from '../components/PureGlassUI';
 import { useTheme } from '../context/ThemeContext';
 import { RADII } from '../theme/colors';
 
@@ -35,7 +35,7 @@ export function WelcomeScreen({ onEnter }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'bottom', 'left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <Animated.View
         style={[
           styles.content,
@@ -47,19 +47,19 @@ export function WelcomeScreen({ onEnter }) {
             <View style={[styles.dot, { backgroundColor: colors.syncAccent }]} />
             <Text style={[styles.brandName, { color: colors.textMuted }]}>AirBeats</Text>
           </View>
-          <FluidPressable
-            style={[styles.themePill, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          <GlassPressable
+            style={[styles.themePill, { backgroundColor: colors.glassPillBg, borderColor: colors.glassBorder }]}
             onPress={() => setPickerVisible(true)}
           >
             <View style={[styles.swatchDot, { backgroundColor: activePreset.swatch }]} />
             <Text style={[styles.themePillText, { color: colors.text }]}>{activePreset.name}</Text>
-          </FluidPressable>
+          </GlassPressable>
         </View>
 
         <View style={styles.center}>
-          <AcrylicCard elevated style={styles.logoCard}>
+          <GlassSurface elevated style={styles.logoCard}>
             <AirBeatsLogo size={96} />
-          </AcrylicCard>
+          </GlassSurface>
 
           <Text style={[styles.title, { color: colors.text }]}>Music, Your Way.</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
@@ -82,14 +82,14 @@ export function WelcomeScreen({ onEnter }) {
           </View>
         </View>
 
-        <FluidPressable
+        <GlassPressable
           style={[styles.enterBtn, { backgroundColor: colors.ctaBg }]}
           onPress={onEnter}
           scaleTo={0.97}
         >
           <Text style={[styles.enterText, { color: colors.ctaText }]}>Get Started</Text>
           <Ionicons name="arrow-forward" size={18} color={colors.ctaText} />
-        </FluidPressable>
+        </GlassPressable>
       </Animated.View>
     </SafeAreaView>
   );

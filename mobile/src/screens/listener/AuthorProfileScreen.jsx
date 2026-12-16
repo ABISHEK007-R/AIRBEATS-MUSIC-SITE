@@ -13,10 +13,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
@@ -112,7 +112,7 @@ export function AuthorProfileScreen({ route, navigation }) {
   const listHeader = useMemo(
     () => (
       <View style={styles.headerBlock}>
-        <AcrylicCard elevated style={styles.heroCard}>
+        <GlassSurface elevated style={styles.heroCard}>
           <View style={styles.heroRow}>
             {author?.imageUrl ? (
               <Image source={{ uri: author.imageUrl }} style={styles.portrait} />
@@ -134,21 +134,21 @@ export function AuthorProfileScreen({ route, navigation }) {
 
           <View style={styles.actionsRow}>
             {songs.length > 0 && (
-              <FluidPressable
+              <GlassPressable
                 style={styles.playAllBtn}
                 onPress={() => playTrack(songs[0], songs)}
               >
                 <Ionicons name="play" size={16} color={COLORS.ctaText} />
                 <Text style={styles.playAllText}>Play ({songs.length})</Text>
-              </FluidPressable>
+              </GlassPressable>
             )}
-            <FluidPressable style={styles.backPill} onPress={() => navigation.goBack()}>
+            <GlassPressable style={styles.backPill} onPress={() => navigation.goBack()}>
               <Text style={styles.backText}>Back</Text>
-            </FluidPressable>
+            </GlassPressable>
           </View>
-        </AcrylicCard>
+        </GlassSurface>
 
-        <AcrylicCard style={styles.searchBar}>
+        <GlassSurface style={styles.searchBar}>
           <Ionicons name="search" size={17} color={COLORS.primaryGlow} />
           <TextInput
             style={styles.input}
@@ -163,7 +163,7 @@ export function AuthorProfileScreen({ route, navigation }) {
               <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
             </TouchableOpacity>
           )}
-        </AcrylicCard>
+        </GlassSurface>
 
         <Text style={styles.sectionTitle}>
           {subquery.trim()
@@ -177,7 +177,7 @@ export function AuthorProfileScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <FlatList
         data={visibleSongs}
         keyExtractor={keyExtractor}
@@ -205,11 +205,11 @@ export function AuthorProfileScreen({ route, navigation }) {
         }
         ListFooterComponent={
           hasMore ? (
-            <FluidPressable style={styles.loadMoreBtn} onPress={handleLoadMore}>
+            <GlassPressable style={styles.loadMoreBtn} onPress={handleLoadMore}>
               <Text style={styles.loadMoreText}>
                 Load More ({songs.length - visibleCount} remaining)
               </Text>
-            </FluidPressable>
+            </GlassPressable>
           ) : null
         }
         renderItem={renderSongItem}

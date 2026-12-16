@@ -16,10 +16,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import { HotspotSyncModal } from '../../components/HotspotSyncModal';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadContext';
 import { useGroupSync } from '../../context/GroupSyncContext';
@@ -152,7 +152,7 @@ export function ProfileScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <ScrollView
         contentContainerStyle={[
           styles.container,
@@ -167,7 +167,7 @@ export function ProfileScreen() {
           </Text>
         </View>
 
-        <AcrylicCard elevated style={styles.card}>
+        <GlassSurface elevated style={styles.card}>
           <View style={styles.profileTop}>
             <AirBeatsLogo size={48} />
             <View style={{ flex: 1 }}>
@@ -190,9 +190,9 @@ export function ProfileScreen() {
               </Text>
             )}
           </View>
-        </AcrylicCard>
+        </GlassSurface>
 
-        <AcrylicCard style={styles.card}>
+        <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="color-palette-outline" size={19} color={colors.primaryGlow} />
             <Text style={[styles.cardHeading, { color: colors.text }]}>Color Theme</Text>
@@ -207,7 +207,7 @@ export function ProfileScreen() {
             {themes.map((t) => {
               const active = t.id === selectedThemeId;
               return (
-                <FluidPressable
+                <GlassPressable
                   key={t.id}
                   style={[
                     styles.swatchChip,
@@ -227,13 +227,13 @@ export function ProfileScreen() {
                   >
                     {t.name}
                   </Text>
-                </FluidPressable>
+                </GlassPressable>
               );
             })}
           </ScrollView>
-        </AcrylicCard>
+        </GlassSurface>
 
-        <AcrylicCard
+        <GlassSurface
           accentColor={isHosting || isClientConnected ? COLORS.syncBorder : null}
           style={styles.card}
         >
@@ -248,12 +248,12 @@ export function ProfileScreen() {
               ? 'Synced to Host Hotspot Wi-Fi session (keep-alive active)'
               : 'Launch Master Clock playback: starts at 30% buffered and keeps active across backgrounding.'}
           </Text>
-          <FluidPressable style={styles.syncBtn} onPress={() => setSyncModalOpen(true)}>
+          <GlassPressable style={styles.syncBtn} onPress={() => setSyncModalOpen(true)}>
             <Text style={styles.syncBtnText}>Open Sync Studio</Text>
-          </FluidPressable>
-        </AcrylicCard>
+          </GlassPressable>
+        </GlassSurface>
 
-        <AcrylicCard style={styles.card}>
+        <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="download-outline" size={19} color={COLORS.primaryGlow} />
             <Text style={styles.cardHeading}>App Updates & Data Merger</Text>
@@ -263,7 +263,7 @@ export function ProfileScreen() {
           </Text>
 
           <View style={styles.btnGrid}>
-            <FluidPressable
+            <GlassPressable
               style={styles.actionBtn}
               onPress={handleScanDownloads}
               disabled={scanningApks}
@@ -276,23 +276,23 @@ export function ProfileScreen() {
                   <Text style={styles.actionBtnText}>Scan Downloads for APKs</Text>
                 </>
               )}
-            </FluidPressable>
+            </GlassPressable>
 
             <View style={styles.twoCol}>
-              <FluidPressable
+              <GlassPressable
                 style={styles.secondaryBtn}
                 onPress={handleExportBackup}
                 disabled={backingUp}
               >
                 <Text style={styles.secondaryBtnText}>Export Backup</Text>
-              </FluidPressable>
-              <FluidPressable
+              </GlassPressable>
+              <GlassPressable
                 style={styles.secondaryBtn}
                 onPress={handleMergeBackup}
                 disabled={backingUp}
               >
                 <Text style={styles.secondaryBtnText}>Merge Backup</Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
 
             <TouchableOpacity
@@ -311,7 +311,7 @@ export function ProfileScreen() {
                 </Text>
               ) : (
                 apkUpdates.map((apk) => (
-                  <FluidPressable
+                  <GlassPressable
                     key={apk.path}
                     style={styles.apkRow}
                     onPress={() => handleInstallApk(apk)}
@@ -324,14 +324,14 @@ export function ProfileScreen() {
                       <Text style={styles.apkMeta}>{formatBytes(apk.sizeBytes)}</Text>
                     </View>
                     <Text style={styles.installLabel}>Install & Merge</Text>
-                  </FluidPressable>
+                  </GlassPressable>
                 ))
               )}
             </View>
           )}
-        </AcrylicCard>
+        </GlassSurface>
 
-        <AcrylicCard style={styles.card}>
+        <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="shield-checkmark" size={19} color={COLORS.syncAccent} />
             <Text style={styles.cardHeading}>Security & Privacy</Text>
@@ -339,9 +339,9 @@ export function ProfileScreen() {
           <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
           <Text style={styles.shieldItem}>• Executable & script payloads blocked</Text>
           <Text style={styles.shieldItem}>• HMAC-SHA256 signed LAN sync & anti-replay</Text>
-        </AcrylicCard>
+        </GlassSurface>
 
-        <AcrylicCard elevated style={styles.card}>
+        <GlassSurface elevated style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="sparkles" size={18} color={COLORS.primaryGlow} />
             <Text style={styles.cardHeading}>Creator Credit</Text>
@@ -352,9 +352,9 @@ export function ProfileScreen() {
               <Text style={styles.creatorName}>ITACHIAK</Text>
             </View>
           </View>
-        </AcrylicCard>
+        </GlassSurface>
 
-        <AcrylicCard style={styles.card}>
+        <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="information-circle" size={19} color={COLORS.textMuted} />
             <Text style={styles.cardHeading}>Educational Notice</Text>
@@ -362,27 +362,27 @@ export function ProfileScreen() {
           <Text style={[styles.shieldItem, { color: COLORS.text, fontWeight: '600' }]}>
             Disclaimer: AirBeats is created for educational purposes only.
           </Text>
-        </AcrylicCard>
+        </GlassSurface>
 
         {isAdmin ? (
           <>
-            <FluidPressable
+            <GlassPressable
               style={styles.adminBtn}
               onPress={() => setAdminPreviewListenerMode(false)}
             >
               <Text style={styles.adminBtnText}>Return to Admin Console</Text>
-            </FluidPressable>
+            </GlassPressable>
             <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
               <Text style={styles.logoutText}>Sign Out of Admin</Text>
             </TouchableOpacity>
           </>
         ) : (
-          <FluidPressable
+          <GlassPressable
             style={styles.operatorBtn}
             onPress={() => setAdminModalOpen(true)}
           >
             <Text style={styles.operatorBtnText}>Operator / Admin Sign-In (Optional)</Text>
-          </FluidPressable>
+          </GlassPressable>
         )}
       </ScrollView>
 
@@ -390,7 +390,7 @@ export function ProfileScreen() {
 
       <Modal visible={adminModalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <AcrylicCard elevated style={styles.modalCard}>
+          <GlassSurface elevated style={styles.modalCard}>
             <Text style={styles.modalTitle}>Admin Sign-In</Text>
             <TextInput
               style={styles.input}
@@ -412,15 +412,15 @@ export function ProfileScreen() {
               <TouchableOpacity onPress={() => setAdminModalOpen(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <FluidPressable style={styles.confirmBtn} onPress={handleAdminSignIn} disabled={submitting}>
+              <GlassPressable style={styles.confirmBtn} onPress={handleAdminSignIn} disabled={submitting}>
                 {submitting ? (
                   <ActivityIndicator color={COLORS.ctaText} />
                 ) : (
                   <Text style={styles.confirmBtnText}>Sign In</Text>
                 )}
-              </FluidPressable>
+              </GlassPressable>
             </View>
-          </AcrylicCard>
+          </GlassSurface>
         </View>
       </Modal>
     </SafeAreaView>

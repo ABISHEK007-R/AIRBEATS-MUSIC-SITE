@@ -14,10 +14,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { DownloadsScreen } from './DownloadsScreen';
 import { useDownloads } from '../../context/DownloadContext';
@@ -117,7 +117,7 @@ export function LibraryScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <View style={styles.header}>
         <View>
           <Text style={[styles.title, { color: colors.text }]}>Your Vault</Text>
@@ -125,13 +125,13 @@ export function LibraryScreen({ navigation, route }) {
             {playlists.length} playlists • {downloadStats.completedCount} offline • {favorites.length} liked
           </Text>
         </View>
-        <FluidPressable
+        <GlassPressable
           style={[styles.newBtn, { backgroundColor: colors.ctaBg }]}
           onPress={() => setModalOpen(true)}
         >
           <Ionicons name="add" size={18} color={colors.ctaText} />
           <Text style={[styles.newBtnText, { color: colors.ctaText }]}>New</Text>
-        </FluidPressable>
+        </GlassPressable>
       </View>
 
       <View
@@ -140,7 +140,7 @@ export function LibraryScreen({ navigation, route }) {
           { backgroundColor: colors.surface, borderColor: colors.border },
         ]}
       >
-        <FluidPressable
+        <GlassPressable
           style={[
             styles.segmentBtn,
             section === 'PLAYLISTS' && { backgroundColor: colors.ctaBg },
@@ -156,8 +156,8 @@ export function LibraryScreen({ navigation, route }) {
           >
             Playlists
           </Text>
-        </FluidPressable>
-        <FluidPressable
+        </GlassPressable>
+        <GlassPressable
           style={[
             styles.segmentBtn,
             section === 'DOWNLOADS' && { backgroundColor: colors.ctaBg },
@@ -173,8 +173,8 @@ export function LibraryScreen({ navigation, route }) {
           >
             Downloads ({downloadStats.completedCount})
           </Text>
-        </FluidPressable>
-        <FluidPressable
+        </GlassPressable>
+        <GlassPressable
           style={[
             styles.segmentBtn,
             section === 'FAVORITES' && { backgroundColor: colors.ctaBg },
@@ -190,7 +190,7 @@ export function LibraryScreen({ navigation, route }) {
           >
             Favorites ({favorites.length})
           </Text>
-        </FluidPressable>
+        </GlassPressable>
       </View>
 
       {section === 'PLAYLISTS' ? (
@@ -206,8 +206,8 @@ export function LibraryScreen({ navigation, route }) {
           ]}
           ListHeaderComponent={
             <View style={{ gap: 10, marginBottom: 6 }}>
-              <FluidPressable onPress={() => navigation.navigate('Downloads')}>
-                <AcrylicCard elevated style={styles.quickDeckCard}>
+              <GlassPressable onPress={() => navigation.navigate('Downloads')}>
+                <GlassSurface elevated style={styles.quickDeckCard}>
                   <View style={[styles.dlBadge, { backgroundColor: colors.syncAccent }]}>
                     <Ionicons name="cloud-done" size={20} color={colors.ctaText} />
                   </View>
@@ -221,11 +221,11 @@ export function LibraryScreen({ navigation, route }) {
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                </AcrylicCard>
-              </FluidPressable>
+                </GlassSurface>
+              </GlassPressable>
 
-              <FluidPressable onPress={() => navigation.navigate('Favorites')}>
-                <AcrylicCard elevated style={styles.quickDeckCard}>
+              <GlassPressable onPress={() => navigation.navigate('Favorites')}>
+                <GlassSurface elevated style={styles.quickDeckCard}>
                   <View style={[styles.heartBadge, { backgroundColor: colors.favorite }]}>
                     <Ionicons name="heart" size={20} color="#FFFFFF" />
                   </View>
@@ -238,8 +238,8 @@ export function LibraryScreen({ navigation, route }) {
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                </AcrylicCard>
-              </FluidPressable>
+                </GlassSurface>
+              </GlassPressable>
 
               <View style={styles.genreRackHeader}>
                 <Text style={[styles.rackTitle, { color: colors.text }]}>
@@ -256,7 +256,7 @@ export function LibraryScreen({ navigation, route }) {
                 contentContainerStyle={styles.genreShelf}
               >
                 {genrePlaylists.map((genre) => (
-                  <FluidPressable
+                  <GlassPressable
                     key={genre.id}
                     style={[
                       styles.genreShelfCard,
@@ -275,7 +275,7 @@ export function LibraryScreen({ navigation, route }) {
                     <Text style={[styles.genreShelfTag, { color: colors.textMuted }]}>
                       {langProfile.displayLanguage} • {genre.trackCount} songs
                     </Text>
-                  </FluidPressable>
+                  </GlassPressable>
                 ))}
               </ScrollView>
 
@@ -292,10 +292,10 @@ export function LibraryScreen({ navigation, route }) {
           renderItem={({ item }) => {
             const thumb = item.coverImageUrl || item.tracks?.[0]?.track?.albumArtUrl;
             return (
-              <FluidPressable
+              <GlassPressable
                 onPress={() => navigation.navigate('PlaylistDetail', { publicId: item.publicId })}
               >
-                <AcrylicCard style={styles.card}>
+                <GlassSurface style={styles.card}>
                   {thumb ? (
                     <Image source={{ uri: thumb }} style={styles.cover} />
                   ) : (
@@ -313,8 +313,8 @@ export function LibraryScreen({ navigation, route }) {
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={17} color={colors.textSubtle} />
-                </AcrylicCard>
-              </FluidPressable>
+                </GlassSurface>
+              </GlassPressable>
             );
           }}
         />
@@ -330,7 +330,7 @@ export function LibraryScreen({ navigation, route }) {
           ]}
           ListHeaderComponent={
             favorites.length > 0 ? (
-              <FluidPressable
+              <GlassPressable
                 style={[styles.playAllFavBtn, { backgroundColor: colors.ctaBg }]}
                 onPress={() => playTrack(favorites[0], favorites)}
               >
@@ -338,7 +338,7 @@ export function LibraryScreen({ navigation, route }) {
                 <Text style={[styles.playAllFavText, { color: colors.ctaText }]}>
                   Play All Favorites
                 </Text>
-              </FluidPressable>
+              </GlassPressable>
             ) : null
           }
           ListEmptyComponent={
@@ -361,7 +361,7 @@ export function LibraryScreen({ navigation, route }) {
 
       <Modal visible={modalOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <AcrylicCard elevated style={styles.modalCard}>
+          <GlassSurface elevated style={styles.modalCard}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>Create Playlist</Text>
             <TextInput
               style={[
@@ -387,14 +387,14 @@ export function LibraryScreen({ navigation, route }) {
               <TouchableOpacity onPress={() => setModalOpen(false)}>
                 <Text style={[styles.cancelText, { color: colors.textMuted }]}>Cancel</Text>
               </TouchableOpacity>
-              <FluidPressable
+              <GlassPressable
                 style={[styles.createBtn, { backgroundColor: colors.ctaBg }]}
                 onPress={handleCreate}
               >
                 <Text style={[styles.createBtnText, { color: colors.ctaText }]}>Create</Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
-          </AcrylicCard>
+          </GlassSurface>
         </View>
       </Modal>
     </SafeAreaView>

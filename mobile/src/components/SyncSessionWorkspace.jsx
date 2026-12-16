@@ -16,15 +16,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from './LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from './PureGlassUI';
 import { SYNC_CONFIG } from '../config/syncConfig';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useTheme } from '../context/ThemeContext';
-import { COLORS, LIVING_SHADOWS, RADII } from '../theme/colors';
+import { COLORS, GLASS_SHADOWS, RADII } from '../theme/colors';
 
 function formatSignedMs(val) {
   const num = Math.round(Number(val) || 0);
@@ -345,7 +345,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      <LivingAmbientBackdrop variant="sync" />
+      <GlassBackdrop variant="sync" />
 
       <View style={styles.topBar}>
         <View style={{ flex: 1 }}>
@@ -353,9 +353,9 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
           <Text style={[styles.heading, { color: colors.text }]}>Group Sync</Text>
         </View>
         {onClose && (
-          <FluidPressable style={styles.closeBtn} onPress={onClose}>
+          <GlassPressable style={styles.closeBtn} onPress={onClose}>
             <Ionicons name="close" size={20} color={COLORS.text} />
-          </FluidPressable>
+          </GlassPressable>
         )}
       </View>
 
@@ -366,7 +366,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <AcrylicCard
+        <GlassSurface
           elevated
           accentColor={lockInfo.tone === 'good' ? COLORS.syncBorder : null}
           style={styles.lockHero}
@@ -396,24 +396,24 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               thumbColor={showTelemetry ? COLORS.syncAccent : COLORS.textMuted}
             />
           </View>
-        </AcrylicCard>
+        </GlassSurface>
 
         {extraEvent?.securityAlert ? (
-          <AcrylicCard accentColor={COLORS.danger} style={styles.errorBanner}>
+          <GlassSurface accentColor={COLORS.danger} style={styles.errorBanner}>
             <Ionicons name="shield-outline" size={16} color={COLORS.danger} />
             <Text style={styles.errorText}>{extraEvent.securityAlert}</Text>
-          </AcrylicCard>
+          </GlassSurface>
         ) : null}
 
         {scanError ? (
-          <AcrylicCard accentColor={COLORS.danger} style={styles.errorBanner}>
+          <GlassSurface accentColor={COLORS.danger} style={styles.errorBanner}>
             <Ionicons name="alert-circle-outline" size={16} color={COLORS.danger} />
             <Text style={styles.errorText}>{scanError}</Text>
-          </AcrylicCard>
+          </GlassSurface>
         ) : null}
 
         {netState && netState.locationEnabled === false && !sessionActive && (
-          <AcrylicCard accentColor={COLORS.gold} style={styles.errorBanner}>
+          <GlassSurface accentColor={COLORS.gold} style={styles.errorBanner}>
             <Ionicons name="location-outline" size={16} color={COLORS.gold} />
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={[styles.errorText, { color: COLORS.text }]}>
@@ -426,13 +426,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 <Text style={styles.smallTextBtnLabel}>Open Location Settings</Text>
               </TouchableOpacity>
             </View>
-          </AcrylicCard>
+          </GlassSurface>
         )}
 
         {!sessionActive ? (
           <>
             <View style={styles.segmentWrap}>
-              <FluidPressable
+              <GlassPressable
                 style={[styles.segmentBtn, roleTab === 'HOST' && styles.segmentBtnActive]}
                 onPress={() => setRoleTab('HOST')}
               >
@@ -446,8 +446,8 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 >
                   Host Session
                 </Text>
-              </FluidPressable>
-              <FluidPressable
+              </GlassPressable>
+              <GlassPressable
                 style={[styles.segmentBtn, roleTab === 'JOIN' && styles.segmentBtnActive]}
                 onPress={() => setRoleTab('JOIN')}
               >
@@ -461,11 +461,11 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 >
                   Join Listener
                 </Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
 
             {roleTab === 'HOST' ? (
-              <AcrylicCard style={styles.panel}>
+              <GlassSurface style={styles.panel}>
                 <Text style={styles.panelTitle}>Broadcast Master Clock over Hotspot</Text>
                 <Text style={styles.panelCopy}>
                   {SYNC_CONFIG.progressiveDownloadEnabled
@@ -483,15 +483,15 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   </Text>
                 </View>
 
-                <FluidPressable
+                <GlassPressable
                   style={styles.secondaryPillBtn}
                   onPress={() => openHotspotSettings().catch(() => {})}
                 >
                   <Ionicons name="settings-outline" size={16} color={COLORS.text} />
                   <Text style={styles.secondaryPillText}>Personal Hotspot Settings</Text>
-                </FluidPressable>
+                </GlassPressable>
 
-                <FluidPressable
+                <GlassPressable
                   style={styles.primaryCtaBtn}
                   onPress={handleHostStart}
                   disabled={busy}
@@ -504,13 +504,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                       <Text style={styles.primaryCtaText}>Start Hosting Session</Text>
                     </>
                   )}
-                </FluidPressable>
-              </AcrylicCard>
+                </GlassPressable>
+              </GlassSurface>
             ) : (
-              <AcrylicCard style={styles.panel}>
+              <GlassSurface style={styles.panel}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.panelTitle}>Connect to Hotspot Host</Text>
-                  <FluidPressable
+                  <GlassPressable
                     style={styles.scanPill}
                     onPress={isScanning ? () => stopDiscovery().catch(() => {}) : runDiscoveryScan}
                   >
@@ -522,7 +522,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                       )}
                     </View>
                     <Text style={styles.scanPillText}>{isScanning ? 'Scanning...' : 'Rescan'}</Text>
-                  </FluidPressable>
+                  </GlassPressable>
                 </View>
 
                 <Text style={styles.panelCopy} numberOfLines={1}>
@@ -532,13 +532,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                     : 'Join the Host’s Hotspot Wi-Fi first.'}
                 </Text>
 
-                <FluidPressable
+                <GlassPressable
                   style={styles.secondaryPillBtn}
                   onPress={() => openWifiSettings().catch(() => {})}
                 >
                   <Ionicons name="wifi-outline" size={16} color={COLORS.text} />
                   <Text style={styles.secondaryPillText}>Open Wi-Fi Settings</Text>
-                </FluidPressable>
+                </GlassPressable>
 
                 <View style={styles.discoveryStage}>
                   {discoveredHosts.length > 0 ? (
@@ -547,7 +547,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                         const active =
                           selectedAddress === host.address || manualHostIp === host.address;
                         return (
-                          <FluidPressable
+                          <GlassPressable
                             key={host.address}
                             style={[styles.hostRow, active && styles.hostRowActive]}
                             onPress={() => handleSelectHost(host)}
@@ -564,7 +564,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                             <Text style={styles.hostTypeBadge}>
                               {host.beaconVerified ? host.sessionId || 'Verified' : 'Gateway'}
                             </Text>
-                          </FluidPressable>
+                          </GlassPressable>
                         );
                       })}
                     </View>
@@ -600,7 +600,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   onChangeText={setPinInput}
                 />
 
-                <FluidPressable
+                <GlassPressable
                   style={styles.primaryCtaBtn}
                   onPress={handleJoinHost}
                   disabled={busy}
@@ -613,13 +613,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                       <Text style={styles.primaryCtaText}>Request Authenticated Join</Text>
                     </>
                   )}
-                </FluidPressable>
-              </AcrylicCard>
+                </GlassPressable>
+              </GlassSurface>
             )}
           </>
         ) : (
           <View style={styles.sessionStack}>
-            <AcrylicCard style={styles.panel}>
+            <GlassSurface style={styles.panel}>
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.panelTitle}>
@@ -629,9 +629,9 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                     Background Keep-Alive Active • Safe to minimize app
                   </Text>
                 </View>
-                <FluidPressable style={styles.endChip} onPress={stopSession}>
+                <GlassPressable style={styles.endChip} onPress={stopSession}>
                   <Text style={styles.endChipText}>{isHosting ? 'End' : 'Leave'}</Text>
-                </FluidPressable>
+                </GlassPressable>
               </View>
 
               <View style={styles.credsGrid}>
@@ -659,9 +659,9 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   Host Endpoint: {hostEndpoint || 'Turn ON Personal Hotspot'}
                 </Text>
               )}
-            </AcrylicCard>
+            </GlassSurface>
 
-            <AcrylicCard style={styles.panel}>
+            <GlassSurface style={styles.panel}>
               <Text style={styles.metricLabel}>CURRENTLY PLAYING</Text>
               {playingTrack ? (
                 <View style={styles.nowPlayingRow}>
@@ -691,9 +691,9 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                     : 'Pick any song in Discover or Search. Full track SHA-256 verification and Oboe PCM decoding run before scheduled start.'}
                 </Text>
               )}
-            </AcrylicCard>
+            </GlassSurface>
 
-            <AcrylicCard style={styles.panel}>
+            <GlassSurface style={styles.panel}>
               <View style={styles.rowBetween}>
                 <Text style={styles.panelTitle}>
                   Devices ({readySummary?.readyCount || 0}/{readySummary?.totalCount || sessionDevices.length} Ready)
@@ -768,13 +768,13 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 readySummary?.hostReady &&
                 !readySummary?.allReady &&
                 connectedPeers.length > 0 && (
-                  <FluidPressable
+                  <GlassPressable
                     style={styles.primaryCtaBtn}
                     onPress={forceStartReadySession}
                   >
                     <Ionicons name="play" size={16} color={COLORS.ctaText} />
                     <Text style={styles.primaryCtaText}>Start Ready Devices Now</Text>
-                  </FluidPressable>
+                  </GlassPressable>
                 )}
 
               {isHosting && pendingPeers.length > 0 && (
@@ -802,12 +802,12 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                   ))}
                 </View>
               )}
-            </AcrylicCard>
+            </GlassSurface>
           </View>
         )}
 
         {showTelemetry && (
-          <AcrylicCard style={styles.panel}>
+          <GlassSurface style={styles.panel}>
             <View style={styles.rowBetween}>
               <Text style={styles.panelTitle}>Live Sync Telemetry</Text>
               <Text style={styles.telemetryModeBadge}>
@@ -908,7 +908,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               </View>
               <View style={styles.hudBtnRow}>
                 {[-10, -1, 0, 1, 10].map((delta) => (
-                  <FluidPressable
+                  <GlassPressable
                     key={`cal-${delta}`}
                     style={styles.hudChipBtn}
                     onPress={() =>
@@ -918,29 +918,29 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                     <Text style={styles.hudChipBtnText}>
                       {delta === 0 ? 'Reset 0' : `${delta > 0 ? '+' : ''}${delta}ms`}
                     </Text>
-                  </FluidPressable>
+                  </GlassPressable>
                 ))}
               </View>
             </View>
 
             <View style={styles.hudBtnRow}>
               {isHosting && (
-                <FluidPressable style={styles.hudChipBtnAccent} onPress={handleRunSyncTest}>
+                <GlassPressable style={styles.hudChipBtnAccent} onPress={handleRunSyncTest}>
                   <Text style={styles.hudChipBtnAccentText}>Sync Test Mode</Text>
-                </FluidPressable>
+                </GlassPressable>
               )}
-              <FluidPressable
+              <GlassPressable
                 style={styles.hudChipBtn}
                 onPress={() => handleExportTelemetry('csv')}
               >
                 <Text style={styles.hudChipBtnText}>Export CSV</Text>
-              </FluidPressable>
-              <FluidPressable
+              </GlassPressable>
+              <GlassPressable
                 style={styles.hudChipBtn}
                 onPress={() => handleExportTelemetry('json')}
               >
                 <Text style={styles.hudChipBtnText}>Export JSON</Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
 
             {(syncDiagnostics?.logs || []).length > 0 && (
@@ -952,7 +952,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                 ))}
               </View>
             )}
-          </AcrylicCard>
+          </GlassSurface>
         )}
       </ScrollView>
     </View>
@@ -1075,7 +1075,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.syncAccent,
     borderRadius: RADII.pill,
     height: 48,
-    ...LIVING_SHADOWS.card,
+    ...GLASS_SHADOWS.card,
   },
   primaryCtaText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '800' },
   scanPill: {

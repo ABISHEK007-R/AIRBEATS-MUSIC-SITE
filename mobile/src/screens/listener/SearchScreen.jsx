@@ -13,10 +13,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -171,7 +171,7 @@ export function SearchScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <View style={styles.header}>
         <View style={styles.topRow}>
           <View>
@@ -180,7 +180,7 @@ export function SearchScreen({ navigation, route }) {
               {location.state} ({langProfile.displayLanguage})
             </Text>
           </View>
-          <FluidPressable
+          <GlassPressable
             style={[styles.locationBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
             onPress={() => setPickerVisible(true)}
           >
@@ -188,10 +188,10 @@ export function SearchScreen({ navigation, route }) {
             <Text style={[styles.locationBtnText, { color: colors.text }]} numberOfLines={1}>
               {location.state}, {countryDisplay}
             </Text>
-          </FluidPressable>
+          </GlassPressable>
         </View>
 
-        <AcrylicCard style={styles.searchBar}>
+        <GlassSurface style={styles.searchBar}>
           <Ionicons name="search" size={18} color={colors.primaryGlow} />
           <TextInput
             style={[styles.input, { color: colors.text }]}
@@ -208,7 +208,7 @@ export function SearchScreen({ navigation, route }) {
               <Ionicons name="close-circle" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           )}
-        </AcrylicCard>
+        </GlassSurface>
 
         {(isOffline || isSlowConnection) && (
           <View style={[styles.netStrip, { backgroundColor: colors.surface }]}>
@@ -233,7 +233,7 @@ export function SearchScreen({ navigation, route }) {
           {quickTags.map((tag) => {
             const active = query.trim().toLowerCase() === tag.toLowerCase();
             return (
-              <FluidPressable
+              <GlassPressable
                 key={tag}
                 style={[
                   styles.tagPill,
@@ -253,7 +253,7 @@ export function SearchScreen({ navigation, route }) {
                 >
                   {tag}
                 </Text>
-              </FluidPressable>
+              </GlassPressable>
             );
           })}
         </ScrollView>
@@ -280,7 +280,7 @@ export function SearchScreen({ navigation, route }) {
           ]}
           ListHeaderComponent={
             matchedAuthorName ? (
-              <FluidPressable
+              <GlassPressable
                 onPress={() =>
                   navigation.navigate('AuthorProfile', {
                     author: {
@@ -292,7 +292,7 @@ export function SearchScreen({ navigation, route }) {
                   })
                 }
               >
-                <AcrylicCard elevated style={styles.authorBanner}>
+                <GlassSurface elevated style={styles.authorBanner}>
                   <View style={[styles.authorBadge, { backgroundColor: colors.primaryMuted }]}>
                     <Ionicons name="person" size={17} color={colors.primaryGlow} />
                   </View>
@@ -305,13 +305,13 @@ export function SearchScreen({ navigation, route }) {
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                </AcrylicCard>
-              </FluidPressable>
+                </GlassSurface>
+              </GlassPressable>
             ) : null
           }
           ListEmptyComponent={
             !query.trim() && recentSearches.length > 0 ? (
-              <AcrylicCard style={styles.historyCard}>
+              <GlassSurface style={styles.historyCard}>
                 <View style={styles.historyHeader}>
                   <Text style={[styles.historyTitle, { color: colors.text }]}>Recently Searched</Text>
                   <TouchableOpacity onPress={handleClearHistory}>
@@ -341,9 +341,9 @@ export function SearchScreen({ navigation, route }) {
                     </TouchableOpacity>
                   </View>
                 ))}
-              </AcrylicCard>
+              </GlassSurface>
             ) : (
-              <AcrylicCard style={styles.emptyBox}>
+              <GlassSurface style={styles.emptyBox}>
                 <Ionicons name="search-outline" size={30} color={colors.primaryGlow} />
                 <Text style={[styles.emptyTitle, { color: colors.text }]}>
                   {query.trim()
@@ -359,7 +359,7 @@ export function SearchScreen({ navigation, route }) {
                       : 'Try another song title or artist name.'
                     : 'Tap any quick tag above or search your favorite track.'}
                 </Text>
-              </AcrylicCard>
+              </GlassSurface>
             )
           }
           renderItem={({ item }) => (

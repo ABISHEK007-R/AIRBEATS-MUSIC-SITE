@@ -14,10 +14,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { playlistApi } from '../../api/playlistApi';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -162,9 +162,9 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      <LivingAmbientBackdrop variant="blue" />
+      <GlassBackdrop />
       <View style={styles.headerBlock}>
-        <AcrylicCard elevated style={styles.headerCard}>
+        <GlassSurface elevated style={styles.headerCard}>
           <View style={styles.headerRow}>
             <View style={styles.coverBadge}>
               <Ionicons name="albums" size={24} color={COLORS.primaryGlow} />
@@ -176,12 +176,12 @@ export function PlaylistDetailScreen({ route, navigation }) {
               </Text>
             </View>
             <View style={styles.headerActions}>
-              <FluidPressable style={styles.iconBtn} onPress={handleOpenRename}>
+              <GlassPressable style={styles.iconBtn} onPress={handleOpenRename}>
                 <Ionicons name="pencil-outline" size={18} color={COLORS.text} />
-              </FluidPressable>
-              <FluidPressable style={styles.iconBtnDanger} onPress={handleDeletePlaylist}>
+              </GlassPressable>
+              <GlassPressable style={styles.iconBtnDanger} onPress={handleDeletePlaylist}>
                 <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
-              </FluidPressable>
+              </GlassPressable>
             </View>
           </View>
 
@@ -198,14 +198,14 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
           {tracks.length > 0 && (
             <View style={styles.actionBarRow}>
-              <FluidPressable style={styles.playAllBtn} onPress={handlePlayPlaylist}>
+              <GlassPressable style={styles.playAllBtn} onPress={handlePlayPlaylist}>
                 <Ionicons name="play" size={16} color={COLORS.ctaText} />
                 <Text style={styles.playAllText}>
                   {isOffline ? `Play Offline (${downloadedPlaylistTracks.length})` : 'Play Playlist'}
                 </Text>
-              </FluidPressable>
+              </GlassPressable>
 
-              <FluidPressable
+              <GlassPressable
                 style={[
                   styles.dlMissingBtn,
                   missingCount === 0 && styles.dlMissingDoneBtn,
@@ -231,10 +231,10 @@ export function PlaylistDetailScreen({ route, navigation }) {
                       ? `Download Missing (${missingCount})`
                       : 'All Downloaded'}
                 </Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
           )}
-        </AcrylicCard>
+        </GlassSurface>
       </View>
 
       <FlatList
@@ -267,7 +267,7 @@ export function PlaylistDetailScreen({ route, navigation }) {
 
       <Modal visible={renameOpen} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <AcrylicCard elevated style={styles.modalCard}>
+          <GlassSurface elevated style={styles.modalCard}>
             <Text style={styles.modalTitle}>Rename Playlist</Text>
             <TextInput
               style={styles.input}
@@ -287,11 +287,11 @@ export function PlaylistDetailScreen({ route, navigation }) {
               <TouchableOpacity onPress={() => setRenameOpen(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <FluidPressable style={styles.saveBtn} onPress={handleSaveRename}>
+              <GlassPressable style={styles.saveBtn} onPress={handleSaveRename}>
                 <Text style={styles.saveBtnText}>Save</Text>
-              </FluidPressable>
+              </GlassPressable>
             </View>
-          </AcrylicCard>
+          </GlassSurface>
         </View>
       </Modal>
     </SafeAreaView>

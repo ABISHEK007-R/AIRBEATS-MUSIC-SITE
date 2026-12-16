@@ -10,10 +10,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  AcrylicCard,
-  FluidPressable,
-  LivingAmbientBackdrop,
-} from '../../components/LivingFlowUI';
+  GlassSurface,
+  GlassPressable,
+  GlassBackdrop,
+} from '../../components/PureGlassUI';
 import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -53,8 +53,7 @@ export function DownloadsScreen({ navigation, embedded = false }) {
 
   const handleShuffle = useCallback(() => {
     if (downloadedTracks.length === 0) return;
-    const shuffled = [...downloadedTracks].sort(() => Math.random() - 0.5);
-    playTrack(shuffled[0], shuffled);
+    playTrack(downloadedTracks[0], downloadedTracks, { shuffle: true });
   }, [downloadedTracks, playTrack]);
 
   const handleRemoveSingle = useCallback(
@@ -92,7 +91,7 @@ export function DownloadsScreen({ navigation, embedded = false }) {
 
   const listHeader = (
     <View style={styles.headerBlock}>
-      <AcrylicCard elevated style={styles.heroCard}>
+      <GlassSurface elevated style={styles.heroCard}>
         <View style={styles.headerRow}>
           <View style={styles.dlBadgeIcon}>
             <Ionicons name="cloud-done" size={23} color={COLORS.ctaText} />
@@ -114,20 +113,20 @@ export function DownloadsScreen({ navigation, embedded = false }) {
 
         {downloadedTracks.length > 0 && (
           <View style={styles.actionBar}>
-            <FluidPressable style={styles.playAllBtn} onPress={handlePlayAll}>
+            <GlassPressable style={styles.playAllBtn} onPress={handlePlayAll}>
               <Ionicons name="play" size={16} color={COLORS.ctaText} />
               <Text style={styles.playAllText}>Play Offline</Text>
-            </FluidPressable>
-            <FluidPressable style={styles.shuffleBtn} onPress={handleShuffle}>
+            </GlassPressable>
+            <GlassPressable style={styles.shuffleBtn} onPress={handleShuffle}>
               <Ionicons name="shuffle" size={17} color={COLORS.text} />
               <Text style={styles.shuffleText}>Shuffle</Text>
-            </FluidPressable>
+            </GlassPressable>
           </View>
         )}
-      </AcrylicCard>
+      </GlassSurface>
 
       {activeDownloads.length > 0 && (
-        <AcrylicCard style={styles.queueCard}>
+        <GlassSurface style={styles.queueCard}>
           <Text style={styles.sectionLabel}>
             ACTIVE & QUEUED ({activeDownloads.length})
           </Text>
@@ -175,7 +174,7 @@ export function DownloadsScreen({ navigation, embedded = false }) {
               </TouchableOpacity>
             </View>
           ))}
-        </AcrylicCard>
+        </GlassSurface>
       )}
     </View>
   );
@@ -195,21 +194,21 @@ export function DownloadsScreen({ navigation, embedded = false }) {
       ListHeaderComponent={listHeader}
       ListEmptyComponent={
         activeDownloads.length === 0 ? (
-          <AcrylicCard style={styles.emptyBox}>
+          <GlassSurface style={styles.emptyBox}>
             <Ionicons name="arrow-down-circle-outline" size={34} color={COLORS.syncAccent} />
             <Text style={styles.emptyTitle}>No offline songs yet</Text>
             <Text style={styles.emptySub}>
               Tap the download icon on any track or "Download Missing" inside a playlist to listen anywhere without internet.
             </Text>
             {navigation && (
-              <FluidPressable
+              <GlassPressable
                 style={styles.exploreBtn}
                 onPress={() => navigation.navigate('Home')}
               >
                 <Text style={styles.exploreBtnText}>Discover Songs</Text>
-              </FluidPressable>
+              </GlassPressable>
             )}
-          </AcrylicCard>
+          </GlassSurface>
         ) : null
       }
       renderItem={({ item, index }) => (
@@ -233,7 +232,7 @@ export function DownloadsScreen({ navigation, embedded = false }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      <LivingAmbientBackdrop variant="sync" />
+      <GlassBackdrop variant="sync" />
       {innerContent}
     </SafeAreaView>
   );

@@ -19,7 +19,7 @@ import { PlaylistDetailScreen } from '../screens/listener/PlaylistDetailScreen';
 import { ProfileScreen } from '../screens/listener/ProfileScreen';
 import { SearchScreen } from '../screens/listener/SearchScreen';
 import { SyncScreen } from '../screens/listener/SyncScreen';
-import { LIVING_SHADOWS } from '../theme/colors';
+import { GLASS_SHADOWS, RADII } from '../theme/colors';
 
 const Tab = createBottomTabNavigator();
 const HomeStack = createNativeStackNavigator();
@@ -143,7 +143,7 @@ function makeResetChildStackListener(rootScreenName) {
   });
 }
 
-function CleanBottomDock({ state, navigation }) {
+function PureGlassBottomDock({ state, navigation }) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { isHosting, isClientConnected } = useGroupSync();
@@ -154,12 +154,16 @@ function CleanBottomDock({ state, navigation }) {
       style={[
         styles.dockWrap,
         {
-          paddingBottom: Math.max(insets.bottom, 8),
-          backgroundColor: colors.floatingIslandBg,
-          borderTopColor: colors.border,
+          bottom: Math.max(insets.bottom, 8) + 4,
+          backgroundColor: colors.glassFillDock,
+          borderColor: colors.glassBorder,
         },
       ]}
     >
+      <View
+        pointerEvents="none"
+        style={[styles.dockSpecular, { backgroundColor: colors.glassSpecularTop }]}
+      />
       <View style={styles.dockRow}>
         {state.routes.map((route, index) => {
           const focused = state.index === index;
@@ -238,7 +242,7 @@ export function ListenerTabs() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Tab.Navigator
-        tabBar={(props) => <CleanBottomDock {...props} />}
+        tabBar={(props) => <PureGlassBottomDock {...props} />}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: colors.bg },
@@ -271,34 +275,43 @@ export function ListenerTabs() {
 const styles = StyleSheet.create({
   dockWrap: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopWidth: 1,
+    left: 12,
+    right: 12,
+    borderRadius: RADII.dock,
+    borderWidth: 1,
+    overflow: 'hidden',
     zIndex: 40,
-    ...LIVING_SHADOWS.island,
+    ...GLASS_SHADOWS.dock,
+  },
+  dockSpecular: {
+    position: 'absolute',
+    top: 0,
+    left: 20,
+    right: 20,
+    height: 1,
+    opacity: 0.72,
   },
   dockRow: {
     flexDirection: 'row',
-    height: 60,
-    paddingHorizontal: 8,
-    paddingTop: 4,
+    height: 58,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
   tabSlot: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    borderRadius: 12,
+    borderRadius: 16,
     position: 'relative',
   },
   activePillBg: {
     position: 'absolute',
-    top: 3,
-    bottom: 3,
-    left: 6,
-    right: 6,
-    borderRadius: 12,
+    top: 2,
+    bottom: 2,
+    left: 4,
+    right: 4,
+    borderRadius: 16,
   },
   iconWrap: {
     position: 'relative',

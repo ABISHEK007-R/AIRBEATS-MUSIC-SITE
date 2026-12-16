@@ -2,12 +2,12 @@ import React from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { FluidPressable } from './LivingFlowUI';
+import { GlassPressable } from './PureGlassUI';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { useTheme } from '../context/ThemeContext';
-import { LIVING_SHADOWS, RADII } from '../theme/colors';
+import { GLASS_SHADOWS, RADII } from '../theme/colors';
 
 export function MiniPlayer() {
   const insets = useSafeAreaInsets();
@@ -29,16 +29,16 @@ export function MiniPlayer() {
   const progress = durationSec > 0 ? Math.min(100, (positionSec / durationSec) * 100) : 0;
   const liked = isFavorite(currentTrack.id);
   const syncActive = isHosting || isClientConnected;
-  const bottomOffset = Math.max(insets.bottom, 8) + 66;
+  const bottomOffset = Math.max(insets.bottom, 8) + 72;
 
   return (
     <View pointerEvents="box-none" style={[styles.outer, { bottom: bottomOffset }]}>
-      <FluidPressable
+      <GlassPressable
         style={[
           styles.container,
           {
-            backgroundColor: colors.surfaceElevated,
-            borderColor: syncActive ? colors.syncBorder : colors.border,
+            backgroundColor: colors.glassFillDock,
+            borderColor: syncActive ? colors.syncBorder : colors.glassBorder,
           },
         ]}
         onPress={() => setNowPlayingOpen(true)}
@@ -130,7 +130,7 @@ export function MiniPlayer() {
             ]}
           />
         </View>
-      </FluidPressable>
+      </GlassPressable>
     </View>
   );
 }
@@ -138,15 +138,15 @@ export function MiniPlayer() {
 const styles = StyleSheet.create({
   outer: {
     position: 'absolute',
-    left: 10,
-    right: 10,
+    left: 12,
+    right: 12,
     zIndex: 35,
   },
   container: {
     borderRadius: RADII.card,
     borderWidth: 1,
     overflow: 'hidden',
-    ...LIVING_SHADOWS.island,
+    ...GLASS_SHADOWS.floating,
   },
   row: {
     flexDirection: 'row',

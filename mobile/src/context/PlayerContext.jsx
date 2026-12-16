@@ -25,6 +25,7 @@ export function PlayerProvider({ children }) {
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [recentTracks, setRecentTracks] = useState([]);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
   const [grantedQualityKbps, setGrantedQualityKbps] = useState(320);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
 
@@ -35,6 +36,8 @@ export function PlayerProvider({ children }) {
   });
 
   const queueRef = useRef([]);
+  const originalQueueOrderRef = useRef([]);
+  const shuffleEnabledRef = useRef(false);
   const currentIndexRef = useRef(-1);
   const locationRef = useRef(location);
   const recentTracksRef = useRef([]);
@@ -47,6 +50,7 @@ export function PlayerProvider({ children }) {
   locationRef.current = location;
   recentTracksRef.current = recentTracks;
   isPlayingRef.current = isPlaying;
+  shuffleEnabledRef.current = shuffleEnabled;
   progressRef.current = progressState;
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
@@ -121,7 +125,7 @@ export function PlayerProvider({ children }) {
     async (
       list,
       index,
-      { fromRemoteSync = false, initialSeekSec = 0, shouldPlay = true, preparedDelayMs = 0, overrideUrl = null } = {}
+      { fromRemoteSync = false, initialSeekSec = 0, shouldPlay = true, preparedDelayMs = 0, overrideUrl = null, _failCount = 0 } = {}
     ) => {
       const target = list[index];
       if (!target) return;
@@ -204,13 +208,15 @@ export function PlayerProvider({ children }) {
               };
 
               if (audioManager.usingNativeOboe) {
-                await audioManager.scheduleNativeStart(localStartMonoMs, 0);
-                syncScheduleTimerRef.current = setTimeout(() => {
-                  if (reqSeq === playRequestSeqRef.current) {
-                    markPlayingHistory().catch(() => {});
-                  }
-                }, waitMs);
-                return;
+                const scheduledOk = await audioManager.scheduleNativeStart(localStartMonoMs, 0);
+                if (scheduledOk) {
+                  syncScheduleTimerRef.current = setTimeout(() => {
+                    if (reqSeq === playRequestSeqRef.current) {
+                      markPlayingHistory().catch(() => {});
+                    }
+                  }, waitMs);
+                  return;
+                }
               }
 
               const beginPlay = async () => {
@@ -284,18 +290,24 @@ export function PlayerProvider({ children }) {
         setRecentTracks([...updatedHistory]);
       } catch (err) {
         if (reqSeq !== playRequestSeqRef.current) return;
-        // Seamless offline queue resilience: if playing a multi-track list / playlist offline,
-        // skip to the next locally downloaded track instead of crashing on an uncached item.
-        if (!fromRemoteSync && list.length > 1) {
+        // Deterministic resilience across downloaded/playlist queues: if one queued track cannot play,
+        // advance cleanly to the next valid queued item instead of stopping playback early after 2-3 songs.
+        if (!fromRemoteSync && list.length > 1 && _failCount < Math.min(list.length - 1, 6)) {
           await offlineDownloadManager.init().catch(() => {});
           for (let offset = 1; offset < list.length; offset += 1) {
-            const nextIdx = (index + offset) % list.length;
+            const nextIdx = index + offset;
+            if (nextIdx >= list.length) break;
             const cand = list[nextIdx];
-            if (cand && offlineDownloadManager.getLocalUriSync(cand)) {
+            if (!cand) continue;
+            const localUri =
+              offlineDownloadManager.getLocalUriSync(cand) ||
+              (await offlineDownloadManager.getVerifiedLocalUri(cand).catch(() => null));
+            if (localUri || !networkHealthService.isOffline) {
               await startTrackAtIndexRef.current?.(list, nextIdx, {
                 fromRemoteSync: false,
                 initialSeekSec: 0,
                 shouldPlay,
+                _failCount: _failCount + 1,
               });
               return;
             }
@@ -303,7 +315,7 @@ export function PlayerProvider({ children }) {
         }
         setIsPlaying(false);
         setProgressState((prev) => ({ ...prev, isBuffering: false }));
-        if (!fromRemoteSync) {
+        if (!fromRemoteSync && !groupSyncService.isListenerSyncLocked?.()) {
           const msg = err.response?.data?.message || err.message || 'Unable to stream this track.';
           Alert.alert('Playback Error', msg);
         }
@@ -407,6 +419,21 @@ export function PlayerProvider({ children }) {
 
     setIsPlaying(false);
   }, []);
+
+  const advanceToNextTrack = useCallback(async () => {
+    if (groupSyncService.isListenerSyncLocked?.() || groupSyncService.status === 'CONNECTED') {
+      setIsPlaying(false);
+      return;
+    }
+    const q = queueRef.current;
+    const curIdx = currentIndexRef.current;
+    // Strict deterministic sequential order through queued playlists / Downloads / upcoming tracks
+    if (curIdx >= 0 && curIdx + 1 < q.length) {
+      await startTrackAtIndexRef.current?.(q, curIdx + 1);
+      return;
+    }
+    await handleSmartAutoNext();
+  }, [handleSmartAutoNext]);
 
   const lastSyncLockAlertTsRef = useRef(0);
   const guardListenerManualAction = useCallback(() => {
@@ -765,12 +792,12 @@ export function PlayerProvider({ children }) {
           isBuffering: Boolean(status.isBuffering),
         }));
 
-        if (status.error) {
+        if (status.error && !groupSyncService.isListenerSyncLocked?.()) {
           Alert.alert('Playback Error', status.error);
         }
 
         if (status.didJustFinish) {
-          handleSmartAutoNext();
+          advanceToNextTrack();
         }
       },
       onRemoteNext: () => {
@@ -780,7 +807,7 @@ export function PlayerProvider({ children }) {
         skipPrevious();
       },
     });
-  }, [handleSmartAutoNext, skipNext, skipPrevious]);
+  }, [advanceToNextTrack, skipNext, skipPrevious]);
 
   useEffect(() => {
     if (!currentTrack) return undefined;
@@ -826,24 +853,89 @@ export function PlayerProvider({ children }) {
       .catch(() => {});
   }, []);
 
+  const shuffleUpcomingItems = useCallback((baseList, anchorIndex = 0) => {
+    const safeIdx = Math.max(0, Math.min(baseList.length - 1, anchorIndex));
+    const current = baseList[safeIdx];
+    const others = baseList.filter((_, i) => i !== safeIdx);
+    for (let i = others.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = others[i];
+      others[i] = others[j];
+      others[j] = tmp;
+    }
+    return current ? [current, ...others] : others;
+  }, []);
+
+  const toggleShuffle = useCallback(() => {
+    if (guardListenerManualAction()) return;
+    const nextShuffle = !shuffleEnabledRef.current;
+    setShuffleEnabled(nextShuffle);
+    shuffleEnabledRef.current = nextShuffle;
+
+    const curQueue = queueRef.current;
+    if (curQueue.length <= 1) return;
+    const curIdx = Math.max(0, currentIndexRef.current);
+    const activeTrack = curQueue[curIdx];
+
+    if (nextShuffle) {
+      if (originalQueueOrderRef.current.length === 0) {
+        originalQueueOrderRef.current = [...curQueue];
+      }
+      const nextList = shuffleUpcomingItems(curQueue, curIdx);
+      queueRef.current = nextList;
+      currentIndexRef.current = 0;
+      setQueue(nextList);
+      setCurrentIndex(0);
+    } else if (originalQueueOrderRef.current.length > 0) {
+      const restored = [...originalQueueOrderRef.current];
+      const origIdx = activeTrack
+        ? restored.findIndex((t) => String(t.id) === String(activeTrack.id))
+        : 0;
+      const targetIdx = origIdx >= 0 ? origIdx : 0;
+      queueRef.current = restored;
+      currentIndexRef.current = targetIdx;
+      setQueue(restored);
+      setCurrentIndex(targetIdx);
+    }
+  }, [guardListenerManualAction, shuffleUpcomingItems]);
+
   const playTrack = useCallback(
     async (track, trackList = [track], options = {}) => {
       if (!track) return;
       if (guardListenerManualAction()) return;
-      const list = Array.isArray(trackList) && trackList.length > 0 ? trackList : [track];
-      const idx = list.findIndex((t) => String(t.id) === String(track.id));
-      const resolvedIdx = idx >= 0 ? idx : 0;
-      await startTrackAtIndex(list, resolvedIdx);
+      const rawList = Array.isArray(trackList) && trackList.length > 0 ? [...trackList] : [track];
+      originalQueueOrderRef.current = [...rawList];
+
+      const rawIdx = rawList.findIndex((t) => String(t.id) === String(track.id));
+      const anchorIdx = rawIdx >= 0 ? rawIdx : 0;
+
+      let activeList = rawList;
+      let resolvedIdx = anchorIdx;
+
+      if (options?.shuffle === true) {
+        setShuffleEnabled(true);
+        shuffleEnabledRef.current = true;
+        activeList = shuffleUpcomingItems(rawList, anchorIdx);
+        resolvedIdx = 0;
+      } else if (options?.preserveOrder !== false && !shuffleEnabledRef.current) {
+        activeList = rawList;
+        resolvedIdx = anchorIdx;
+      } else if (shuffleEnabledRef.current && rawList.length > 1) {
+        activeList = shuffleUpcomingItems(rawList, anchorIdx);
+        resolvedIdx = 0;
+      }
+
+      await startTrackAtIndex(activeList, resolvedIdx);
 
       // Populate Upcoming Song List cleanly when user searches/types or starts a single track
       if (
-        (options?.source === 'search' || list.length <= 1) &&
+        (options?.source === 'search' || activeList.length <= 1) &&
         groupSyncService.status !== 'CONNECTED'
       ) {
         buildAndMergeUpcoming(track, playRequestSeqRef.current);
       }
     },
-    [guardListenerManualAction, startTrackAtIndex, buildAndMergeUpcoming]
+    [guardListenerManualAction, startTrackAtIndex, buildAndMergeUpcoming, shuffleUpcomingItems]
   );
 
   const upcomingTracks = useMemo(() => {
@@ -944,10 +1036,12 @@ export function PlayerProvider({ children }) {
       currentTrack,
       recentTracks,
       isPlaying,
+      shuffleEnabled,
       grantedQualityKbps,
       nowPlayingOpen,
       setNowPlayingOpen,
       playTrack,
+      toggleShuffle,
       playFromUpcoming,
       removeUpcomingTrack,
       moveUpcomingTrack,
@@ -963,9 +1057,11 @@ export function PlayerProvider({ children }) {
       currentTrack,
       recentTracks,
       isPlaying,
+      shuffleEnabled,
       grantedQualityKbps,
       nowPlayingOpen,
       playTrack,
+      toggleShuffle,
       playFromUpcoming,
       removeUpcomingTrack,
       moveUpcomingTrack,
