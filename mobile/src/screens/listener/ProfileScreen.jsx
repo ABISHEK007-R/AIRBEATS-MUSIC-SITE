@@ -27,7 +27,7 @@ import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
 import { libraryBackupManager } from '../../services/libraryBackupManager';
-import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII, SERIF_FONT } from '../../theme/colors';
 
 function formatBytes(bytes) {
   const mb = (Number(bytes) || 0) / (1024 * 1024);
@@ -41,7 +41,7 @@ export function ProfileScreen() {
   const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
-  const appVersion = Constants.expoConfig?.version || '1.6.0';
+  const appVersion = Constants.expoConfig?.version || '1.7.3';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apkUpdates, setApkUpdates] = useState([]);
@@ -243,64 +243,67 @@ export function ProfileScreen() {
         </GlassSurface>
 
         <GlassSurface
-          accentColor={isHosting || isClientConnected ? COLORS.syncBorder : null}
+          accentColor={isHosting || isClientConnected ? colors.syncBorder : null}
           style={styles.card}
         >
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="radio" size={19} color={COLORS.syncAccent} />
-            <Text style={styles.cardHeading}>Hotspot & Wi-Fi Sync</Text>
+            <Ionicons name="radio" size={19} color={colors.syncAccent} />
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Hotspot & Wi-Fi Sync</Text>
           </View>
-          <Text style={styles.shieldItem}>
+          <Text style={[styles.shieldItem, { color: colors.textMuted }]}>
             {isHosting
               ? `Hosting master clock session (${connectedPeers.length} connected, keep-alive active)`
               : isClientConnected
               ? 'Synced to Host Hotspot Wi-Fi session (keep-alive active)'
               : 'Launch Master Clock playback: starts at 30% buffered and keeps active across backgrounding.'}
           </Text>
-          <GlassPressable style={styles.syncBtn} onPress={() => setSyncModalOpen(true)}>
-            <Text style={styles.syncBtnText}>Open Sync Studio</Text>
+          <GlassPressable
+            style={[styles.syncBtn, { backgroundColor: colors.syncAccent }]}
+            onPress={() => setSyncModalOpen(true)}
+          >
+            <Text style={[styles.syncBtnText, { color: colors.ctaText }]}>Open Sync Studio</Text>
           </GlassPressable>
         </GlassSurface>
 
         <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="download-outline" size={19} color={COLORS.primaryGlow} />
-            <Text style={styles.cardHeading}>App Updates & Data Merger</Text>
+            <Ionicons name="download-outline" size={19} color={colors.primaryGlow} />
+            <Text style={[styles.cardHeading, { color: colors.text }]}>App Updates & Data Merger</Text>
           </View>
-          <Text style={styles.shieldItem}>
+          <Text style={[styles.shieldItem, { color: colors.textMuted }]}>
             Scan Downloads for newer AirBeats APKs and preserve your playlists ({playlists.length}) and favorites ({favorites.length}).
           </Text>
 
           <View style={styles.btnGrid}>
             <GlassPressable
-              style={styles.actionBtn}
+              style={[styles.actionBtn, { backgroundColor: colors.ctaBg }]}
               onPress={handleScanDownloads}
               disabled={scanningApks}
             >
               {scanningApks ? (
-                <ActivityIndicator size="small" color={COLORS.ctaText} />
+                <ActivityIndicator size="small" color={colors.ctaText} />
               ) : (
                 <>
-                  <Ionicons name="folder-open-outline" size={16} color={COLORS.ctaText} />
-                  <Text style={styles.actionBtnText}>Scan Downloads for APKs</Text>
+                  <Ionicons name="folder-open-outline" size={16} color={colors.ctaText} />
+                  <Text style={[styles.actionBtnText, { color: colors.ctaText }]}>Scan Downloads for APKs</Text>
                 </>
               )}
             </GlassPressable>
 
             <View style={styles.twoCol}>
               <GlassPressable
-                style={styles.secondaryBtn}
+                style={[styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
                 onPress={handleExportBackup}
                 disabled={backingUp}
               >
-                <Text style={styles.secondaryBtnText}>Export Backup</Text>
+                <Text style={[styles.secondaryBtnText, { color: colors.text }]}>Export Backup</Text>
               </GlassPressable>
               <GlassPressable
-                style={styles.secondaryBtn}
+                style={[styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
                 onPress={handleMergeBackup}
                 disabled={backingUp}
               >
-                <Text style={styles.secondaryBtnText}>Merge Backup</Text>
+                <Text style={[styles.secondaryBtnText, { color: colors.text }]}>Merge Backup</Text>
               </GlassPressable>
             </View>
 
@@ -308,31 +311,31 @@ export function ProfileScreen() {
               style={styles.linkBtn}
               onPress={() => libraryBackupManager.openDownloadsFolder().catch(() => {})}
             >
-              <Text style={styles.linkText}>Open Android Downloads Folder</Text>
+              <Text style={[styles.linkText, { color: colors.primaryGlow }]}>Open Android Downloads Folder</Text>
             </TouchableOpacity>
           </View>
 
           {scannedOnce && (
             <View style={styles.apkList}>
               {apkUpdates.length === 0 ? (
-                <Text style={styles.emptyApk}>
+                <Text style={[styles.emptyApk, { color: colors.textSubtle }]}>
                   No AirBeats APK files found inside Downloads yet.
                 </Text>
               ) : (
                 apkUpdates.map((apk) => (
                   <GlassPressable
                     key={apk.path}
-                    style={styles.apkRow}
+                    style={[styles.apkRow, { backgroundColor: colors.bgDeep, borderColor: colors.borderSubtle }]}
                     onPress={() => handleInstallApk(apk)}
                   >
-                    <Ionicons name="logo-android" size={22} color={COLORS.syncAccent} />
+                    <Ionicons name="logo-android" size={22} color={colors.syncAccent} />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.apkName} numberOfLines={1}>
+                      <Text style={[styles.apkName, { color: colors.text }]} numberOfLines={1}>
                         {apk.name}
                       </Text>
-                      <Text style={styles.apkMeta}>{formatBytes(apk.sizeBytes)}</Text>
+                      <Text style={[styles.apkMeta, { color: colors.textMuted }]}>{formatBytes(apk.sizeBytes)}</Text>
                     </View>
-                    <Text style={styles.installLabel}>Install & Merge</Text>
+                    <Text style={[styles.installLabel, { color: colors.primaryGlow }]}>Install & Merge</Text>
                   </GlassPressable>
                 ))
               )}
@@ -342,33 +345,33 @@ export function ProfileScreen() {
 
         <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="shield-checkmark" size={19} color={COLORS.syncAccent} />
-            <Text style={styles.cardHeading}>Security & Privacy</Text>
+            <Ionicons name="shield-checkmark" size={19} color={colors.syncAccent} />
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Security & Privacy</Text>
           </View>
-          <Text style={styles.shieldItem}>• HTTPS-only trusted audio & artwork CDNs</Text>
-          <Text style={styles.shieldItem}>• Executable & script payloads blocked</Text>
-          <Text style={styles.shieldItem}>• HMAC-SHA256 signed LAN sync & anti-replay</Text>
+          <Text style={[styles.shieldItem, { color: colors.textMuted }]}>• HTTPS-only trusted audio & artwork CDNs</Text>
+          <Text style={[styles.shieldItem, { color: colors.textMuted }]}>• Executable & script payloads blocked</Text>
+          <Text style={[styles.shieldItem, { color: colors.textMuted }]}>• HMAC-SHA256 signed LAN sync & anti-replay</Text>
         </GlassSurface>
 
         <GlassSurface elevated style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="sparkles" size={18} color={COLORS.primaryGlow} />
-            <Text style={styles.cardHeading}>Creator Credit</Text>
+            <Ionicons name="sparkles" size={18} color={colors.primaryGlow} />
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Creator Credit</Text>
           </View>
-          <View style={styles.creatorRow}>
-            <Text style={styles.creatorLabel}>Created & Engineered By</Text>
-            <View style={styles.creatorBadge}>
-              <Text style={styles.creatorName}>ITACHIAK</Text>
+          <View style={[styles.creatorRow, { backgroundColor: colors.bgDeep, borderColor: colors.borderSubtle }]}>
+            <Text style={[styles.creatorLabel, { color: colors.textMuted }]}>Created & Engineered By</Text>
+            <View style={[styles.creatorBadge, { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive }]}>
+              <Text style={[styles.creatorName, { color: colors.text }]}>ITACHIAK</Text>
             </View>
           </View>
         </GlassSurface>
 
         <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="information-circle" size={19} color={COLORS.textMuted} />
-            <Text style={styles.cardHeading}>Educational Notice</Text>
+            <Ionicons name="information-circle" size={19} color={colors.textMuted} />
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Educational Notice</Text>
           </View>
-          <Text style={[styles.shieldItem, { color: COLORS.text, fontWeight: '600' }]}>
+          <Text style={[styles.shieldItem, { color: colors.text, fontWeight: '600' }]}>
             Disclaimer: AirBeats is created for educational purposes only.
           </Text>
         </GlassSurface>
@@ -445,7 +448,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   subtitle: { fontFamily: MONO_FONT, fontSize: 10.5 },
-  title: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
+  title: { fontFamily: SERIF_FONT, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
   swatchGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

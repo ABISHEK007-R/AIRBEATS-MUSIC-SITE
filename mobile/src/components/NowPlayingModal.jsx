@@ -25,7 +25,7 @@ import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { useTheme } from '../context/ThemeContext';
-import { COLORS, MONO_FONT, RADII } from '../theme/colors';
+import { COLORS, MONO_FONT, RADII, SERIF_FONT } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
 const SPECTRUM_BAR_COUNT = 36;
@@ -373,15 +373,37 @@ export function NowPlayingModal() {
           <View style={styles.artworkStage}>
             <AudioSpectrumRing
               isPlaying={isPlaying}
-              accentColor={syncActive ? colors.syncAccent : colors.primaryGlow}
+              accentColor={syncActive ? colors.syncAccent : colors.primary}
               borderColor={syncActive ? colors.syncBorder : colors.glassBorder}
             >
+              <View
+                style={[
+                  styles.vinylPlatterRing,
+                  {
+                    backgroundColor: colors.vinylBlack || '#0D0C0B',
+                    borderColor: colors.glassBorder,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.vinylGrooveOuter,
+                    { borderColor: colors.vinylGroove || colors.glassBorderSubtle },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.vinylGrooveInner,
+                    { borderColor: syncActive ? colors.syncBorder : colors.primaryMuted },
+                  ]}
+                />
+              </View>
               <GlassSurface elevated style={styles.artworkFrame}>
                 {currentTrack.albumArtUrl ? (
                   <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
                 ) : (
                   <View style={[styles.artworkFallback, { backgroundColor: colors.bgDeep }]}>
-                    <Ionicons name="musical-notes" size={62} color={colors.primaryGlow} />
+                    <Ionicons name="musical-notes" size={56} color={colors.primary} />
                   </View>
                 )}
               </GlassSurface>
@@ -705,14 +727,37 @@ const styles = StyleSheet.create({
     padding: 4,
     borderRadius: RADII.card,
   },
+  vinylPlatterRing: {
+    position: 'absolute',
+    width: 218,
+    height: 218,
+    borderRadius: 109,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vinylGrooveOuter: {
+    position: 'absolute',
+    width: 204,
+    height: 204,
+    borderRadius: 102,
+    borderWidth: 1,
+  },
+  vinylGrooveInner: {
+    position: 'absolute',
+    width: 190,
+    height: 190,
+    borderRadius: 95,
+    borderWidth: 1,
+  },
   artwork: {
-    width: 192,
-    height: 192,
+    width: 168,
+    height: 168,
     borderRadius: RADII.tile,
   },
   artworkFallback: {
-    width: 192,
-    height: 192,
+    width: 168,
+    height: 168,
     borderRadius: RADII.tile,
     alignItems: 'center',
     justifyContent: 'center',
@@ -802,9 +847,10 @@ const styles = StyleSheet.create({
   },
   metaMain: { flex: 1 },
   title: {
-    fontSize: 17.5,
-    fontWeight: '800',
-    letterSpacing: -0.3,
+    fontFamily: SERIF_FONT,
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   artist: {
     fontSize: 13,

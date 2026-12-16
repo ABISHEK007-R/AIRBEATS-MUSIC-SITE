@@ -48,6 +48,8 @@ export function PlayerProvider({ children }) {
   const progressRef = useRef(progressState);
   const playRequestSeqRef = useRef(0);
   const lastSeekTsRef = useRef(0);
+  const lastPlayIntentTsRef = useRef(0);
+  const lastExplicitPauseTsRef = useRef(0);
   const startTrackAtIndexRef = useRef(null);
 
   locationRef.current = location;
@@ -137,6 +139,11 @@ export function PlayerProvider({ children }) {
       clearSyncScheduleTimer();
       playRequestSeqRef.current += 1;
       const reqSeq = playRequestSeqRef.current;
+      if (shouldPlay) {
+        lastPlayIntentTsRef.current = Date.now();
+      } else {
+        lastExplicitPauseTsRef.current = Date.now();
+      }
 
       queueRef.current = list;
       currentIndexRef.current = index;
@@ -280,8 +287,10 @@ export function PlayerProvider({ children }) {
             await audioManager.seekToSeconds(initialSeekSec);
           }
           if (!shouldPlay) {
-            await audioManager.togglePlayPause(true);
+            await audioManager.setPlaying(false);
             setIsPlaying(false);
+          } else {
+            lastPlayIntentTsRef.current = Date.now();
           }
         }
 
@@ -798,7 +807,14 @@ export function PlayerProvider({ children }) {
     audioManager.setCallbacks({
       onStatusChange: (status) => {
         if (typeof status.isPlaying === 'boolean') {
-          setIsPlaying(status.isPlaying);
+          const inPlayStartupGuard =
+            !status.didJustFinish &&
+            status.isPlaying === false &&
+            lastPlayIntentTsRef.current > lastExplicitPauseTsRef.current &&
+            (audioManager.isWithinPlayArmWindow?.() || Date.now() - lastPlayIntentTsRef.current < 2200);
+          if (!inPlayStartupGuard) {
+            setIsPlaying(status.isPlaying);
+          }
         }
         const recentlySeeked = Date.now() - lastSeekTsRef.current < 750;
         setProgressState((prev) => ({
@@ -834,7 +850,13 @@ export function PlayerProvider({ children }) {
     if (!currentTrack) return undefined;
     const timer = setInterval(async () => {
       const status = await audioManager.getProgress();
-      setIsPlaying((prev) => (prev === status.isPlaying ? prev : status.isPlaying));
+      const suppressTransientFalse =
+        status.isPlaying === false &&
+        lastPlayIntentTsRef.current > lastExplicitPauseTsRef.current &&
+        (audioManager.isWithinPlayArmWindow?.() || Date.now() - lastPlayIntentTsRef.current < 2200);
+      if (!suppressTransientFalse) {
+        setIsPlaying((prev) => (prev === status.isPlaying ? prev : status.isPlaying));
+      }
       const recentlySeeked = Date.now() - lastSeekTsRef.current < 750;
       setProgressState((prev) => ({
         positionSec: recentlySeeked ? prev.positionSec : status.positionSec,
@@ -1043,6 +1065,12 @@ export function PlayerProvider({ children }) {
     if (guardListenerManualAction()) return;
     if (!currentTrack) return;
     const nextPlay = !isPlaying;
+    if (nextPlay) {
+      lastPlayIntentTsRef.current = Date.now();
+    } else {
+      lastExplicitPauseTsRef.current = Date.now();
+      audioManager.markExplicitPause?.();
+    }
     if (groupSyncService.status === 'HOSTING' && groupSyncService.connectedPeers.size > 0) {
       await groupSyncService.scheduleHostPlayState({
         track: currentTrack,
@@ -1051,7 +1079,7 @@ export function PlayerProvider({ children }) {
       });
       return;
     }
-    const nextState = await audioManager.togglePlayPause(isPlaying);
+    const nextState = await audioManager.setPlaying(nextPlay);
     setIsPlaying(nextState);
   }, [currentTrack, isPlaying, guardListenerManualAction]);
 

@@ -19,7 +19,7 @@ import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
-import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII, SERIF_FONT } from '../../theme/colors';
 
 function formatStorageSize(bytes) {
   const num = Number(bytes) || 0;
@@ -113,13 +113,13 @@ export function DownloadsScreen({ navigation, embedded = false }) {
 
         {downloadedTracks.length > 0 && (
           <View style={styles.actionBar}>
-            <GlassPressable style={styles.playAllBtn} onPress={handlePlayAll}>
-              <Ionicons name="play" size={16} color={COLORS.ctaText} />
-              <Text style={styles.playAllText}>Play Offline</Text>
+            <GlassPressable style={[styles.playAllBtn, { backgroundColor: colors.ctaBg }]} onPress={handlePlayAll}>
+              <Ionicons name="play" size={16} color={colors.ctaText} />
+              <Text style={[styles.playAllText, { color: colors.ctaText }]}>Play Offline</Text>
             </GlassPressable>
-            <GlassPressable style={styles.shuffleBtn} onPress={handleShuffle}>
-              <Ionicons name="shuffle" size={17} color={COLORS.text} />
-              <Text style={styles.shuffleText}>Shuffle</Text>
+            <GlassPressable style={[styles.shuffleBtn, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={handleShuffle}>
+              <Ionicons name="shuffle" size={17} color={colors.text} />
+              <Text style={[styles.shuffleText, { color: colors.text }]}>Shuffle</Text>
             </GlassPressable>
           </View>
         )}
@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { color: COLORS.text, fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
+  title: { fontFamily: SERIF_FONT, color: COLORS.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.2 },
   subtitle: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 10.5, marginTop: 2 },
   clearBtn: {
     paddingHorizontal: 10,

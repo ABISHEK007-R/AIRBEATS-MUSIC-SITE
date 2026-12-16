@@ -912,8 +912,11 @@ export const openCatalogService = {
     }
 
     // Only if state-language catalog fell short of 50 tracks, blend remaining regional tracks
+    // while strictly preventing Tamil tracks from leaking into non-Tamil regional charts
     if (picked.length < 50) {
+      const allowTamilInRegion = allowedLanguages.includes('tamil');
       const overflow = [...resolvedFromCharts.map((arr) => arr?.[0]).filter(Boolean), ...countryHitsPages]
+        .filter((t) => allowTamilInRegion || detectTrackLanguage(t) !== 'tamil')
         .sort((a, b) => (b.popularityScore || 60) - (a.popularityScore || 60));
       for (const candidate of overflow) {
         if (picked.length >= cap) break;

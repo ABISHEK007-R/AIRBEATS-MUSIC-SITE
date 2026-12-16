@@ -29,7 +29,7 @@ import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
 import { genrePlaylistsService } from '../../services/genrePlaylistsService';
 import { getStateLanguageProfile } from '../../services/locationStore';
-import { MONO_FONT, RADII, SPACING } from '../../theme/colors';
+import { MONO_FONT, RADII, SERIF_FONT, SPACING } from '../../theme/colors';
 
 function formatStorageMb(bytes) {
   const num = Number(bytes) || 0;
@@ -257,57 +257,61 @@ export function LibraryScreen({ navigation, route }) {
                 </GlassPressable>
               </View>
 
-              <SectionRule
-                code="01"
-                title={`${langProfile.displayLanguage} Genre Mixes`}
-                rightText={`${location.state} • 50–100`}
-                rightColor={colors.primaryGlow}
-              />
+              {genrePlaylists.length > 0 && (
+                <>
+                  <SectionRule
+                    code="01"
+                    title={`${langProfile.displayLanguage} Genre Mixes`}
+                    rightText={`${location.state} • 50–100`}
+                    rightColor={colors.primaryGlow}
+                  />
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.genreShelf}
-              >
-                {genrePlaylists.map((genre, idx) => (
-                  <GlassPressable
-                    key={genre.id}
-                    style={[
-                      styles.genreShelfCard,
-                      { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-                    ]}
-                    onPress={() =>
-                      navigation.navigate('GenrePlaylist', {
-                        genre: { ...genre, location },
-                      })
-                    }
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.genreShelf}
                   >
-                    <View style={styles.genreShelfTop}>
-                      <PlaylistThumbnail
-                        tracks={genre.tracks}
-                        coverUrls={genre.coverUrls}
-                        size={46}
-                        accentColor={genre.accent}
-                        iconName={genre.icon || 'musical-notes'}
-                      />
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[styles.genreCode, { color: genre.accent }]}>
-                          {String(idx + 1).padStart(2, '0')}
+                    {genrePlaylists.map((genre, idx) => (
+                      <GlassPressable
+                        key={genre.id}
+                        style={[
+                          styles.genreShelfCard,
+                          { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+                        ]}
+                        onPress={() =>
+                          navigation.navigate('GenrePlaylist', {
+                            genre: { ...genre, location },
+                          })
+                        }
+                      >
+                        <View style={styles.genreShelfTop}>
+                          <PlaylistThumbnail
+                            tracks={genre.tracks}
+                            coverUrls={genre.coverUrls}
+                            size={46}
+                            accentColor={genre.accent}
+                            iconName={genre.icon || 'musical-notes'}
+                          />
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={[styles.genreCode, { color: genre.accent }]}>
+                              {String(idx + 1).padStart(2, '0')}
+                            </Text>
+                            <Text style={[styles.genreShelfTag, { color: colors.textMuted }]}>
+                              {genre.trackCount} TRACKS
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={[styles.genreShelfTitle, { color: colors.text }]} numberOfLines={1}>
+                          {genre.title}
                         </Text>
-                        <Text style={[styles.genreShelfTag, { color: colors.textMuted }]}>
-                          {genre.trackCount} TRACKS
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={[styles.genreShelfTitle, { color: colors.text }]} numberOfLines={1}>
-                      {genre.title}
-                    </Text>
-                  </GlassPressable>
-                ))}
-              </ScrollView>
+                      </GlassPressable>
+                    ))}
+                  </ScrollView>
+                </>
+              )}
 
               <SectionRule
-                code="02"
+                code={genrePlaylists.length > 0 ? '02' : '01'}
                 title="Custom Playlists"
                 rightText={`${playlists.length}`}
               />
@@ -439,7 +443,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     borderBottomWidth: 1,
   },
-  title: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
+  title: { fontFamily: SERIF_FONT, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
   subtitle: { fontFamily: MONO_FONT, fontSize: 10, marginTop: 2 },
   newBtn: {
     flexDirection: 'row',

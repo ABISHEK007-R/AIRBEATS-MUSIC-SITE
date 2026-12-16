@@ -7,35 +7,37 @@ export const BASE_RADII = {
   dock: 0,
 };
 
-const SHARED_GLASS_TOKENS = {
-  glassFill: 'rgba(255, 255, 255, 0.055)',
-  glassFillElevated: 'rgba(255, 255, 255, 0.095)',
-  glassFillPressed: 'rgba(255, 255, 255, 0.14)',
-  glassFillDock: 'rgba(9, 13, 22, 0.94)',
-  glassSpecularTop: 'rgba(255, 255, 255, 0.22)',
-  glassSpecularEdge: 'rgba(255, 255, 255, 0.12)',
-  glassBorder: 'rgba(255, 255, 255, 0.14)',
-  glassBorderSubtle: 'rgba(255, 255, 255, 0.075)',
-  glassPillBg: 'rgba(255, 255, 255, 0.075)',
-  glassSheetBg: 'rgba(9, 13, 22, 0.96)',
-  border: 'rgba(255, 255, 255, 0.14)',
-  borderSubtle: 'rgba(255, 255, 255, 0.075)',
-  syncAccent: '#34D399',
-  syncMuted: 'rgba(52, 211, 153, 0.16)',
-  syncBorder: 'rgba(52, 211, 153, 0.45)',
-  gold: '#FBBF24',
-  favorite: '#FB7185',
-  favoriteMuted: 'rgba(251, 113, 133, 0.18)',
-  adminAccent: '#38BDF8',
-  danger: '#F87171',
-  dangerMuted: 'rgba(248, 113, 113, 0.16)',
-  text: '#F8FAFC',
-  textMuted: '#A8B5C9',
-  textSubtle: '#738299',
+const SHARED_EDITORIAL_TOKENS = {
+  glassFill: '#1D1B19',
+  glassFillElevated: '#25221F',
+  glassFillPressed: '#302C28',
+  glassFillDock: '#171513',
+  glassSpecularTop: 'rgba(244, 239, 230, 0.09)',
+  glassSpecularEdge: 'rgba(244, 239, 230, 0.07)',
+  glassBorder: 'rgba(244, 239, 230, 0.13)',
+  glassBorderSubtle: 'rgba(244, 239, 230, 0.065)',
+  glassPillBg: '#23201D',
+  glassSheetBg: '#191715',
+  border: 'rgba(244, 239, 230, 0.13)',
+  borderSubtle: 'rgba(244, 239, 230, 0.065)',
+  vinylBlack: '#0D0C0B',
+  vinylGroove: 'rgba(244, 239, 230, 0.09)',
+  syncAccent: '#63B88C',
+  syncMuted: 'rgba(99, 184, 140, 0.16)',
+  syncBorder: 'rgba(99, 184, 140, 0.44)',
+  gold: '#E5A93C',
+  favorite: '#DE6B78',
+  favoriteMuted: 'rgba(222, 107, 120, 0.18)',
+  adminAccent: '#7CA8E6',
+  danger: '#E26D5A',
+  dangerMuted: 'rgba(226, 109, 90, 0.16)',
+  text: '#F4EFE6',
+  textMuted: '#B5ADA0',
+  textSubtle: '#7E766B',
 };
 
 /**
- * OCP Theme Registry: New Pure Glass palettes register cleanly without touching screen logic.
+ * OCP Theme Registry: Editorial Vinyl & Warm Slate palettes register cleanly without touching screens.
  */
 class ThemePaletteRegistry {
   constructor() {
@@ -49,7 +51,11 @@ class ThemePaletteRegistry {
   }
 
   get(id) {
-    return this.palettes.get(id) || this.palettes.get('ocean') || Array.from(this.palettes.values())[0];
+    return (
+      this.palettes.get(id) ||
+      this.palettes.get('terracotta') ||
+      Array.from(this.palettes.values())[0]
+    );
   }
 
   getAll() {
@@ -57,16 +63,16 @@ class ThemePaletteRegistry {
   }
 }
 
-function buildGlassPalette({
+function buildEditorialPalette({
   id,
   name,
   subtitle,
-  bg,
-  bgDeep,
-  surface,
-  surfaceSolid,
-  surfaceElevated,
-  surfacePressed,
+  bg = '#141312',
+  bgDeep = '#1D1B19',
+  surface = '#1D1B19',
+  surfaceSolid = '#25221F',
+  surfaceElevated = '#272420',
+  surfacePressed = '#312D28',
   primary,
   primaryGlow,
   primaryMuted,
@@ -74,16 +80,18 @@ function buildGlassPalette({
   glassOrbPrimary,
   glassOrbSecondary,
   ctaBg,
-  ctaText,
+  ctaText = '#141312',
   borderActive,
 }) {
   return {
     id,
     name,
     subtitle,
+    tagline: subtitle,
+    swatch: primary,
     previewColors: [bg, primary, primaryGlow],
     colors: {
-      ...SHARED_GLASS_TOKENS,
+      ...SHARED_EDITORIAL_TOKENS,
       bg,
       bgDeep,
       surface,
@@ -95,7 +103,7 @@ function buildGlassPalette({
       primaryMuted,
       primaryDark,
       glassOrbPrimary: glassOrbPrimary || primaryMuted,
-      glassOrbSecondary: glassOrbSecondary || 'rgba(148, 163, 184, 0.08)',
+      glassOrbSecondary: glassOrbSecondary || 'rgba(244, 239, 230, 0.04)',
       borderActive,
       ctaBg,
       ctaText,
@@ -105,157 +113,115 @@ function buildGlassPalette({
 
 export const themeRegistry = new ThemePaletteRegistry()
   .register(
-    buildGlassPalette({
+    buildEditorialPalette({
       id: 'adaptive',
-      name: 'Adaptive Glass',
-      subtitle: 'Matches your region tint',
-      bg: '#060A14',
-      bgDeep: 'rgba(13, 20, 36, 0.72)',
-      surface: 'rgba(255, 255, 255, 0.065)',
-      surfaceSolid: '#11192B',
-      surfaceElevated: 'rgba(255, 255, 255, 0.11)',
-      surfacePressed: 'rgba(255, 255, 255, 0.16)',
-      primary: '#60A5FA',
-      primaryGlow: '#93C5FD',
-      primaryMuted: 'rgba(96, 165, 250, 0.18)',
-      primaryDark: '#3B82F6',
-      glassOrbPrimary: 'rgba(59, 130, 246, 0.22)',
-      glassOrbSecondary: 'rgba(56, 189, 248, 0.14)',
-      borderActive: 'rgba(147, 197, 253, 0.55)',
-      ctaBg: '#93C5FD',
-      ctaText: '#061121',
+      name: 'Adaptive Press',
+      subtitle: 'Adapts warm slate accent to your region',
+      primary: '#E07A3F',
+      primaryGlow: '#E07A3F',
+      primaryMuted: 'rgba(224, 122, 63, 0.16)',
+      primaryDark: '#B85D2A',
+      glassOrbPrimary: 'rgba(224, 122, 63, 0.10)',
+      glassOrbSecondary: 'rgba(244, 239, 230, 0.035)',
+      borderActive: 'rgba(224, 122, 63, 0.62)',
+      ctaBg: '#E07A3F',
     })
   )
   .register(
-    buildGlassPalette({
-      id: 'ocean',
-      name: 'Glacier Frost',
-      subtitle: 'Crystal cobalt glass',
-      bg: '#060A14',
-      bgDeep: 'rgba(12, 20, 36, 0.74)',
-      surface: 'rgba(255, 255, 255, 0.065)',
-      surfaceSolid: '#101829',
-      surfaceElevated: 'rgba(255, 255, 255, 0.11)',
-      surfacePressed: 'rgba(255, 255, 255, 0.16)',
-      primary: '#56A3FF',
-      primaryGlow: '#8EC5FF',
-      primaryMuted: 'rgba(86, 163, 255, 0.18)',
-      primaryDark: '#357EE8',
-      glassOrbPrimary: 'rgba(56, 152, 255, 0.22)',
-      glassOrbSecondary: 'rgba(52, 211, 153, 0.12)',
-      borderActive: 'rgba(142, 197, 255, 0.55)',
-      ctaBg: '#8EC5FF',
-      ctaText: '#071222',
+    buildEditorialPalette({
+      id: 'terracotta',
+      name: 'Warm Terracotta',
+      subtitle: 'Editorial vinyl & terracotta slate',
+      primary: '#E07A3F',
+      primaryGlow: '#E8925F',
+      primaryMuted: 'rgba(224, 122, 63, 0.17)',
+      primaryDark: '#B85D2A',
+      glassOrbPrimary: 'rgba(224, 122, 63, 0.11)',
+      glassOrbSecondary: 'rgba(244, 239, 230, 0.035)',
+      borderActive: 'rgba(224, 122, 63, 0.62)',
+      ctaBg: '#E07A3F',
     })
   )
   .register(
-    buildGlassPalette({
+    buildEditorialPalette({
+      id: 'ochre',
+      name: 'Burnished Brass',
+      subtitle: 'Analog needle gold on charcoal slate',
+      primary: '#D99B38',
+      primaryGlow: '#E5B45C',
+      primaryMuted: 'rgba(217, 155, 56, 0.17)',
+      primaryDark: '#B07B23',
+      glassOrbPrimary: 'rgba(217, 155, 56, 0.10)',
+      glassOrbSecondary: 'rgba(244, 239, 230, 0.035)',
+      borderActive: 'rgba(217, 155, 56, 0.60)',
+      ctaBg: '#D99B38',
+    })
+  )
+  .register(
+    buildEditorialPalette({
       id: 'emerald',
-      name: 'Mint Prism',
-      subtitle: 'Seafoam frosted glass',
-      bg: '#050E0C',
-      bgDeep: 'rgba(11, 24, 20, 0.74)',
-      surface: 'rgba(255, 255, 255, 0.065)',
-      surfaceSolid: '#0F1F1A',
-      surfaceElevated: 'rgba(255, 255, 255, 0.105)',
-      surfacePressed: 'rgba(255, 255, 255, 0.15)',
-      primary: '#34D399',
-      primaryGlow: '#6EE7B7',
-      primaryMuted: 'rgba(52, 211, 153, 0.18)',
-      primaryDark: '#10B981',
-      glassOrbPrimary: 'rgba(16, 185, 129, 0.22)',
-      glassOrbSecondary: 'rgba(56, 189, 248, 0.12)',
-      borderActive: 'rgba(110, 231, 183, 0.52)',
-      ctaBg: '#6EE7B7',
-      ctaText: '#041A13',
+      name: 'Liner Sage',
+      subtitle: 'Muted studio moss on warm slate',
+      primary: '#63B88C',
+      primaryGlow: '#7FCF9F',
+      primaryMuted: 'rgba(99, 184, 140, 0.17)',
+      primaryDark: '#47946C',
+      glassOrbPrimary: 'rgba(99, 184, 140, 0.10)',
+      glassOrbSecondary: 'rgba(244, 239, 230, 0.035)',
+      borderActive: 'rgba(99, 184, 140, 0.58)',
+      ctaBg: '#63B88C',
     })
   )
   .register(
-    buildGlassPalette({
-      id: 'sunset',
-      name: 'Amber Quartz',
-      subtitle: 'Warm sunlit glass',
-      bg: '#0F0907',
-      bgDeep: 'rgba(26, 17, 13, 0.74)',
-      surface: 'rgba(255, 255, 255, 0.068)',
-      surfaceSolid: '#201612',
-      surfaceElevated: 'rgba(255, 255, 255, 0.11)',
-      surfacePressed: 'rgba(255, 255, 255, 0.15)',
-      primary: '#FB923C',
-      primaryGlow: '#FDBA74',
-      primaryMuted: 'rgba(251, 146, 60, 0.18)',
-      primaryDark: '#EA580C',
-      glassOrbPrimary: 'rgba(251, 146, 60, 0.22)',
-      glassOrbSecondary: 'rgba(251, 113, 133, 0.13)',
-      borderActive: 'rgba(253, 186, 116, 0.55)',
-      ctaBg: '#FDBA74',
-      ctaText: '#1C0B04',
+    buildEditorialPalette({
+      id: 'ocean',
+      name: 'Sleeve Cobalt',
+      subtitle: 'Classic jazz pressing slate blue',
+      primary: '#6D9EEB',
+      primaryGlow: '#8FB6F2',
+      primaryMuted: 'rgba(109, 158, 235, 0.17)',
+      primaryDark: '#4B7CC9',
+      glassOrbPrimary: 'rgba(109, 158, 235, 0.10)',
+      glassOrbSecondary: 'rgba(244, 239, 230, 0.035)',
+      borderActive: 'rgba(109, 158, 235, 0.58)',
+      ctaBg: '#6D9EEB',
     })
   )
   .register(
-    buildGlassPalette({
-      id: 'violet',
-      name: 'Amethyst Mist',
-      subtitle: 'Translucent iris glass',
-      bg: '#0A0714',
-      bgDeep: 'rgba(19, 14, 34, 0.74)',
-      surface: 'rgba(255, 255, 255, 0.068)',
-      surfaceSolid: '#171228',
-      surfaceElevated: 'rgba(255, 255, 255, 0.11)',
-      surfacePressed: 'rgba(255, 255, 255, 0.155)',
-      primary: '#A78BFA',
-      primaryGlow: '#C4B5FD',
-      primaryMuted: 'rgba(167, 139, 250, 0.18)',
-      primaryDark: '#8B5CF6',
-      glassOrbPrimary: 'rgba(139, 92, 246, 0.23)',
-      glassOrbSecondary: 'rgba(96, 165, 250, 0.13)',
-      borderActive: 'rgba(196, 181, 253, 0.55)',
-      ctaBg: '#C4B5FD',
-      ctaText: '#110924',
-    })
-  )
-  .register(
-    buildGlassPalette({
+    buildEditorialPalette({
       id: 'rose',
-      name: 'Rose Crystal',
-      subtitle: 'Soft ruby refraction',
-      bg: '#10070B',
-      bgDeep: 'rgba(28, 14, 20, 0.74)',
-      surface: 'rgba(255, 255, 255, 0.068)',
-      surfaceSolid: '#211118',
-      surfaceElevated: 'rgba(255, 255, 255, 0.11)',
-      surfacePressed: 'rgba(255, 255, 255, 0.155)',
-      primary: '#FB7185',
-      primaryGlow: '#FDA4AF',
-      primaryMuted: 'rgba(251, 113, 133, 0.18)',
-      primaryDark: '#F43F5E',
-      glassOrbPrimary: 'rgba(244, 63, 94, 0.22)',
-      glassOrbSecondary: 'rgba(167, 139, 250, 0.13)',
-      borderActive: 'rgba(253, 164, 175, 0.55)',
-      ctaBg: '#FDA4AF',
-      ctaText: '#1E060C',
+      name: 'Velvet Crimson',
+      subtitle: 'Warm sleeve claret on charcoal',
+      primary: '#DE6B78',
+      primaryGlow: '#E98B96',
+      primaryMuted: 'rgba(222, 107, 120, 0.17)',
+      primaryDark: '#BA4D5A',
+      glassOrbPrimary: 'rgba(222, 107, 120, 0.10)',
+      glassOrbSecondary: 'rgba(244, 239, 230, 0.035)',
+      borderActive: 'rgba(222, 107, 120, 0.58)',
+      ctaBg: '#DE6B78',
     })
   );
 
 const ADAPTIVE_STATE_TO_THEME = {
-  tamil: 'sunset',
+  hindi: 'terracotta',
+  marathi: 'terracotta',
+  punjabi: 'ochre',
   malayalam: 'emerald',
   telugu: 'ocean',
-  kannada: 'violet',
-  punjabi: 'sunset',
-  hindi: 'rose',
-  marathi: 'sunset',
-  bengali: 'ocean',
-  english: 'ocean',
-  japanese: 'violet',
+  kannada: 'ochre',
+  bengali: 'rose',
+  tamil: 'terracotta',
+  english: 'terracotta',
+  japanese: 'ochre',
   korean: 'rose',
-  french: 'violet',
+  french: 'ocean',
   german: 'emerald',
-  spanish: 'sunset',
+  spanish: 'terracotta',
   portuguese: 'emerald',
 };
 
 export function resolveAdaptivePaletteId(location) {
   const lang = String(location?.primaryLanguage || '').toLowerCase();
-  return ADAPTIVE_STATE_TO_THEME[lang] || 'ocean';
+  return ADAPTIVE_STATE_TO_THEME[lang] || 'terracotta';
 }

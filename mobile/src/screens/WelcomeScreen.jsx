@@ -10,12 +10,12 @@ import {
   GlassSurface,
 } from '../components/PureGlassUI';
 import { useTheme } from '../context/ThemeContext';
-import { MONO_FONT, RADII } from '../theme/colors';
+import { MONO_FONT, RADII, SERIF_FONT } from '../theme/colors';
 
-const STUDIO_SPECS = [
-  { code: '01', title: 'STATE-CURATED MIXES', detail: 'Regional language playlists & top local charts' },
-  { code: '02', title: 'OFFLINE VAULT', detail: 'Deduplicated high-rate local cache & batch save' },
-  { code: '03', title: 'MASTER CLOCK SYNC', detail: 'Sub-10ms LAN alignment with P2P chunk sharing' },
+const LINER_NOTES = [
+  { code: 'SIDE A', title: 'REGIONAL PRESSINGS', detail: 'State-aligned language shelves & full-length hits' },
+  { code: 'SIDE B', title: 'OFFLINE ARCHIVE', detail: 'Deduplicated local sleeve vault & missing track sync' },
+  { code: 'LOCKED', title: 'MASTER CLOCK', detail: 'Sub-10ms LAN alignment with shared chunk relay' },
 ];
 
 export function WelcomeScreen({ onEnter }) {
@@ -51,39 +51,50 @@ export function WelcomeScreen({ onEnter }) {
       >
         <View style={[styles.headerStrip, { borderBottomColor: colors.glassBorderSubtle }]}>
           <View style={styles.brandBlock}>
-            <View style={[styles.statusLed, { backgroundColor: colors.syncAccent }]} />
-            <Text style={[styles.brandCode, { color: colors.textMuted }]}>AIRBEATS // AUDIO CONSOLE</Text>
+            <View style={[styles.statusLed, { backgroundColor: colors.primary }]} />
+            <Text style={[styles.brandCode, { color: colors.textMuted }]}>AIRBEATS // VINYL PRESS</Text>
           </View>
           <GlassPressable
             style={[styles.themeBox, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
             onPress={() => setPickerVisible(true)}
           >
-            <View style={[styles.swatchBlock, { backgroundColor: activePreset.swatch }]} />
+            <View style={[styles.swatchBlock, { backgroundColor: activePreset.swatch || colors.primary }]} />
             <Text style={[styles.themeBoxText, { color: colors.text }]}>{activePreset.name}</Text>
           </GlassPressable>
         </View>
 
         <View style={styles.heroZone}>
           <View style={styles.emblemRow}>
-            <GlassSurface elevated style={styles.logoFrame}>
-              <AirBeatsLogo size={68} />
-            </GlassSurface>
+            <View style={styles.vinylStage}>
+              <View
+                style={[
+                  styles.vinylDisc,
+                  { backgroundColor: colors.vinylBlack || '#0D0C0B', borderColor: colors.glassBorder },
+                ]}
+              >
+                <View style={[styles.vinylGroove, { borderColor: colors.vinylGroove || colors.glassBorderSubtle }]} />
+                <View style={[styles.vinylInnerRing, { borderColor: colors.primary }]} />
+              </View>
+              <GlassSurface elevated style={styles.logoFrame}>
+                <AirBeatsLogo size={64} />
+              </GlassSurface>
+            </View>
             <View style={styles.eyebrowStack}>
-              <Text style={[styles.eyebrowMono, { color: colors.primaryGlow }]}>STUDIO ARCHITECTURE</Text>
-              <Text style={[styles.title, { color: colors.text }]}>Music,{'\n'}Precision Built.</Text>
+              <Text style={[styles.eyebrowMono, { color: colors.primary }]}>EDITORIAL SLATE</Text>
+              <Text style={[styles.title, { color: colors.text }]}>Warm Sound,{'\n'}On Every Deck.</Text>
             </View>
           </View>
 
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            Architectural frosted workspace built for regional discovery, uninterrupted offline playback, and tight multi-device clock sync.
+            A quiet warm-slate listening room for regional discovery, gapless local sleeves, and tightly clocked multi-room sessions.
           </Text>
 
-          <GlassSurface leftAccentColor={colors.primaryGlow} style={styles.specLedger}>
-            {STUDIO_SPECS.map((spec, idx) => (
+          <GlassSurface leftAccentColor={colors.primary} style={styles.specLedger}>
+            {LINER_NOTES.map((spec, idx) => (
               <View key={spec.code}>
                 {idx > 0 && <GlassDivider />}
                 <View style={styles.specRow}>
-                  <Text style={[styles.specCode, { color: colors.primaryGlow }]}>{spec.code}</Text>
+                  <Text style={[styles.specCode, { color: colors.primary }]}>{spec.code}</Text>
                   <View style={styles.specBody}>
                     <Text style={[styles.specTitle, { color: colors.text }]}>{spec.title}</Text>
                     <Text style={[styles.specDetail, { color: colors.textMuted }]}>{spec.detail}</Text>
@@ -99,7 +110,7 @@ export function WelcomeScreen({ onEnter }) {
           onPress={onEnter}
           scaleTo={0.985}
         >
-          <Text style={[styles.enterText, { color: colors.ctaText }]}>ENTER WORKSPACE</Text>
+          <Text style={[styles.enterText, { color: colors.ctaText }]}>ENTER LISTENING ROOM</Text>
           <Ionicons name="arrow-forward" size={18} color={colors.ctaText} />
         </GlassPressable>
       </Animated.View>
@@ -133,10 +144,10 @@ const styles = StyleSheet.create({
   themeBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
     borderWidth: 1,
     borderRadius: RADII.control,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 6,
   },
   swatchBlock: { width: 10, height: 10, borderRadius: RADII.xs },
@@ -147,21 +158,57 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
   },
+  vinylStage: {
+    width: 102,
+    height: 88,
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  vinylDisc: {
+    position: 'absolute',
+    right: 0,
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vinylGroove: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vinylInnerRing: {
+    position: 'absolute',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
   logoFrame: {
-    padding: 12,
+    width: 80,
+    height: 80,
+    padding: 7,
     borderRadius: RADII.card,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   eyebrowStack: { flex: 1, gap: 4 },
   eyebrowMono: {
     fontFamily: MONO_FONT,
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: 1.1,
   },
   title: {
-    fontSize: 30,
-    fontWeight: '900',
-    letterSpacing: -0.7,
+    fontFamily: SERIF_FONT,
+    fontSize: 27,
+    fontWeight: '700',
+    letterSpacing: -0.4,
     lineHeight: 33,
   },
   subtitle: {
@@ -169,43 +216,37 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   specLedger: {
-    paddingLeft: 3,
+    paddingVertical: 4,
+    paddingRight: 14,
+    paddingLeft: 16,
   },
   specRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    paddingVertical: 11,
     gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
   },
   specCode: {
     fontFamily: MONO_FONT,
-    fontSize: 12,
+    fontSize: 10.5,
     fontWeight: '800',
-    marginTop: 2,
+    width: 48,
   },
   specBody: { flex: 1, gap: 2 },
-  specTitle: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  specDetail: {
-    fontSize: 12,
-    lineHeight: 17,
-  },
+  specTitle: { fontSize: 12.5, fontWeight: '800', letterSpacing: 0.4 },
+  specDetail: { fontSize: 12 },
   enterBtn: {
+    height: 50,
+    borderRadius: RADII.control,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    height: 54,
-    borderRadius: RADII.control,
+    justifyContent: 'center',
+    gap: 8,
   },
   enterText: {
     fontFamily: MONO_FONT,
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.8,
   },
 });

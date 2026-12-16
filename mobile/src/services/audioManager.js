@@ -30,6 +30,11 @@ class BackgroundAudioManager {
     this.rntpListenersBound = false;
     this.expoSound = null;
     this.intendedPlaying = false;
+    this.playCommandAtMs = 0;
+    this.hasConfirmedPlayingForToken = 0;
+    this.explicitPauseRequestedForToken = 0;
+    this._rntpKickToken = 0;
+    this._expoKickToken = 0;
     this.currentDurationSec = 0;
     this.currentTrackMeta = null;
     this.finishNotifiedForToken = 0;
@@ -67,7 +72,29 @@ class BackgroundAudioManager {
     setRemoteQueueCallbacks({
       onNext: this.onRemoteNext,
       onPrevious: this.onRemotePrevious,
+      onRemotePause: () => this.markExplicitPause(),
+      onRemotePlay: () => {
+        this.explicitPauseRequestedForToken = 0;
+        this.intendedPlaying = true;
+        this.playCommandAtMs = Date.now();
+      },
     });
+  }
+
+  markExplicitPause(token = this.playToken) {
+    this.intendedPlaying = false;
+    this.explicitPauseRequestedForToken = token;
+  }
+
+  isWithinPlayArmWindow(token = this.playToken) {
+    if (!this.intendedPlaying || this.explicitPauseRequestedForToken === token) {
+      return false;
+    }
+    if (this.isSwitchingTrack) return true;
+    if (this.hasConfirmedPlayingForToken !== token) {
+      return Date.now() - this.playCommandAtMs < 3500;
+    }
+    return Date.now() - this.playCommandAtMs < 1500;
   }
 
   async ensureRntpReady() {
@@ -120,6 +147,8 @@ class BackgroundAudioManager {
           const st = event?.state;
 
           if (st === State.Playing) {
+            this.hasConfirmedPlayingForToken = this.playToken;
+            this.explicitPauseRequestedForToken = 0;
             this.intendedPlaying = true;
             const prog = await this.getProgress().catch(() => null);
             this.onStatusChange?.({
@@ -129,16 +158,27 @@ class BackgroundAudioManager {
               durationSec: Math.max(prog?.durationSec || 0, this.currentDurationSec),
               didJustFinish: false,
             });
-          } else if (st === State.Buffering || st === State.Loading) {
+          } else if (st === State.Buffering || st === State.Loading || st === State.Ready) {
             this.onStatusChange?.({
               isPlaying: this.intendedPlaying,
-              isBuffering: true,
+              isBuffering: st !== State.Ready,
               positionSec: null,
               durationSec: this.currentDurationSec,
               didJustFinish: false,
             });
           } else if (st === State.Paused || st === State.Stopped) {
-            if (Date.now() - this.lastLoadTs < 600 && st === State.Stopped) return;
+            if (this.isWithinPlayArmWindow(this.playToken)) {
+              if (
+                st === State.Paused &&
+                this.hasConfirmedPlayingForToken !== this.playToken &&
+                this._rntpKickToken !== this.playToken
+              ) {
+                this._rntpKickToken = this.playToken;
+                rntp.play().catch(() => {});
+              }
+              return;
+            }
+            if (Date.now() - this.lastLoadTs < 1200 && st === State.Stopped) return;
             this.intendedPlaying = false;
             this.onStatusChange?.({
               isPlaying: false,
@@ -318,12 +358,36 @@ class BackgroundAudioManager {
           const reportedDurSec = (status.durationMillis || durationMs || 0) / 1000;
           if (reportedDurSec > 0) this.currentDurationSec = reportedDurSec;
 
-          const isPlayingOrPending = Boolean(status.isPlaying || (status.isBuffering && status.shouldPlay));
-          this.intendedPlaying = isPlayingOrPending;
+          if (status.isPlaying) {
+            this.hasConfirmedPlayingForToken = token;
+            this.explicitPauseRequestedForToken = 0;
+          }
+
+          const arming = this.isWithinPlayArmWindow(token);
+          if (
+            arming &&
+            !status.isPlaying &&
+            !status.shouldPlay &&
+            !status.isBuffering &&
+            this._expoKickToken !== token &&
+            this.expoSound
+          ) {
+            this._expoKickToken = token;
+            this.expoSound.playAsync().catch(() => {});
+          }
+
+          const isPlayingOrPending = Boolean(
+            status.isPlaying || (status.isBuffering && status.shouldPlay) || arming
+          );
+          if (!arming || status.isPlaying) {
+            this.intendedPlaying = isPlayingOrPending;
+          }
 
           this.onStatusChange?.({
             isPlaying: isPlayingOrPending,
-            isBuffering: Boolean(status.isBuffering && !status.isPlaying),
+            isBuffering: Boolean(
+              (status.isBuffering && !status.isPlaying) || (arming && !status.isPlaying)
+            ),
             positionSec: (status.positionMillis || 0) / 1000,
             durationSec: this.currentDurationSec,
             didJustFinish: false,
@@ -359,8 +423,10 @@ class BackgroundAudioManager {
 
     this.expoSound = sound;
     this.intendedPlaying = Boolean(autoPlay);
+    this.playCommandAtMs = autoPlay ? Date.now() : 0;
 
     if (autoPlay) {
+      this.explicitPauseRequestedForToken = 0;
       await sound.playAsync().catch(() => {});
     } else if (prewarmHardware && (isLocalFile || isLoopbackProxy)) {
       // Pre-allocate Android AudioTrack + silent PCM buffer so resumePrepared() starts in <20ms
@@ -387,6 +453,9 @@ class BackgroundAudioManager {
     const token = this.playToken;
     this.isSwitchingTrack = true;
     this.lastLoadTs = Date.now();
+    this.playCommandAtMs = autoPlay ? Date.now() : 0;
+    this.hasConfirmedPlayingForToken = 0;
+    this.explicitPauseRequestedForToken = autoPlay ? 0 : token;
     this.finishNotifiedForToken = 0;
     this.currentTrackMeta = trackMeta;
     this.currentDurationSec = trackMeta.durationMs ? trackMeta.durationMs / 1000 : 0;
@@ -504,6 +573,8 @@ class BackgroundAudioManager {
           await rntp.seekTo(initialSeekSec).catch(() => {});
         }
         if (autoPlay) {
+          this.playCommandAtMs = Date.now();
+          this.explicitPauseRequestedForToken = 0;
           await rntp.play();
         }
         return token;
@@ -515,11 +586,16 @@ class BackgroundAudioManager {
     }
 
     if (token !== this.playToken) return token;
+    if (autoPlay) {
+      this.playCommandAtMs = Date.now();
+      this.explicitPauseRequestedForToken = 0;
+    }
     this.activeEngineName = 'EXPO_AV_FALLBACK';
     await this.playWithExpoAv(trackMeta, token, { autoPlay, initialSeekSec });
     return token;
     } finally {
       if (token === this.playToken) {
+        if (autoPlay) this.playCommandAtMs = Date.now();
         this.isSwitchingTrack = false;
       }
     }
@@ -545,7 +621,9 @@ class BackgroundAudioManager {
 
   async resumePrepared(expectedToken = null) {
     if (expectedToken !== null && expectedToken !== this.playToken) return false;
+    this.explicitPauseRequestedForToken = 0;
     this.intendedPlaying = true;
+    this.playCommandAtMs = Date.now();
     if (this.usingNativeOboe && AirBeatsNative?.scheduleNativeSyncStart && AirBeatsNative?.getMonotonicMs) {
       const nowM = await AirBeatsNative.getMonotonicMs();
       const tele = await AirBeatsNative.getNativeAudioTelemetry().catch(() => null);
@@ -580,6 +658,12 @@ class BackgroundAudioManager {
   async setPlaying(shouldPlay) {
     const nextPlay = Boolean(shouldPlay);
     this.intendedPlaying = nextPlay;
+    if (nextPlay) {
+      this.explicitPauseRequestedForToken = 0;
+      this.playCommandAtMs = Date.now();
+    } else {
+      this.explicitPauseRequestedForToken = this.playToken;
+    }
 
     if (this.usingNativeOboe && AirBeatsNative) {
       if (nextPlay) {
@@ -675,8 +759,12 @@ class BackgroundAudioManager {
         const t1 = Date.now();
         const { State } = rntpModule;
         const st = playbackState?.state;
-        const isBuffering = st === State.Buffering || st === State.Loading;
-        const isPlaying = st === State.Playing || (isBuffering && this.intendedPlaying);
+        const isBuffering = st === State.Buffering || st === State.Loading || st === State.Ready;
+        const arming = this.isWithinPlayArmWindow(this.playToken);
+        const isPlaying = st === State.Playing || arming || (isBuffering && this.intendedPlaying);
+        if (st === State.Playing) {
+          this.hasConfirmedPlayingForToken = this.playToken;
+        }
         const dur = Math.max(progress?.duration || 0, this.currentDurationSec || 0);
         if (dur > 0) this.currentDurationSec = dur;
         return {
@@ -704,9 +792,13 @@ class BackgroundAudioManager {
         const t1 = Date.now();
         if (status.isLoaded) {
           const dur = (status.durationMillis || 0) / 1000 || this.currentDurationSec;
+          const arming = this.isWithinPlayArmWindow(this.playToken);
+          if (status.isPlaying) {
+            this.hasConfirmedPlayingForToken = this.playToken;
+          }
           return {
-            isPlaying: Boolean(status.isPlaying || (status.isBuffering && this.intendedPlaying)),
-            isBuffering: Boolean(status.isBuffering && !status.isPlaying),
+            isPlaying: Boolean(status.isPlaying || arming || (status.isBuffering && this.intendedPlaying)),
+            isBuffering: Boolean((status.isBuffering && !status.isPlaying) || (arming && !status.isPlaying)),
             positionSec: (status.positionMillis || 0) / 1000,
             durationSec: dur,
             sampleEpochMs: Math.round((t0 + t1) / 2),
@@ -729,6 +821,8 @@ class BackgroundAudioManager {
   async stop() {
     this.playToken += 1;
     this.intendedPlaying = false;
+    this.explicitPauseRequestedForToken = this.playToken;
+    this.playCommandAtMs = 0;
     await this.stopNativeEngine();
     if (this.usingRntp && rntp) {
       await rntp.reset().catch(() => {});

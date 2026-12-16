@@ -201,7 +201,7 @@ export function getAuthorsForLocation(location = DEFAULT_LOCATION) {
   return (
     AUTHORS_BY_REGION[`${cc}|${state}`] ||
     AUTHORS_BY_REGION[cc] ||
-    AUTHORS_BY_REGION['IN|Tamil Nadu']
+    AUTHORS_BY_REGION['IN|Delhi']
   );
 }
 

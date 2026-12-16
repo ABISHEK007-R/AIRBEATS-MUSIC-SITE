@@ -5,14 +5,14 @@ export const COUNTRIES_AND_STATES = [
     countryCode: 'IN',
     countryName: 'India',
     states: [
-      { name: 'Tamil Nadu', musicTag: 'Tamil hits', primaryLanguage: 'tamil', languages: ['tamil'] },
+      { name: 'Delhi', musicTag: 'Hindi Pop Indie', primaryLanguage: 'hindi', languages: ['hindi', 'punjabi'] },
       { name: 'Maharashtra', musicTag: 'Marathi Hindi hits', primaryLanguage: 'marathi', languages: ['marathi', 'hindi'] },
       { name: 'Punjab', musicTag: 'Punjabi hits', primaryLanguage: 'punjabi', languages: ['punjabi'] },
       { name: 'Karnataka', musicTag: 'Kannada hits', primaryLanguage: 'kannada', languages: ['kannada'] },
       { name: 'Kerala', musicTag: 'Malayalam hits', primaryLanguage: 'malayalam', languages: ['malayalam'] },
       { name: 'Telangana', musicTag: 'Telugu hits', primaryLanguage: 'telugu', languages: ['telugu'] },
-      { name: 'Delhi', musicTag: 'Hindi Pop Indie', primaryLanguage: 'hindi', languages: ['hindi', 'punjabi'] },
       { name: 'West Bengal', musicTag: 'Bengali hits', primaryLanguage: 'bengali', languages: ['bengali'] },
+      { name: 'Tamil Nadu', musicTag: 'Tamil hits', primaryLanguage: 'tamil', languages: ['tamil'] },
     ],
   },
   {
@@ -101,10 +101,10 @@ export const COUNTRIES_AND_STATES = [
 export const DEFAULT_LOCATION = {
   countryCode: 'IN',
   countryName: 'India',
-  state: 'Tamil Nadu',
-  musicTag: 'Tamil hits',
-  primaryLanguage: 'tamil',
-  languages: ['tamil'],
+  state: 'Delhi',
+  musicTag: 'Hindi Pop Indie',
+  primaryLanguage: 'hindi',
+  languages: ['hindi', 'punjabi'],
 };
 
 const COUNTRY_CODE_MAP = Object.fromEntries(
@@ -184,6 +184,14 @@ export const locationStore = {
       if (!info.exists) return cachedLocation;
       const raw = await FileSystem.readAsStringAsync(LOCATION_FILE);
       const parsed = JSON.parse(raw);
+      // Migrate legacy un-selected installs away from older Tamil Nadu default
+      if (
+        !parsed?.manualSelection &&
+        String(parsed?.state || '').toLowerCase() === 'tamil nadu'
+      ) {
+        cachedLocation = DEFAULT_LOCATION;
+        return cachedLocation;
+      }
       cachedLocation = normalizeLocation(parsed);
       return cachedLocation;
     } catch {
@@ -192,7 +200,7 @@ export const locationStore = {
   },
 
   async save(location) {
-    cachedLocation = normalizeLocation(location);
+    cachedLocation = { ...normalizeLocation(location), manualSelection: true };
     if (LOCATION_FILE) {
       try {
         await FileSystem.writeAsStringAsync(LOCATION_FILE, JSON.stringify(cachedLocation));

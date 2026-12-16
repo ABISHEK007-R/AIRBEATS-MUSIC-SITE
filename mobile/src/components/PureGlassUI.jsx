@@ -1,21 +1,21 @@
 import React, { useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
-import { GLASS_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
+import { GLASS_SHADOWS, MONO_FONT, RADII, SERIF_FONT } from '../theme/colors';
 
 /**
- * Architectural atmospheric glass backdrop with subtle calibrated depth zones.
+ * Editorial Vinyl & Warm Slate studio backdrop with fine sleeve margins and tonal bands.
  */
 export function GlassBackdrop({ variant = 'default' }) {
   const { colors } = useTheme();
   const isSync = variant === 'sync';
   const isRose = variant === 'rose';
-  const topZoneColor = isSync
+  const topWashColor = isSync
     ? colors.syncMuted
     : isRose
       ? colors.favoriteMuted
       : colors.glassOrbPrimary;
-  const bottomZoneColor = isSync
+  const bottomWashColor = isSync
     ? colors.glassOrbPrimary
     : isRose
       ? colors.primaryMuted
@@ -23,8 +23,8 @@ export function GlassBackdrop({ variant = 'default' }) {
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={[styles.topBand, { backgroundColor: topZoneColor }]} />
-      <View style={[styles.bottomBand, { backgroundColor: bottomZoneColor }]} />
+      <View style={[styles.topBand, { backgroundColor: topWashColor }]} />
+      <View style={[styles.bottomBand, { backgroundColor: bottomWashColor }]} />
       <View
         style={[
           styles.horizonRule,
@@ -36,8 +36,7 @@ export function GlassBackdrop({ variant = 'default' }) {
 }
 
 /**
- * Sharp architectural Pure Glass panel with hairline perimeter, specular top edge,
- * and optional left structural accent stripe.
+ * Tactile Editorial Sleeve card surface on warm charcoal slate with parchment hairline border.
  */
 export function GlassSurface({
   children,
@@ -105,7 +104,7 @@ export function GlassSurface({
 }
 
 /**
- * Architectural micro-chamfered rectangular badge / tag.
+ * Compact bordered editorial label / tag.
  */
 export function GlassTag({ children, style, active = false, sync = false }) {
   const { colors } = useTheme();
@@ -136,7 +135,7 @@ export function GlassTag({ children, style, active = false, sync = false }) {
 export const GlassPill = GlassTag;
 
 /**
- * Architectural section header strip with numeric index code, uppercase title & hairline rule.
+ * Editorial section rule combining serif sleeve headings, index codes, and parchment divider line.
  */
 export function SectionRule({ code, title, rightText, rightColor }) {
   const { colors } = useTheme();
@@ -145,7 +144,7 @@ export function SectionRule({ code, title, rightText, rightColor }) {
       <View style={styles.sectionRuleTop}>
         <View style={styles.sectionRuleLeft}>
           {code ? (
-            <Text style={[styles.sectionCode, { color: colors.primaryGlow }]}>
+            <Text style={[styles.sectionCode, { color: colors.primary }]}>
               {code}
             </Text>
           ) : null}
@@ -171,7 +170,7 @@ export function SectionRule({ code, title, rightText, rightColor }) {
 }
 
 /**
- * Hairline architectural grid divider.
+ * Hairline parchment divider.
  */
 export function GlassDivider({ style }) {
   const { colors } = useTheme();
@@ -187,7 +186,7 @@ export function GlassDivider({ style }) {
 }
 
 /**
- * Crisp rectangular pressable with tight mechanical compression feedback.
+ * Crisp tactile sleeve pressable with restrained mechanical press feedback.
  */
 export function GlassPressable({
   children,
@@ -222,7 +221,7 @@ export function GlassPressable({
       }}
       onPressOut={() => animateTo(1)}
       style={({ pressed }) => [
-        pressed && !disabled ? { opacity: 0.86 } : null,
+        pressed && !disabled ? { opacity: 0.88 } : null,
         disabled ? { opacity: 0.45 } : null,
       ]}
     >
@@ -236,27 +235,26 @@ export function GlassPressable({
 const styles = StyleSheet.create({
   topBand: {
     position: 'absolute',
-    top: -120,
-    left: -40,
-    right: -40,
-    height: 280,
-    opacity: 0.65,
+    top: -110,
+    left: -30,
+    right: -30,
+    height: 220,
+    opacity: 0.5,
   },
   bottomBand: {
     position: 'absolute',
-    bottom: -140,
-    left: -60,
-    right: -60,
-    height: 260,
-    opacity: 0.5,
+    bottom: -130,
+    left: -40,
+    right: -40,
+    height: 210,
+    opacity: 0.35,
   },
   horizonRule: {
     position: 'absolute',
-    top: 148,
-    left: 0,
-    right: 0,
+    top: 108,
+    left: 14,
+    right: 14,
     height: 1,
-    opacity: 0.35,
   },
   glassSurface: {
     borderRadius: RADII.card,
@@ -265,7 +263,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   glassPadded: {
-    padding: 14,
+    padding: 13,
   },
   specularTop: {
     position: 'absolute',
@@ -273,7 +271,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 1,
-    opacity: 0.75,
   },
   leftAccentRail: {
     position: 'absolute',
@@ -283,13 +280,13 @@ const styles = StyleSheet.create({
     width: 3,
   },
   tag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     borderRadius: RADII.control,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   sectionRuleWrap: {
     gap: 6,
@@ -308,21 +305,22 @@ const styles = StyleSheet.create({
   },
   sectionCode: {
     fontFamily: MONO_FONT,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
+    fontFamily: SERIF_FONT,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.2,
     flexShrink: 1,
   },
   sectionRight: {
     fontFamily: MONO_FONT,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
+    letterSpacing: 0.5,
   },
   ruleLine: {
     height: 1,

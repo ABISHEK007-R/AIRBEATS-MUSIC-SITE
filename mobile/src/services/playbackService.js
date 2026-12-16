@@ -6,12 +6,16 @@
 let remoteQueueCallbacks = {
   onNext: null,
   onPrevious: null,
+  onRemotePause: null,
+  onRemotePlay: null,
 };
 
 export function setRemoteQueueCallbacks(callbacks) {
   remoteQueueCallbacks = {
     onNext: callbacks?.onNext || null,
     onPrevious: callbacks?.onPrevious || null,
+    onRemotePause: callbacks?.onRemotePause || null,
+    onRemotePlay: callbacks?.onRemotePlay || null,
   };
 }
 
@@ -20,14 +24,17 @@ export default async function playbackService() {
   const { Event } = require('react-native-track-player');
 
   TrackPlayer.addEventListener(Event.RemotePlay, () => {
+    remoteQueueCallbacks.onRemotePlay?.();
     TrackPlayer.play().catch(() => {});
   });
 
   TrackPlayer.addEventListener(Event.RemotePause, () => {
+    remoteQueueCallbacks.onRemotePause?.();
     TrackPlayer.pause().catch(() => {});
   });
 
   TrackPlayer.addEventListener(Event.RemoteStop, () => {
+    remoteQueueCallbacks.onRemotePause?.();
     TrackPlayer.stop().catch(() => {});
   });
 
