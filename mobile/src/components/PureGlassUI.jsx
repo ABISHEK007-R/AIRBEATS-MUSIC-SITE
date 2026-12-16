@@ -1,21 +1,21 @@
 import React, { useRef } from 'react';
-import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
-import { GLASS_SHADOWS, RADII } from '../theme/colors';
+import { GLASS_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
 
 /**
- * Soft atmospheric light pools behind frosted Pure Glass panels.
+ * Architectural atmospheric glass backdrop with subtle calibrated depth zones.
  */
 export function GlassBackdrop({ variant = 'default' }) {
   const { colors } = useTheme();
   const isSync = variant === 'sync';
   const isRose = variant === 'rose';
-  const topOrbColor = isSync
+  const topZoneColor = isSync
     ? colors.syncMuted
     : isRose
       ? colors.favoriteMuted
       : colors.glassOrbPrimary;
-  const bottomOrbColor = isSync
+  const bottomZoneColor = isSync
     ? colors.glassOrbPrimary
     : isRose
       ? colors.primaryMuted
@@ -23,22 +23,12 @@ export function GlassBackdrop({ variant = 'default' }) {
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <View style={[styles.topBand, { backgroundColor: topZoneColor }]} />
+      <View style={[styles.bottomBand, { backgroundColor: bottomZoneColor }]} />
       <View
         style={[
-          styles.orbTopRight,
-          { backgroundColor: topOrbColor },
-        ]}
-      />
-      <View
-        style={[
-          styles.orbBottomLeft,
-          { backgroundColor: bottomOrbColor },
-        ]}
-      />
-      <View
-        style={[
-          styles.orbCenterGlow,
-          { backgroundColor: colors.glassFill },
+          styles.horizonRule,
+          { backgroundColor: colors.glassBorderSubtle },
         ]}
       />
     </View>
@@ -46,7 +36,8 @@ export function GlassBackdrop({ variant = 'default' }) {
 }
 
 /**
- * Calibrated translucent frosted glass surface with crisp specular top edge & hairline perimeter.
+ * Sharp architectural Pure Glass panel with hairline perimeter, specular top edge,
+ * and optional left structural accent stripe.
  */
 export function GlassSurface({
   children,
@@ -55,6 +46,7 @@ export function GlassSurface({
   elevated = false,
   padded = false,
   accentColor = null,
+  leftAccentColor = null,
 }) {
   const { colors } = useTheme();
   const isSync = variant === 'sync';
@@ -101,20 +93,26 @@ export function GlassSurface({
           { backgroundColor: colors.glassSpecularTop },
         ]}
       />
+      {leftAccentColor ? (
+        <View
+          pointerEvents="none"
+          style={[styles.leftAccentRail, { backgroundColor: leftAccentColor }]}
+        />
+      ) : null}
       {children}
     </View>
   );
 }
 
 /**
- * Compact translucent glass pill chip for badges, tags, and filter controls.
+ * Architectural micro-chamfered rectangular badge / tag.
  */
-export function GlassPill({ children, style, active = false, sync = false }) {
+export function GlassTag({ children, style, active = false, sync = false }) {
   const { colors } = useTheme();
   return (
     <View
       style={[
-        styles.pill,
+        styles.tag,
         {
           backgroundColor: sync
             ? colors.syncMuted
@@ -135,8 +133,45 @@ export function GlassPill({ children, style, active = false, sync = false }) {
   );
 }
 
+export const GlassPill = GlassTag;
+
 /**
- * Hairline translucent separator line.
+ * Architectural section header strip with numeric index code, uppercase title & hairline rule.
+ */
+export function SectionRule({ code, title, rightText, rightColor }) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.sectionRuleWrap}>
+      <View style={styles.sectionRuleTop}>
+        <View style={styles.sectionRuleLeft}>
+          {code ? (
+            <Text style={[styles.sectionCode, { color: colors.primaryGlow }]}>
+              {code}
+            </Text>
+          ) : null}
+          <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
+            {title}
+          </Text>
+        </View>
+        {rightText ? (
+          <Text
+            style={[
+              styles.sectionRight,
+              { color: rightColor || colors.textMuted },
+            ]}
+            numberOfLines={1}
+          >
+            {rightText}
+          </Text>
+        ) : null}
+      </View>
+      <View style={[styles.ruleLine, { backgroundColor: colors.glassBorderSubtle }]} />
+    </View>
+  );
+}
+
+/**
+ * Hairline architectural grid divider.
  */
 export function GlassDivider({ style }) {
   const { colors } = useTheme();
@@ -152,7 +187,7 @@ export function GlassDivider({ style }) {
 }
 
 /**
- * Crisp glass pressable with gentle spring compression and optical dimming feedback.
+ * Crisp rectangular pressable with tight mechanical compression feedback.
  */
 export function GlassPressable({
   children,
@@ -160,8 +195,9 @@ export function GlassPressable({
   onPress,
   onLongPress,
   disabled = false,
-  scaleTo = 0.97,
+  scaleTo = 0.985,
   hitSlop,
+  accessibilityLabel,
 }) {
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -169,8 +205,8 @@ export function GlassPressable({
     Animated.spring(scale, {
       toValue: val,
       useNativeDriver: true,
-      speed: 38,
-      bounciness: 3,
+      speed: 45,
+      bounciness: 1,
     }).start();
   };
 
@@ -180,13 +216,14 @@ export function GlassPressable({
       onLongPress={onLongPress}
       disabled={disabled}
       hitSlop={hitSlop}
+      accessibilityLabel={accessibilityLabel}
       onPressIn={() => {
         if (!disabled) animateTo(scaleTo);
       }}
       onPressOut={() => animateTo(1)}
       style={({ pressed }) => [
-        pressed && !disabled ? { opacity: 0.88 } : null,
-        disabled ? { opacity: 0.48 } : null,
+        pressed && !disabled ? { opacity: 0.86 } : null,
+        disabled ? { opacity: 0.45 } : null,
       ]}
     >
       <Animated.View style={[style, { transform: [{ scale }] }]}>
@@ -197,32 +234,29 @@ export function GlassPressable({
 }
 
 const styles = StyleSheet.create({
-  orbTopRight: {
+  topBand: {
     position: 'absolute',
-    top: -110,
-    right: -80,
-    width: 320,
-    height: 320,
-    borderRadius: 160,
-    opacity: 0.85,
+    top: -120,
+    left: -40,
+    right: -40,
+    height: 280,
+    opacity: 0.65,
   },
-  orbBottomLeft: {
+  bottomBand: {
     position: 'absolute',
-    bottom: -120,
-    left: -90,
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-    opacity: 0.72,
+    bottom: -140,
+    left: -60,
+    right: -60,
+    height: 260,
+    opacity: 0.5,
   },
-  orbCenterGlow: {
+  horizonRule: {
     position: 'absolute',
-    top: '34%',
-    right: -130,
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    opacity: 0.4,
+    top: 148,
+    left: 0,
+    right: 0,
+    height: 1,
+    opacity: 0.35,
   },
   glassSurface: {
     borderRadius: RADII.card,
@@ -236,19 +270,63 @@ const styles = StyleSheet.create({
   specularTop: {
     position: 'absolute',
     top: 0,
-    left: 16,
-    right: 16,
+    left: 0,
+    right: 0,
     height: 1,
     opacity: 0.75,
   },
-  pill: {
+  leftAccentRail: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 3,
+  },
+  tag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.control,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  sectionRuleWrap: {
+    gap: 6,
+  },
+  sectionRuleTop: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sectionRuleLeft: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 7,
+    flex: 1,
+  },
+  sectionCode: {
+    fontFamily: MONO_FONT,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+    flexShrink: 1,
+  },
+  sectionRight: {
+    fontFamily: MONO_FONT,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  ruleLine: {
+    height: 1,
+    width: '100%',
   },
   divider: {
     height: 1,

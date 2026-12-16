@@ -19,7 +19,7 @@ import { PlaylistDetailScreen } from '../screens/listener/PlaylistDetailScreen';
 import { ProfileScreen } from '../screens/listener/ProfileScreen';
 import { SearchScreen } from '../screens/listener/SearchScreen';
 import { SyncScreen } from '../screens/listener/SyncScreen';
-import { GLASS_SHADOWS, RADII } from '../theme/colors';
+import { GLASS_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
 
 const Tab = createBottomTabNavigator();
 const HomeStack = createNativeStackNavigator();
@@ -143,7 +143,7 @@ function makeResetChildStackListener(rootScreenName) {
   });
 }
 
-function PureGlassBottomDock({ state, navigation }) {
+function ArchitecturalConsoleRail({ state, navigation }) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { isHosting, isClientConnected } = useGroupSync();
@@ -154,16 +154,12 @@ function PureGlassBottomDock({ state, navigation }) {
       style={[
         styles.dockWrap,
         {
-          bottom: Math.max(insets.bottom, 8) + 4,
+          paddingBottom: Math.max(insets.bottom, 6),
           backgroundColor: colors.glassFillDock,
-          borderColor: colors.glassBorder,
+          borderTopColor: colors.glassBorder,
         },
       ]}
     >
-      <View
-        pointerEvents="none"
-        style={[styles.dockSpecular, { backgroundColor: colors.glassSpecularTop }]}
-      />
       <View style={styles.dockRow}>
         {state.routes.map((route, index) => {
           const focused = state.index === index;
@@ -200,24 +196,25 @@ function PureGlassBottomDock({ state, navigation }) {
               accessibilityRole="button"
               accessibilityState={focused ? { selected: true } : {}}
               onPress={onPress}
-              style={styles.tabSlot}
+              style={[
+                styles.tabSlot,
+                index > 0 && { borderLeftWidth: 1, borderLeftColor: colors.glassBorderSubtle },
+                focused && {
+                  backgroundColor: isSync ? colors.syncMuted : colors.glassFill,
+                },
+              ]}
             >
               {focused && (
-                <View
-                  style={[
-                    styles.activePillBg,
-                    { backgroundColor: isSync ? colors.syncMuted : colors.primaryMuted },
-                  ]}
-                />
+                <View style={[styles.topActiveBar, { backgroundColor: activeColor }]} />
               )}
               <View style={styles.iconWrap}>
                 <Ionicons
                   name={focused ? activeIcon : idleIcon}
-                  size={20}
+                  size={18}
                   color={iconColor}
                 />
                 {isSync && syncLive && !focused && (
-                  <View style={[styles.liveDot, { backgroundColor: colors.syncAccent }]} />
+                  <View style={[styles.liveLed, { backgroundColor: colors.syncAccent }]} />
                 )}
               </View>
               <Text
@@ -227,7 +224,7 @@ function PureGlassBottomDock({ state, navigation }) {
                 ]}
                 numberOfLines={1}
               >
-                {cfg.label}
+                {cfg.label.toUpperCase()}
               </Text>
             </Pressable>
           );
@@ -242,7 +239,7 @@ export function ListenerTabs() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Tab.Navigator
-        tabBar={(props) => <PureGlassBottomDock {...props} />}
+        tabBar={(props) => <ArchitecturalConsoleRail {...props} />}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: colors.bg },
@@ -275,59 +272,48 @@ export function ListenerTabs() {
 const styles = StyleSheet.create({
   dockWrap: {
     position: 'absolute',
-    left: 12,
-    right: 12,
-    borderRadius: RADII.dock,
-    borderWidth: 1,
-    overflow: 'hidden',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopWidth: 1,
     zIndex: 40,
     ...GLASS_SHADOWS.dock,
   },
-  dockSpecular: {
-    position: 'absolute',
-    top: 0,
-    left: 20,
-    right: 20,
-    height: 1,
-    opacity: 0.72,
-  },
   dockRow: {
     flexDirection: 'row',
-    height: 58,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
+    height: 56,
   },
   tabSlot: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    borderRadius: 16,
+    gap: 3,
     position: 'relative',
   },
-  activePillBg: {
+  topActiveBar: {
     position: 'absolute',
-    top: 2,
-    bottom: 2,
-    left: 4,
-    right: 4,
-    borderRadius: 16,
+    top: 0,
+    left: 10,
+    right: 10,
+    height: 2.5,
   },
   iconWrap: {
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  liveDot: {
+  liveLed: {
     position: 'absolute',
     top: -1,
-    right: -5,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    right: -6,
+    width: 6,
+    height: 6,
+    borderRadius: RADII.xs,
   },
   tabLabel: {
-    fontSize: 10.5,
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
     fontWeight: '700',
+    letterSpacing: 0.6,
   },
 });

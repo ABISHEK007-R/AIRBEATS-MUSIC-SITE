@@ -27,7 +27,7 @@ import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
 import { libraryBackupManager } from '../../services/libraryBackupManager';
-import { COLORS, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 function formatBytes(bytes) {
   const mb = (Number(bytes) || 0) / (1024 * 1024);
@@ -160,60 +160,68 @@ export function ProfileScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View>
+        <View style={[styles.headerStrip, { borderBottomColor: colors.glassBorderSubtle }]}>
           <Text style={[styles.title, { color: colors.text }]}>Settings</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            Theme, offline tools & sync preferences
+            SYSTEM PREFERENCES // CONSOLE v{appVersion}
           </Text>
         </View>
 
-        <GlassSurface elevated style={styles.card}>
+        <GlassSurface elevated leftAccentColor={colors.primaryGlow} style={styles.card}>
           <View style={styles.profileTop}>
-            <AirBeatsLogo size={48} />
+            <AirBeatsLogo size={44} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.name, { color: colors.text }]}>
                 {user?.displayName || 'AirBeats Listener'}
               </Text>
               <Text style={[styles.meta, { color: colors.primaryGlow }]}>
-                AirBeats v{appVersion} • {activePreset.name}
+                v{appVersion} • {activePreset.name}
               </Text>
             </View>
           </View>
-          <View style={[styles.statsStrip, { borderTopColor: colors.borderSubtle }]}>
-            <Text style={[styles.statsStripText, { color: colors.textMuted }]}>
-              {downloadStats.completedCount} offline songs ({formatBytes(downloadStats.totalBytes)}) •{' '}
-              {playlists.length} playlists • {favorites.length} favorites
-            </Text>
-            {(isOffline || isSlowConnection) && (
-              <Text style={[styles.statsStripText, { color: colors.gold, marginTop: 2 }]}>
-                {isOffline ? 'Offline Mode Active' : 'Slow-Connection Adaptive Mode'}
-              </Text>
-            )}
+          <View style={[styles.statsMatrix, { borderTopColor: colors.glassBorderSubtle }]}>
+            <View style={styles.statCell}>
+              <Text style={[styles.statVal, { color: colors.text }]}>{downloadStats.completedCount}</Text>
+              <Text style={[styles.statKey, { color: colors.textSubtle }]}>OFFLINE</Text>
+            </View>
+            <View style={[styles.statCell, styles.statDivider, { borderColor: colors.glassBorderSubtle }]}>
+              <Text style={[styles.statVal, { color: colors.text }]}>{playlists.length}</Text>
+              <Text style={[styles.statKey, { color: colors.textSubtle }]}>PLAYLISTS</Text>
+            </View>
+            <View style={styles.statCell}>
+              <Text style={[styles.statVal, { color: colors.text }]}>{favorites.length}</Text>
+              <Text style={[styles.statKey, { color: colors.textSubtle }]}>SAVED</Text>
+            </View>
           </View>
+          {(isOffline || isSlowConnection) && (
+            <Text style={[styles.statsStripText, { color: colors.gold }]}>
+              {isOffline ? 'OFFLINE MODE ACTIVE' : 'SLOW-CONNECTION ADAPTIVE MODE'}
+            </Text>
+          )}
         </GlassSurface>
 
         <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="color-palette-outline" size={19} color={colors.primaryGlow} />
+            <Ionicons name="color-palette-outline" size={18} color={colors.primaryGlow} />
             <Text style={[styles.cardHeading, { color: colors.text }]}>Color Theme</Text>
             <TouchableOpacity style={{ marginLeft: 'auto' }} onPress={() => setPickerVisible(true)}>
-              <Text style={[styles.linkText, { color: colors.primaryGlow }]}>All Themes</Text>
+              <Text style={[styles.linkText, { color: colors.primaryGlow }]}>ALL THEMES</Text>
             </TouchableOpacity>
           </View>
           <Text style={[styles.shieldItem, { color: colors.textMuted }]}>
-            Tap a color to personalize your player immediately, or use Adaptive to match your selected state.
+            Pick a glass accent or keep Adaptive to automatically match your selected state.
           </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchRow}>
+          <View style={styles.swatchGrid}>
             {themes.map((t) => {
               const active = t.id === selectedThemeId;
               return (
                 <GlassPressable
                   key={t.id}
                   style={[
-                    styles.swatchChip,
+                    styles.swatchTile,
                     {
-                      backgroundColor: active ? colors.surfaceElevated : colors.bgDeep,
-                      borderColor: active ? t.swatch : colors.borderSubtle,
+                      backgroundColor: active ? colors.glassFillElevated : colors.bgDeep,
+                      borderColor: active ? t.swatch : colors.glassBorderSubtle,
                     },
                   ]}
                   onPress={() => selectTheme(t.id)}
@@ -224,13 +232,14 @@ export function ProfileScreen() {
                       styles.swatchLabel,
                       { color: active ? colors.text : colors.textMuted },
                     ]}
+                    numberOfLines={1}
                   >
                     {t.name}
                   </Text>
                 </GlassPressable>
               );
             })}
-          </ScrollView>
+          </View>
         </GlassSurface>
 
         <GlassSurface
@@ -429,97 +438,115 @@ export function ProfileScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  container: { paddingHorizontal: 16, paddingTop: 10, gap: 14 },
-  subtitle: { fontSize: 12.5, marginTop: 2 },
-  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
-  swatchRow: { gap: 8, paddingTop: 4 },
-  swatchChip: {
+  container: { paddingHorizontal: 16, paddingTop: 10, gap: 12 },
+  headerStrip: {
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    gap: 2,
+  },
+  subtitle: { fontFamily: MONO_FONT, fontSize: 10.5 },
+  title: { fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
+  swatchGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    paddingTop: 2,
+  },
+  swatchTile: {
+    width: '48.8%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
     borderWidth: 1,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderRadius: RADII.control,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
   },
-  swatchDot: { width: 12, height: 12, borderRadius: 6 },
-  swatchLabel: { fontSize: 12.5, fontWeight: '700' },
+  swatchDot: { width: 12, height: 12, borderRadius: RADII.xs },
+  swatchLabel: { fontSize: 12, fontWeight: '700', flexShrink: 1 },
   card: {
-    padding: 16,
+    paddingVertical: 14,
+    paddingRight: 14,
+    paddingLeft: 17,
     gap: 10,
   },
-  profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  statsStrip: {
+  profileTop: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  statsMatrix: {
+    flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
     paddingTop: 10,
   },
-  statsStripText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600' },
-  name: { color: COLORS.text, fontSize: 17.5, fontWeight: '700' },
-  meta: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '600', marginTop: 2 },
+  statCell: { flex: 1, alignItems: 'center', gap: 2 },
+  statDivider: { borderLeftWidth: 1, borderRightWidth: 1 },
+  statVal: { fontFamily: MONO_FONT, fontSize: 16, fontWeight: '900' },
+  statKey: { fontFamily: MONO_FONT, fontSize: 9.5, fontWeight: '700', letterSpacing: 0.6 },
+  statsStripText: { fontFamily: MONO_FONT, fontSize: 10.5, fontWeight: '700' },
+  name: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+  meta: { fontFamily: MONO_FONT, color: COLORS.primaryGlow, fontSize: 11, fontWeight: '700', marginTop: 2 },
   cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cardHeading: { color: COLORS.text, fontSize: 15.5, fontWeight: '700' },
-  shieldItem: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
+  cardHeading: { color: COLORS.text, fontSize: 14.5, fontWeight: '800', letterSpacing: 0.2 },
+  shieldItem: { color: COLORS.textMuted, fontSize: 12.5, lineHeight: 18.5 },
   creatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: COLORS.bgDeep,
-    borderRadius: 14,
+    borderRadius: RADII.tile,
     borderWidth: 1,
     borderColor: COLORS.borderSubtle,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
   },
-  creatorLabel: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
+  creatorLabel: { color: COLORS.textMuted, fontSize: 12.5, fontWeight: '600' },
   creatorBadge: {
     backgroundColor: COLORS.primaryMuted,
     borderWidth: 1,
     borderColor: COLORS.borderActive,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: RADII.control,
   },
   creatorName: {
+    fontFamily: MONO_FONT,
     color: COLORS.text,
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 1.8,
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 1.6,
   },
   btnGrid: { gap: 8, marginTop: 2 },
   syncBtn: {
     backgroundColor: COLORS.syncAccent,
-    borderRadius: RADII.pill,
-    height: 45,
+    borderRadius: RADII.control,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  syncBtnText: { color: COLORS.ctaText, fontWeight: '800', fontSize: 13.5 },
+  syncBtnText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontWeight: '800', fontSize: 12 },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
     backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.pill,
-    height: 45,
+    borderRadius: RADII.control,
+    height: 42,
   },
-  actionBtnText: { color: COLORS.ctaText, fontWeight: '700', fontSize: 13.5 },
+  actionBtnText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontWeight: '800', fontSize: 12 },
   twoCol: { flexDirection: 'row', gap: 8 },
   secondaryBtn: {
     flex: 1,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    height: 42,
+    borderRadius: RADII.control,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryBtnText: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
-  linkBtn: { paddingVertical: 6, alignItems: 'center' },
-  linkText: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '600' },
-  apkList: { gap: 8, marginTop: 4 },
+  secondaryBtnText: { color: COLORS.text, fontSize: 12.5, fontWeight: '700' },
+  linkBtn: { paddingVertical: 5, alignItems: 'center' },
+  linkText: { fontFamily: MONO_FONT, color: COLORS.primaryGlow, fontSize: 11, fontWeight: '700' },
+  apkList: { gap: 7, marginTop: 4 },
   emptyApk: { color: COLORS.textSubtle, fontSize: 12.5 },
   apkRow: {
     flexDirection: 'row',
@@ -529,49 +556,51 @@ const styles = StyleSheet.create({
     borderRadius: RADII.tile,
     borderWidth: 1,
     borderColor: COLORS.borderSubtle,
-    padding: 11,
+    padding: 10,
   },
   apkName: { color: COLORS.text, fontSize: 13.5, fontWeight: '600' },
-  apkMeta: { color: COLORS.textMuted, fontSize: 11.5 },
-  installLabel: { color: COLORS.primaryGlow, fontSize: 12, fontWeight: '700' },
+  apkMeta: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 11 },
+  installLabel: { fontFamily: MONO_FONT, color: COLORS.primaryGlow, fontSize: 11.5, fontWeight: '800' },
   operatorBtn: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    height: 48,
+    borderRadius: RADII.control,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  operatorBtnText: { color: COLORS.textMuted, fontWeight: '600', fontSize: 13 },
+  operatorBtnText: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontWeight: '700', fontSize: 11.5 },
   adminBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    borderRadius: RADII.pill,
-    height: 48,
+    borderRadius: RADII.control,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  adminBtnText: { color: COLORS.adminAccent, fontWeight: '700' },
+  adminBtnText: { fontFamily: MONO_FONT, color: COLORS.adminAccent, fontWeight: '800', fontSize: 12 },
   logoutBtn: { paddingVertical: 10, alignItems: 'center' },
-  logoutText: { color: COLORS.danger, fontWeight: '600' },
+  logoutText: { color: COLORS.danger, fontWeight: '700' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(4, 6, 12, 0.78)',
+    backgroundColor: 'rgba(4, 6, 12, 0.82)',
     justifyContent: 'center',
-    padding: 24,
+    padding: 20,
   },
   modalCard: {
-    borderRadius: RADII.sheet,
-    padding: 20,
+    borderRadius: RADII.card,
+    padding: 18,
     gap: 12,
   },
-  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  modalTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
   input: {
     backgroundColor: COLORS.bgDeep,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 14,
-    padding: 13,
+    borderRadius: RADII.control,
+    padding: 12,
     color: COLORS.text,
   },
   modalActions: {
@@ -586,7 +615,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.ctaBg,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.control,
   },
-  confirmBtnText: { color: COLORS.ctaText, fontWeight: '700' },
+  confirmBtnText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontWeight: '800', fontSize: 12 },
 });

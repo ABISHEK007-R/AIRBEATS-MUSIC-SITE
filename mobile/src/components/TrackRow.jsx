@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { GlassPressable } from './PureGlassUI';
 import { useDownloads } from '../context/DownloadContext';
 import { useTheme } from '../context/ThemeContext';
-import { RADII } from '../theme/colors';
+import { MONO_FONT, RADII } from '../theme/colors';
 import { formatDurationMs } from '../utils/formatDuration';
 
 export const TrackRow = React.memo(function TrackRow({
@@ -35,15 +35,19 @@ export const TrackRow = React.memo(function TrackRow({
     <GlassPressable
       style={[
         styles.row,
-        isActive && {
-          backgroundColor: colors.glassFillElevated,
-          borderColor: colors.borderActive,
+        {
+          backgroundColor: isActive ? colors.glassFillElevated : colors.glassFill,
+          borderColor: isActive ? colors.borderActive : colors.glassBorderSubtle,
         },
         offlineUnavailable && styles.rowOfflineDim,
       ]}
       onPress={() => onPlay(track)}
-      scaleTo={0.985}
+      scaleTo={0.99}
     >
+      {isActive && (
+        <View style={[styles.activeRail, { backgroundColor: colors.primaryGlow }]} />
+      )}
+
       {rank !== undefined && (
         <Text
           style={[
@@ -58,8 +62,8 @@ export const TrackRow = React.memo(function TrackRow({
       {track.albumArtUrl ? (
         <Image source={{ uri: track.albumArtUrl }} style={styles.art} fadeDuration={120} />
       ) : (
-        <View style={[styles.artPlaceholder, { backgroundColor: colors.surface }]}>
-          <Ionicons name="musical-notes" size={17} color={colors.primaryGlow} />
+        <View style={[styles.artPlaceholder, { backgroundColor: colors.bgDeep }]}>
+          <Ionicons name="musical-notes" size={16} color={colors.primaryGlow} />
         </View>
       )}
 
@@ -75,15 +79,19 @@ export const TrackRow = React.memo(function TrackRow({
             {track.artistName} • {formatDurationMs(track.durationMs)}
           </Text>
           {isDownloaded && (
-            <View style={[styles.downloadedTag, { backgroundColor: colors.syncMuted }]}>
-              <Ionicons name="checkmark-circle" size={11} color={colors.syncAccent} />
+            <View
+              style={[
+                styles.downloadedTag,
+                { backgroundColor: colors.syncMuted, borderColor: colors.syncBorder },
+              ]}
+            >
               <Text style={[styles.downloadedTagText, { color: colors.syncAccent }]}>
-                Downloaded
+                OFFLINE
               </Text>
             </View>
           )}
           {!isDownloaded && offlineUnavailable && (
-            <Text style={[styles.offlineTagText, { color: colors.textSubtle }]}>Offline N/A</Text>
+            <Text style={[styles.offlineTagText, { color: colors.textSubtle }]}>UNAVAILABLE</Text>
           )}
         </View>
       </View>
@@ -93,16 +101,16 @@ export const TrackRow = React.memo(function TrackRow({
           onRemoveDownload ? (
             <TouchableOpacity
               onPress={() => onRemoveDownload(track)}
-              style={styles.iconAction}
-              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
               accessibilityLabel="Delete offline download"
             >
-              <Ionicons name="trash-outline" size={18} color={colors.danger} />
+              <Ionicons name="trash-outline" size={16} color={colors.danger} />
             </TouchableOpacity>
           ) : (
             <View
               style={[
-                styles.lockedDlBtn,
+                styles.squareBtn,
                 { backgroundColor: colors.syncMuted, borderColor: colors.syncBorder },
               ]}
               accessibilityLabel="Downloaded"
@@ -111,21 +119,26 @@ export const TrackRow = React.memo(function TrackRow({
             </View>
           )
         ) : isBusy ? (
-          <View style={[styles.busyDlPill, { backgroundColor: colors.primaryMuted }]}>
+          <View
+            style={[
+              styles.busyDlBox,
+              { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
+            ]}
+          >
             <Text style={[styles.busyDlText, { color: colors.primaryGlow }]}>
-              {dlState.status === 'QUEUED' ? 'Queue' : `${dlState.progressPct}%`}
+              {dlState.status === 'QUEUED' ? 'Q' : `${dlState.progressPct}%`}
             </Text>
           </View>
         ) : (
           <TouchableOpacity
             onPress={handleDownloadPress}
-            style={styles.iconAction}
-            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+            style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             accessibilityLabel="Download song for offline playback"
           >
             <Ionicons
-              name={dlState.status === 'FAILED' ? 'refresh-circle-outline' : 'arrow-down-circle-outline'}
-              size={20}
+              name={dlState.status === 'FAILED' ? 'refresh' : 'arrow-down'}
+              size={15}
               color={dlState.status === 'FAILED' ? colors.gold : colors.primaryGlow}
             />
           </TouchableOpacity>
@@ -135,12 +148,16 @@ export const TrackRow = React.memo(function TrackRow({
       {onToggleFavorite && (
         <TouchableOpacity
           onPress={() => onToggleFavorite(track)}
-          style={styles.iconAction}
-          hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+          style={[
+            styles.squareBtn,
+            { borderColor: isFavorite ? colors.favorite : colors.glassBorder },
+            isFavorite && { backgroundColor: colors.favoriteMuted },
+          ]}
+          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
         >
           <Ionicons
             name={isFavorite ? 'heart' : 'heart-outline'}
-            size={19}
+            size={15}
             color={isFavorite ? colors.favorite : colors.textSubtle}
           />
         </TouchableOpacity>
@@ -149,20 +166,20 @@ export const TrackRow = React.memo(function TrackRow({
       {onAddToPlaylist && (
         <TouchableOpacity
           onPress={() => onAddToPlaylist(track)}
-          style={styles.iconAction}
-          hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+          style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
         >
-          <Ionicons name="ellipsis-horizontal" size={19} color={colors.textMuted} />
+          <Ionicons name="ellipsis-horizontal" size={15} color={colors.textMuted} />
         </TouchableOpacity>
       )}
 
       {onRemove && (
         <TouchableOpacity
           onPress={() => onRemove(track)}
-          style={styles.iconAction}
-          hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+          style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
         >
-          <Ionicons name="remove-circle-outline" size={19} color={colors.textSubtle} />
+          <Ionicons name="close" size={15} color={colors.danger} />
         </TouchableOpacity>
       )}
     </GlassPressable>
@@ -173,69 +190,100 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 11,
-    paddingVertical: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
     marginBottom: 4,
     borderRadius: RADII.tile,
     borderWidth: 1,
-    borderColor: 'transparent',
-    gap: 10,
+    gap: 9,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  activeRail: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
   },
   rowOfflineDim: {
-    opacity: 0.6,
+    opacity: 0.55,
   },
   rank: {
     minWidth: 22,
-    fontSize: 12,
+    fontFamily: MONO_FONT,
+    fontSize: 11,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
   art: {
-    width: 46,
-    height: 46,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
   },
   artPlaceholder: {
-    width: 46,
-    height: 46,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  info: { flex: 1, gap: 3 },
-  title: { fontSize: 14.5, fontWeight: '600' },
-  subLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  subtitle: { fontSize: 12, flexShrink: 1 },
-  downloadedTag: {
+  info: {
+    flex: 1,
+    gap: 3,
+  },
+  title: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+  },
+  subLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    gap: 6,
   },
-  downloadedTagText: { fontSize: 10, fontWeight: '700' },
-  offlineTagText: { fontSize: 10, fontWeight: '700' },
-  lockedDlBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+  subtitle: {
+    fontSize: 11.5,
+    flexShrink: 1,
+  },
+  downloadedTag: {
+    borderRadius: RADII.xs,
+    borderWidth: 1,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  downloadedTagText: {
+    fontFamily: MONO_FONT,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  offlineTagText: {
+    fontFamily: MONO_FONT,
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  squareBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  busyDlPill: {
-    minWidth: 40,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderRadius: RADII.pill,
+  busyDlBox: {
+    minWidth: 28,
+    height: 28,
+    borderRadius: RADII.control,
+    borderWidth: 1,
+    paddingHorizontal: 5,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   busyDlText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
+    fontWeight: '800',
   },
-  iconAction: { padding: 4 },
 });

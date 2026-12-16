@@ -7,7 +7,7 @@ import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { useTheme } from '../context/ThemeContext';
-import { GLASS_SHADOWS, RADII } from '../theme/colors';
+import { MONO_FONT, RADII } from '../theme/colors';
 
 export function MiniPlayer() {
   const insets = useSafeAreaInsets();
@@ -29,7 +29,7 @@ export function MiniPlayer() {
   const progress = durationSec > 0 ? Math.min(100, (positionSec / durationSec) * 100) : 0;
   const liked = isFavorite(currentTrack.id);
   const syncActive = isHosting || isClientConnected;
-  const bottomOffset = Math.max(insets.bottom, 8) + 72;
+  const bottomOffset = Math.max(insets.bottom, 6) + 56;
 
   return (
     <View pointerEvents="box-none" style={[styles.outer, { bottom: bottomOffset }]}>
@@ -38,24 +38,38 @@ export function MiniPlayer() {
           styles.container,
           {
             backgroundColor: colors.glassFillDock,
-            borderColor: syncActive ? colors.syncBorder : colors.glassBorder,
+            borderTopColor: syncActive ? colors.syncBorder : colors.glassBorder,
           },
         ]}
         onPress={() => setNowPlayingOpen(true)}
-        scaleTo={0.985}
+        scaleTo={0.992}
       >
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${progress}%`,
+                backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow,
+              },
+            ]}
+          />
+        </View>
+
         <View style={styles.row}>
           {currentTrack.albumArtUrl ? (
             <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.art} />
           ) : (
-            <View style={[styles.artFallback, { backgroundColor: colors.primaryMuted }]}>
-              <Ionicons name="musical-note" size={18} color={colors.primaryGlow} />
+            <View style={[styles.artFallback, { backgroundColor: colors.bgDeep }]}>
+              <Ionicons name="musical-notes" size={16} color={colors.primaryGlow} />
             </View>
           )}
 
           <View style={styles.meta}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {syncActive && <View style={[styles.syncDot, { backgroundColor: colors.syncAccent }]} />}
+              {syncActive && (
+                <View style={[styles.syncLed, { backgroundColor: colors.syncAccent }]} />
+              )}
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                 {currentTrack.title}
               </Text>
@@ -67,32 +81,34 @@ export function MiniPlayer() {
 
           <View style={styles.controls}>
             <TouchableOpacity
+              style={[styles.ctrlSquare, { borderColor: colors.glassBorder }]}
               onPress={(e) => {
                 e.stopPropagation();
                 toggleFavorite(currentTrack);
               }}
-              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
             >
               <Ionicons
                 name={liked ? 'heart' : 'heart-outline'}
-                size={19}
+                size={14}
                 color={liked ? colors.favorite : colors.textMuted}
               />
             </TouchableOpacity>
 
             <TouchableOpacity
+              style={[styles.ctrlSquare, { borderColor: colors.glassBorder }]}
               onPress={(e) => {
                 e.stopPropagation();
                 skipPrevious();
               }}
-              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
             >
-              <Ionicons name="play-skip-back" size={18} color={colors.text} />
+              <Ionicons name="play-skip-back" size={14} color={colors.text} />
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[
-                styles.playBtn,
+                styles.playSquare,
                 { backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg },
               ]}
               onPress={(e) => {
@@ -103,32 +119,21 @@ export function MiniPlayer() {
               {isBuffering && !isPlaying ? (
                 <ActivityIndicator size="small" color={colors.ctaText} />
               ) : (
-                <Ionicons name={isPlaying ? 'pause' : 'play'} size={16} color={colors.ctaText} />
+                <Ionicons name={isPlaying ? 'pause' : 'play'} size={15} color={colors.ctaText} />
               )}
             </TouchableOpacity>
 
             <TouchableOpacity
+              style={[styles.ctrlSquare, { borderColor: colors.glassBorder }]}
               onPress={(e) => {
                 e.stopPropagation();
                 skipNext();
               }}
-              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
             >
-              <Ionicons name="play-skip-forward" size={18} color={colors.text} />
+              <Ionicons name="play-skip-forward" size={14} color={colors.text} />
             </TouchableOpacity>
           </View>
-        </View>
-
-        <View style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${progress}%`,
-                backgroundColor: syncActive ? colors.syncAccent : colors.primary,
-              },
-            ]}
-          />
         </View>
       </GlassPressable>
     </View>
@@ -138,46 +143,54 @@ export function MiniPlayer() {
 const styles = StyleSheet.create({
   outer: {
     position: 'absolute',
-    left: 12,
-    right: 12,
+    left: 0,
+    right: 0,
     zIndex: 35,
   },
   container: {
-    borderRadius: RADII.card,
-    borderWidth: 1,
+    borderTopWidth: 1,
     overflow: 'hidden',
-    ...GLASS_SHADOWS.floating,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    gap: 10,
-  },
-  art: { width: 42, height: 42, borderRadius: 10 },
-  artFallback: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  meta: { flex: 1, gap: 2 },
-  syncDot: { width: 7, height: 7, borderRadius: 4 },
-  title: { fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
-  artist: { fontSize: 11.5 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  playBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   progressTrack: {
     height: 2.5,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
-  progressFill: { height: '100%' },
+  progressFill: {
+    height: '100%',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  art: { width: 40, height: 40, borderRadius: RADII.xs },
+  artFallback: {
+    width: 40,
+    height: 40,
+    borderRadius: RADII.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  meta: { flex: 1, gap: 2 },
+  syncLed: { width: 6, height: 6, borderRadius: RADII.xs },
+  title: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  artist: { fontFamily: MONO_FONT, fontSize: 10.5 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  ctrlSquare: {
+    width: 30,
+    height: 30,
+    borderRadius: RADII.control,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playSquare: {
+    width: 34,
+    height: 30,
+    borderRadius: RADII.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

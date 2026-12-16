@@ -23,7 +23,7 @@ import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { useTheme } from '../context/ThemeContext';
-import { COLORS, GLASS_SHADOWS, RADII } from '../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
 export function NowPlayingModal() {
@@ -63,17 +63,17 @@ export function NowPlayingModal() {
   const isTrackDlBusy = dlState.status === 'DOWNLOADING' || dlState.status === 'QUEUED';
   const syncActive = isHosting || isClientConnected;
 
-  let syncBannerLabel = `${grantedQualityKbps || 320} kbps Audio`;
+  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS STUDIO`;
   if (syncActive) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(localSyncStatus?.downloadPct) || 0)));
     if (localSyncStatus?.readyState === 'DOWNLOADING') {
-      syncBannerLabel = `Buffering ${pct}% (Starts at 30%)`;
+      syncBannerLabel = `BUFFERING ${pct}% • START AT 30%`;
     } else if (pct < 100) {
-      syncBannerLabel = `Synced • Background ${pct}%`;
+      syncBannerLabel = `SYNCED • BG CACHE ${pct}%`;
     } else if (readySummary?.totalCount > 1) {
-      syncBannerLabel = `Synced • ${readySummary.readyCount}/${readySummary.totalCount} Ready`;
+      syncBannerLabel = `SYNCED • ${readySummary.readyCount}/${readySummary.totalCount} READY`;
     } else {
-      syncBannerLabel = 'Wi-Fi Sync Active';
+      syncBannerLabel = 'WI-FI SYNC ACTIVE';
     }
   }
 
@@ -89,47 +89,63 @@ export function NowPlayingModal() {
       <SafeAreaView style={[styles.root, { backgroundColor: colors.bg }]} edges={['top', 'bottom', 'left', 'right']}>
         <GlassBackdrop variant={syncActive ? 'sync' : 'default'} />
 
-        <View style={styles.header}>
-          <GlassPressable style={styles.headerBtn} onPress={() => setNowPlayingOpen(false)}>
-            <Ionicons name="chevron-down" size={22} color={COLORS.text} />
+        <View style={[styles.header, { borderBottomColor: colors.glassBorderSubtle }]}>
+          <GlassPressable
+            style={[styles.squareHeaderBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+            onPress={() => setNowPlayingOpen(false)}
+          >
+            <Ionicons name="chevron-down" size={20} color={colors.text} />
           </GlassPressable>
 
           <GlassPressable
-            style={[styles.statusChip, syncActive && { borderColor: COLORS.syncBorder }]}
+            style={[
+              styles.telemetryBadge,
+              {
+                backgroundColor: syncActive ? colors.syncMuted : colors.glassFill,
+                borderColor: syncActive ? colors.syncBorder : colors.glassBorder,
+              },
+            ]}
             onPress={() => setSyncModalOpen(true)}
           >
-            {syncActive && <View style={styles.syncDot} />}
-            <Text style={[styles.headerLabel, syncActive && { color: COLORS.syncAccent }]}>
+            {syncActive && <View style={[styles.syncLed, { backgroundColor: colors.syncAccent }]} />}
+            <Text style={[styles.headerLabel, { color: syncActive ? colors.syncAccent : colors.textMuted }]}>
               {syncBannerLabel}
             </Text>
           </GlassPressable>
 
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={styles.headerActionGroup}>
             <GlassPressable
-              style={[styles.headerBtn, showQueue && styles.headerBtnActive]}
+              style={[
+                styles.squareHeaderBtn,
+                { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+                showQueue && { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
+              ]}
               onPress={() => setShowQueue((prev) => !prev)}
             >
               <Ionicons
                 name="list"
-                size={19}
-                color={showQueue ? COLORS.primaryGlow : COLORS.textMuted}
-              />
-            </GlassPressable>
-            <GlassPressable style={styles.headerBtn} onPress={() => setSyncModalOpen(true)}>
-              <Ionicons
-                name="radio"
-                size={19}
-                color={syncActive ? COLORS.syncAccent : COLORS.textMuted}
+                size={18}
+                color={showQueue ? colors.primaryGlow : colors.textMuted}
               />
             </GlassPressable>
             <GlassPressable
-              style={styles.headerBtn}
+              style={[styles.squareHeaderBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+              onPress={() => setSyncModalOpen(true)}
+            >
+              <Ionicons
+                name="radio"
+                size={18}
+                color={syncActive ? colors.syncAccent : colors.textMuted}
+              />
+            </GlassPressable>
+            <GlassPressable
+              style={[styles.squareHeaderBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
               onPress={() => {
                 setNowPlayingOpen(false);
                 openAddToPlaylist(currentTrack);
               }}
             >
-              <Ionicons name="add" size={21} color={COLORS.text} />
+              <Ionicons name="add" size={20} color={colors.text} />
             </GlassPressable>
           </View>
         </View>
@@ -137,15 +153,20 @@ export function NowPlayingModal() {
 
         {showQueue ? (
           <GlassSurface elevated style={styles.queueCard}>
-            <View style={styles.queueHeader}>
+            <View style={[styles.queueHeader, { borderBottomColor: colors.glassBorderSubtle }]}>
               <View>
-                <Text style={styles.queueOverline}>SMART SAME-LANGUAGE QUEUE</Text>
-                <Text style={styles.queueTitle}>
-                  Upcoming Songs ({upcomingTracks.length})
+                <Text style={[styles.queueOverline, { color: colors.primaryGlow }]}>
+                  QUEUE // SAME-LANGUAGE ENGINE
+                </Text>
+                <Text style={[styles.queueTitle, { color: colors.text }]}>
+                  Upcoming ({upcomingTracks.length})
                 </Text>
               </View>
-              <GlassPressable style={styles.queueBackPill} onPress={() => setShowQueue(false)}>
-                <Text style={styles.queueBackText}>Player</Text>
+              <GlassPressable
+                style={[styles.queueBackBox, { backgroundColor: colors.glassFillElevated, borderColor: colors.glassBorder }]}
+                onPress={() => setShowQueue(false)}
+              >
+                <Text style={[styles.queueBackText, { color: colors.text }]}>DECK</Text>
               </GlassPressable>
             </View>
 
@@ -156,15 +177,20 @@ export function NowPlayingModal() {
               contentContainerStyle={styles.queueListContent}
               ListEmptyComponent={
                 <View style={styles.queueEmpty}>
-                  <Ionicons name="musical-notes-outline" size={28} color={COLORS.textSubtle} />
-                  <Text style={styles.queueEmptyTitle}>Building upcoming songs...</Text>
-                  <Text style={styles.queueEmptySub}>
-                    Related same-language tracks by this artist or mood will appear here automatically.
+                  <Ionicons name="musical-notes-outline" size={26} color={colors.textSubtle} />
+                  <Text style={[styles.queueEmptyTitle, { color: colors.text }]}>Building upcoming queue...</Text>
+                  <Text style={[styles.queueEmptySub, { color: colors.textMuted }]}>
+                    Same-language tracks by this artist or matching mood will load here automatically.
                   </Text>
                 </View>
               }
               renderItem={({ item, index }) => (
-                <View style={styles.queueItemRow}>
+                <View
+                  style={[
+                    styles.queueItemRow,
+                    { backgroundColor: colors.bgDeep, borderColor: colors.glassBorderSubtle },
+                  ]}
+                >
                   <TouchableOpacity
                     style={styles.queueItemMain}
                     onPress={() => {
@@ -173,19 +199,21 @@ export function NowPlayingModal() {
                     }}
                     activeOpacity={0.78}
                   >
-                    <Text style={styles.queueIndex}>{String(index + 1).padStart(2, '0')}</Text>
+                    <Text style={[styles.queueIndex, { color: colors.textSubtle }]}>
+                      {String(index + 1).padStart(2, '0')}
+                    </Text>
                     {item.albumArtUrl ? (
                       <Image source={{ uri: item.albumArtUrl }} style={styles.queueArt} />
                     ) : (
-                      <View style={styles.queueArtFallback}>
-                        <Ionicons name="musical-note" size={16} color={COLORS.primaryGlow} />
+                      <View style={[styles.queueArtFallback, { backgroundColor: colors.primaryMuted }]}>
+                        <Ionicons name="musical-note" size={16} color={colors.primaryGlow} />
                       </View>
                     )}
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.queueItemTitle} numberOfLines={1}>
+                      <Text style={[styles.queueItemTitle, { color: colors.text }]} numberOfLines={1}>
                         {item.title}
                       </Text>
-                      <Text style={styles.queueItemMeta} numberOfLines={1}>
+                      <Text style={[styles.queueItemMeta, { color: colors.textMuted }]} numberOfLines={1}>
                         {item.artistName} • {formatDurationMs(item.durationMs)}
                       </Text>
                     </View>
@@ -195,24 +223,19 @@ export function NowPlayingModal() {
                     <TouchableOpacity
                       disabled={index === 0}
                       onPress={() => moveUpcomingTrack(item.id, 'up')}
-                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                       style={{ opacity: index === 0 ? 0.3 : 1 }}
                     >
-                      <Ionicons name="chevron-up" size={18} color={COLORS.textMuted} />
+                      <Ionicons name="chevron-up" size={17} color={colors.textMuted} />
                     </TouchableOpacity>
                     <TouchableOpacity
                       disabled={index === upcomingTracks.length - 1}
                       onPress={() => moveUpcomingTrack(item.id, 'down')}
-                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                       style={{ opacity: index === upcomingTracks.length - 1 ? 0.3 : 1 }}
                     >
-                      <Ionicons name="chevron-down" size={18} color={COLORS.textMuted} />
+                      <Ionicons name="chevron-down" size={17} color={colors.textMuted} />
                     </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => removeUpcomingTrack(item.id)}
-                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                    >
-                      <Ionicons name="close-circle-outline" size={18} color={COLORS.danger} />
+                    <TouchableOpacity onPress={() => removeUpcomingTrack(item.id)}>
+                      <Ionicons name="close" size={17} color={colors.danger} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -221,75 +244,82 @@ export function NowPlayingModal() {
           </GlassSurface>
         ) : (
           <View style={styles.artworkStage}>
-            <GlassSurface elevated noPadding style={styles.artworkCard}>
+            <GlassSurface elevated style={styles.artworkFrame}>
               {currentTrack.albumArtUrl ? (
                 <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
               ) : (
-                <View style={styles.artworkFallback}>
-                  <Ionicons name="musical-notes" size={76} color={COLORS.primaryGlow} />
+                <View style={[styles.artworkFallback, { backgroundColor: colors.bgDeep }]}>
+                  <Ionicons name="musical-notes" size={72} color={colors.primaryGlow} />
                 </View>
               )}
             </GlassSurface>
           </View>
         )}
 
-        <View style={styles.metaRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title} numberOfLines={2}>
+        <GlassSurface
+          leftAccentColor={syncActive ? colors.syncAccent : colors.primaryGlow}
+          style={styles.metaCard}
+        >
+          <View style={styles.metaMain}>
+            <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
               {currentTrack.title}
             </Text>
-            <Text style={styles.artist} numberOfLines={1}>
+            <Text style={[styles.artist, { color: colors.primaryGlow }]} numberOfLines={1}>
               {currentTrack.artistName}
             </Text>
             {currentTrack.albumName ? (
-              <Text style={styles.album} numberOfLines={1}>
+              <Text style={[styles.album, { color: colors.textSubtle }]} numberOfLines={1}>
                 {currentTrack.albumName}
               </Text>
             ) : null}
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={styles.metaActionCol}>
             <GlassPressable
               style={[
                 styles.dlActionBtn,
-                isTrackDownloaded && styles.dlActionDone,
+                { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+                isTrackDownloaded && { backgroundColor: colors.syncMuted, borderColor: colors.syncBorder },
               ]}
               disabled={isTrackDownloaded || isTrackDlBusy}
               onPress={() => downloadTrack(currentTrack).catch(() => {})}
             >
               <Ionicons
-                name={isTrackDownloaded ? 'checkmark-done' : 'arrow-down-circle-outline'}
-                size={17}
-                color={isTrackDownloaded ? COLORS.syncAccent : COLORS.text}
+                name={isTrackDownloaded ? 'checkmark-done' : 'arrow-down'}
+                size={15}
+                color={isTrackDownloaded ? colors.syncAccent : colors.text}
               />
               <Text
                 style={[
                   styles.dlActionText,
-                  isTrackDownloaded && { color: COLORS.syncAccent },
+                  { color: isTrackDownloaded ? colors.syncAccent : colors.text },
                 ]}
               >
                 {isTrackDownloaded
-                  ? 'Downloaded'
+                  ? 'SAVED'
                   : dlState.status === 'QUEUED'
-                    ? 'Queued'
+                    ? 'QUEUE'
                     : dlState.status === 'DOWNLOADING'
                       ? `${dlState.progressPct}%`
-                      : 'Save'}
+                      : 'SAVE'}
               </Text>
             </GlassPressable>
 
             <GlassPressable
-              style={[styles.heartBtn, liked && styles.heartBtnActive]}
+              style={[
+                styles.heartBtn,
+                { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+                liked && { backgroundColor: colors.favoriteMuted, borderColor: colors.favorite },
+              ]}
               onPress={() => toggleFavorite(currentTrack)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Ionicons
                 name={liked ? 'heart' : 'heart-outline'}
-                size={22}
-                color={liked ? COLORS.favorite : COLORS.textMuted}
+                size={19}
+                color={liked ? colors.favorite : colors.textMuted}
               />
             </GlassPressable>
           </View>
-        </View>
+        </GlassSurface>
 
         <View style={styles.progressSection}>
           <Pressable
@@ -303,16 +333,16 @@ export function NowPlayingModal() {
                   styles.progressFill,
                   {
                     width: `${progressRatio * 100}%`,
-                    backgroundColor: syncActive ? COLORS.syncAccent : COLORS.primaryGlow,
+                    backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow,
                   },
                 ]}
               />
               <View
                 style={[
-                  styles.scrubberThumb,
+                  styles.scrubberCap,
                   {
                     left: `${progressRatio * 100}%`,
-                    backgroundColor: syncActive ? COLORS.syncAccent : COLORS.ctaBg,
+                    backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg,
                   },
                 ]}
               />
@@ -320,19 +350,21 @@ export function NowPlayingModal() {
           </Pressable>
 
           <View style={styles.timeRow}>
-            <Text style={styles.timeText}>{formatDurationSeconds(positionSec)}</Text>
-            <Text style={styles.timeText}>{formatDurationSeconds(durationSec)}</Text>
+            <Text style={[styles.timeText, { color: colors.textMuted }]}>
+              {formatDurationSeconds(positionSec)}
+            </Text>
+            <Text style={[styles.timeText, { color: colors.textMuted }]}>
+              {formatDurationSeconds(durationSec)}
+            </Text>
           </View>
         </View>
 
-        <View style={styles.controls}>
+        <View style={styles.transportConsole}>
           <GlassPressable
             style={[
-              styles.shuffleBtn,
-              shuffleEnabled && {
-                backgroundColor: colors.primaryMuted,
-                borderColor: colors.borderActive,
-              },
+              styles.ctrlBtn,
+              { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+              shuffleEnabled && { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
             ]}
             onPress={toggleShuffle}
             accessibilityLabel={shuffleEnabled ? 'Disable shuffle' : 'Enable shuffle'}
@@ -345,56 +377,66 @@ export function NowPlayingModal() {
           </GlassPressable>
 
           <GlassPressable
-            style={styles.seekBtn}
+            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
             onPress={() => seekTo(Math.max(0, positionSec - 15))}
           >
-            <Ionicons name="play-back-outline" size={16} color={COLORS.textMuted} />
-            <Text style={styles.seekLabel}>15s</Text>
+            <Text style={[styles.seekLabel, { color: colors.textMuted }]}>-15</Text>
           </GlassPressable>
 
-          <GlassPressable style={styles.skipBtn} onPress={skipPrevious}>
-            <Ionicons name="play-skip-back" size={25} color={COLORS.text} />
+          <GlassPressable
+            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+            onPress={skipPrevious}
+          >
+            <Ionicons name="play-skip-back" size={20} color={colors.text} />
           </GlassPressable>
 
           <GlassPressable
             style={[
-              styles.playBtn,
-              syncActive && { backgroundColor: COLORS.syncAccent },
+              styles.mainPlayBtn,
+              { backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg },
             ]}
             onPress={togglePlayPause}
-            scaleTo={0.93}
+            scaleTo={0.96}
           >
             {isBuffering && !isPlaying ? (
-              <ActivityIndicator size="large" color={COLORS.ctaText} />
+              <ActivityIndicator size="small" color={colors.ctaText} />
             ) : (
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={30} color={COLORS.ctaText} />
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={26} color={colors.ctaText} />
             )}
           </GlassPressable>
 
-          <GlassPressable style={styles.skipBtn} onPress={skipNext}>
-            <Ionicons name="play-skip-forward" size={25} color={COLORS.text} />
+          <GlassPressable
+            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+            onPress={skipNext}
+          >
+            <Ionicons name="play-skip-forward" size={20} color={colors.text} />
           </GlassPressable>
 
           <GlassPressable
-            style={styles.seekBtn}
+            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
             onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}
           >
-            <Text style={styles.seekLabel}>15s</Text>
-            <Ionicons name="play-forward-outline" size={16} color={COLORS.textMuted} />
+            <Text style={[styles.seekLabel, { color: colors.textMuted }]}>+15</Text>
           </GlassPressable>
         </View>
 
-        <GlassPressable style={styles.upNextStrip} onPress={() => setShowQueue((p) => !p)}>
-          <Ionicons name="musical-notes" size={14} color={COLORS.primaryGlow} />
-          <Text style={styles.upNextText} numberOfLines={1}>
+        <GlassPressable
+          style={[
+            styles.upNextStrip,
+            { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+          ]}
+          onPress={() => setShowQueue((p) => !p)}
+        >
+          <Text style={[styles.upNextCode, { color: colors.primaryGlow }]}>NEXT</Text>
+          <Text style={[styles.upNextText, { color: colors.textMuted }]} numberOfLines={1}>
             {upcomingTracks[0]
-              ? `Up Next (${upcomingTracks.length}): ${upcomingTracks[0].title}`
-              : 'Upcoming Song List (Auto-curating...)'}
+              ? `(${upcomingTracks.length}) ${upcomingTracks[0].title}`
+              : 'Auto-curating same-language queue...'}
           </Text>
           <Ionicons
             name={showQueue ? 'chevron-down' : 'chevron-up'}
             size={15}
-            color={COLORS.textMuted}
+            color={colors.textMuted}
           />
         </GlassPressable>
       </SafeAreaView>
@@ -405,95 +447,116 @@ export function NowPlayingModal() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: COLORS.bg,
-    paddingHorizontal: 24,
+    paddingHorizontal: 18,
     justifyContent: 'space-between',
-    paddingBottom: 28,
+    paddingBottom: 18,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
   },
-  headerBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.surface,
+  squareHeaderBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.control,
     borderWidth: 1,
-    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerBtnActive: {
-    backgroundColor: COLORS.primaryMuted,
-    borderColor: COLORS.borderActive,
+  headerActionGroup: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  telemetryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    height: 36,
+    borderRadius: RADII.control,
+  },
+  syncLed: { width: 6, height: 6, borderRadius: RADII.xs },
+  headerLabel: {
+    fontFamily: MONO_FONT,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+  },
+  artworkStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 4,
+  },
+  artworkFrame: {
+    padding: 4,
+    borderRadius: RADII.card,
+  },
+  artwork: {
+    width: 280,
+    height: 280,
+    borderRadius: RADII.tile,
+  },
+  artworkFallback: {
+    width: 280,
+    height: 280,
+    borderRadius: RADII.tile,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   queueCard: {
     flex: 1,
     marginVertical: 10,
-    padding: 14,
+    padding: 12,
     gap: 10,
   },
   queueHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
   },
   queueOverline: {
-    color: COLORS.primaryGlow,
+    fontFamily: MONO_FONT,
     fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 1.2,
+    letterSpacing: 1,
   },
   queueTitle: {
-    color: COLORS.text,
     fontSize: 17,
     fontWeight: '800',
+    marginTop: 2,
   },
-  queueBackPill: {
-    backgroundColor: COLORS.surfaceElevated,
+  queueBackBox: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.control,
   },
   queueBackText: {
-    color: COLORS.text,
-    fontSize: 12,
-    fontWeight: '700',
+    fontFamily: MONO_FONT,
+    fontSize: 11,
+    fontWeight: '800',
   },
-  queueListContent: {
-    gap: 8,
-    paddingBottom: 8,
-  },
+  queueListContent: { gap: 6, paddingBottom: 8 },
   queueEmpty: {
     alignItems: 'center',
-    paddingVertical: 36,
-    paddingHorizontal: 18,
+    paddingVertical: 32,
+    paddingHorizontal: 16,
     gap: 8,
   },
-  queueEmptyTitle: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  queueEmptySub: {
-    color: COLORS.textMuted,
-    fontSize: 12.5,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
+  queueEmptyTitle: { fontSize: 15, fontWeight: '700' },
+  queueEmptySub: { fontSize: 12.5, textAlign: 'center', lineHeight: 18 },
   queueItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.bgDeep,
     borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    borderRadius: 14,
-    padding: 9,
+    borderRadius: RADII.tile,
+    padding: 8,
     gap: 8,
   },
   queueItemMain: {
@@ -504,234 +567,138 @@ const styles = StyleSheet.create({
   },
   queueIndex: {
     width: 22,
-    color: COLORS.textSubtle,
-    fontSize: 11.5,
+    fontFamily: MONO_FONT,
+    fontSize: 11,
     fontWeight: '700',
-    fontVariant: ['tabular-nums'],
   },
-  queueArt: {
-    width: 38,
-    height: 38,
-    borderRadius: 9,
-  },
+  queueArt: { width: 36, height: 36, borderRadius: RADII.xs },
   queueArtFallback: {
-    width: 38,
-    height: 38,
-    borderRadius: 9,
-    backgroundColor: COLORS.primaryMuted,
+    width: 36,
+    height: 36,
+    borderRadius: RADII.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  queueItemTitle: {
-    color: COLORS.text,
-    fontSize: 13.5,
+  queueItemTitle: { fontSize: 13, fontWeight: '700' },
+  queueItemMeta: { fontSize: 11, marginTop: 1 },
+  queueItemActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  metaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingRight: 12,
+    paddingLeft: 15,
+    gap: 12,
+  },
+  metaMain: { flex: 1 },
+  title: {
+    fontSize: 19.5,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  artist: {
+    fontSize: 14,
     fontWeight: '700',
+    marginTop: 3,
   },
-  queueItemMeta: {
-    color: COLORS.textMuted,
+  album: {
     fontSize: 11.5,
-    marginTop: 1,
+    marginTop: 2,
   },
-  queueItemActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  upNextStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  upNextText: {
-    flex: 1,
-    color: COLORS.textMuted,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  statusChip: {
+  metaActionCol: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: RADII.pill,
-  },
-  syncDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.syncAccent },
-  headerLabel: {
-    color: COLORS.textMuted,
-    fontSize: 10.5,
-    fontWeight: '700',
-    letterSpacing: 0.9,
-  },
-  artworkStage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 6,
-  },
-  artworkCard: {
-    padding: 5,
-    borderRadius: 24,
-    ...GLASS_SHADOWS.glow,
-  },
-  artwork: {
-    width: 274,
-    height: 274,
-    borderRadius: 18,
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  artworkFallback: {
-    width: 274,
-    height: 274,
-    borderRadius: 18,
-    backgroundColor: COLORS.surfaceElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   dlActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 11,
-    height: 38,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surface,
+    paddingHorizontal: 10,
+    height: 36,
+    borderRadius: RADII.control,
     borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  dlActionDone: {
-    backgroundColor: COLORS.syncMuted,
-    borderColor: COLORS.syncBorder,
   },
   dlActionText: {
-    color: COLORS.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  title: {
-    color: COLORS.text,
-    fontSize: 22,
+    fontFamily: MONO_FONT,
+    fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  artist: {
-    color: COLORS.primaryGlow,
-    fontSize: 15.5,
-    fontWeight: '600',
-    marginTop: 4,
-  },
-  album: {
-    color: COLORS.textSubtle,
-    fontSize: 12.5,
-    marginTop: 2,
   },
   heartBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.surface,
+    width: 36,
+    height: 36,
+    borderRadius: RADII.control,
     borderWidth: 1,
-    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heartBtnActive: {
-    backgroundColor: COLORS.favoriteMuted,
-    borderColor: 'rgba(255, 84, 120, 0.35)',
-  },
-  progressSection: {
-    gap: 6,
-  },
-  scrubberHitArea: {
-    paddingVertical: 12,
-  },
+  progressSection: { gap: 4 },
+  scrubberHitArea: { paddingVertical: 10 },
   progressTrack: {
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    height: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     position: 'relative',
     justifyContent: 'center',
   },
-  progressFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  scrubberThumb: {
+  progressFill: { height: '100%' },
+  scrubberCap: {
     position: 'absolute',
-    marginLeft: -7,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    marginLeft: -5,
+    width: 10,
+    height: 16,
+    borderRadius: RADII.xs,
   },
-  timeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
+  timeRow: { flexDirection: 'row', justifyContent: 'space-between' },
   timeText: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
-  },
-  shuffleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  seekBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: RADII.pill,
-  },
-  seekLabel: {
-    color: COLORS.textMuted,
+    fontFamily: MONO_FONT,
     fontSize: 11,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
-  skipBtn: {
+  transportConsole: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  ctrlBtn: {
     width: 44,
-    height: 44,
-    borderRadius: 22,
+    height: 46,
+    borderRadius: RADII.control,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playBtn: {
-    width: 66,
-    height: 66,
-    borderRadius: 33,
-    backgroundColor: COLORS.ctaBg,
+  seekLabel: {
+    fontFamily: MONO_FONT,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  mainPlayBtn: {
+    flex: 1,
+    height: 50,
+    borderRadius: RADII.control,
     alignItems: 'center',
     justifyContent: 'center',
-    ...GLASS_SHADOWS.glow,
+  },
+  upNextStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  upNextCode: {
+    fontFamily: MONO_FONT,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  upNextText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 4,
     padding: 13,
     color: COLORS.text,
   },
@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
   switchLabel: { color: COLORS.text, fontSize: 15, fontWeight: '600' },
   publishBtn: {
     backgroundColor: COLORS.adminAccent,
-    borderRadius: 999,
+    borderRadius: 4,
     paddingVertical: 14,
     alignItems: 'center',
     marginTop: 6,

@@ -27,7 +27,7 @@ import {
   getCountryDisplayName,
   getStateLanguageProfile,
 } from '../../services/locationStore';
-import { RADII } from '../../theme/colors';
+import { MONO_FONT, RADII } from '../../theme/colors';
 
 const PAGE_CHUNK = 30;
 
@@ -152,7 +152,11 @@ export function GenrePlaylistScreen({ route }) {
 
   const listHeader = (
     <View style={styles.headerBlock}>
-      <GlassSurface elevated style={styles.heroCard}>
+      <GlassSurface
+        elevated
+        leftAccentColor={genre?.accent || colors.primary}
+        style={styles.heroCard}
+      >
         <View style={styles.topRow}>
           <View
             style={[
@@ -346,38 +350,38 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   list: { paddingHorizontal: 14 },
   headerBlock: { gap: 10, paddingTop: 6, marginBottom: 8 },
-  heroCard: { padding: 15, gap: 11 },
+  heroCard: { paddingVertical: 15, paddingRight: 15, paddingLeft: 18, gap: 11 },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   badgeBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.tile,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
-  locSub: { fontSize: 12.5, marginTop: 2, fontWeight: '600' },
+  title: { fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
+  locSub: { fontFamily: MONO_FONT, fontSize: 11, marginTop: 2, fontWeight: '700' },
   refreshBtn: {
     width: 34,
     height: 34,
-    borderRadius: 17,
+    borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  desc: { fontSize: 12.5, lineHeight: 18 },
-  metaRowText: { fontSize: 12, fontWeight: '600' },
-  actionRow: { flexDirection: 'row', gap: 9 },
+  desc: { fontSize: 12.5, lineHeight: 17 },
+  metaRowText: { fontFamily: MONO_FONT, fontSize: 11, fontWeight: '700' },
+  actionRow: { flexDirection: 'row', gap: 8 },
   playBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 43,
-    borderRadius: RADII.pill,
+    height: 40,
+    borderRadius: RADII.control,
   },
-  playBtnText: { fontSize: 13.5, fontWeight: '700' },
+  playBtnText: { fontFamily: MONO_FONT, fontSize: 12, fontWeight: '800' },
   dlBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -385,17 +389,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     borderWidth: 1,
-    height: 43,
+    height: 40,
     paddingHorizontal: 10,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.control,
   },
-  dlBtnText: { fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
+  dlBtnText: { fontFamily: MONO_FONT, fontSize: 11.5, fontWeight: '800', flexShrink: 1 },
   filterBox: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     gap: 8,
-    borderRadius: RADII.tile,
+    borderRadius: RADII.control,
   },
   filterInput: { flex: 1, fontSize: 14, paddingVertical: 10 },
   center: { alignItems: 'center', paddingVertical: 40, gap: 10 },
@@ -406,9 +410,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 10,
     marginBottom: 14,
-    paddingVertical: 12,
-    borderRadius: RADII.pill,
+    paddingVertical: 11,
+    borderRadius: RADII.control,
     borderWidth: 1,
   },
-  loadMoreText: { fontSize: 13, fontWeight: '700' },
+  loadMoreText: { fontFamily: MONO_FONT, fontSize: 12, fontWeight: '800' },
 });

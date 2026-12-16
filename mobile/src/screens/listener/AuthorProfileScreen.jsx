@@ -22,7 +22,7 @@ import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
-import { COLORS, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 const PAGE_CHUNK = 30;
 
@@ -112,18 +112,18 @@ export function AuthorProfileScreen({ route, navigation }) {
   const listHeader = useMemo(
     () => (
       <View style={styles.headerBlock}>
-        <GlassSurface elevated style={styles.heroCard}>
+        <GlassSurface elevated leftAccentColor={COLORS.primaryGlow} style={styles.heroCard}>
           <View style={styles.heroRow}>
             {author?.imageUrl ? (
               <Image source={{ uri: author.imageUrl }} style={styles.portrait} />
             ) : (
               <View style={styles.portraitFallback}>
-                <Ionicons name="person" size={38} color={COLORS.primaryGlow} />
+                <Ionicons name="person" size={34} color={COLORS.primaryGlow} />
               </View>
             )}
             <View style={styles.heroInfo}>
               <Text style={styles.authorName}>{authorName}</Text>
-              {author?.role ? <Text style={styles.authorRole}>{author.role}</Text> : null}
+              {author?.role ? <Text style={styles.authorRole}>{author.role.toUpperCase()}</Text> : null}
               {author?.bio ? (
                 <Text style={styles.authorBio} numberOfLines={3}>
                   {author.bio}
@@ -138,12 +138,12 @@ export function AuthorProfileScreen({ route, navigation }) {
                 style={styles.playAllBtn}
                 onPress={() => playTrack(songs[0], songs)}
               >
-                <Ionicons name="play" size={16} color={COLORS.ctaText} />
-                <Text style={styles.playAllText}>Play ({songs.length})</Text>
+                <Ionicons name="play" size={14} color={COLORS.ctaText} />
+                <Text style={styles.playAllText}>PLAY ALL ({songs.length})</Text>
               </GlassPressable>
             )}
             <GlassPressable style={styles.backPill} onPress={() => navigation.goBack()}>
-              <Text style={styles.backText}>Back</Text>
+              <Text style={styles.backText}>BACK</Text>
             </GlassPressable>
           </View>
         </GlassSurface>
@@ -222,27 +222,27 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   list: { paddingHorizontal: 16 },
   headerBlock: { gap: 14, paddingTop: 6, marginBottom: 10 },
-  heroCard: { padding: 16, gap: 14 },
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
+  heroCard: { paddingVertical: 15, paddingRight: 15, paddingLeft: 18, gap: 13 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   portrait: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
+    width: 82,
+    height: 82,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.surface,
   },
   portraitFallback: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
+    width: 82,
+    height: 82,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroInfo: { flex: 1, gap: 3 },
-  authorName: { color: COLORS.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
-  authorRole: { color: COLORS.primaryGlow, fontSize: 12.5, fontWeight: '600' },
-  authorBio: { color: COLORS.textMuted, fontSize: 12.5, lineHeight: 17, marginTop: 2 },
-  actionsRow: { flexDirection: 'row', gap: 10 },
+  authorName: { color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  authorRole: { fontFamily: MONO_FONT, color: COLORS.primaryGlow, fontSize: 10.5, fontWeight: '700' },
+  authorBio: { color: COLORS.textMuted, fontSize: 12, lineHeight: 16.5, marginTop: 2 },
+  actionsRow: { flexDirection: 'row', gap: 8 },
   playAllBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -250,30 +250,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.ctaBg,
-    height: 44,
-    borderRadius: RADII.pill,
+    height: 40,
+    borderRadius: RADII.control,
   },
-  playAllText: { color: COLORS.ctaText, fontSize: 13.5, fontWeight: '700' },
+  playAllText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontSize: 12, fontWeight: '800' },
   backPill: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 18,
-    height: 44,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 16,
+    height: 40,
+    borderRadius: RADII.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backText: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
+  backText: { fontFamily: MONO_FONT, color: COLORS.text, fontSize: 11.5, fontWeight: '700' },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 16,
-    paddingHorizontal: 14,
+    borderRadius: RADII.control,
+    paddingHorizontal: 13,
     gap: 9,
   },
-  input: { flex: 1, color: COLORS.text, paddingVertical: 11, fontSize: 14.5 },
-  sectionTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+  input: { flex: 1, color: COLORS.text, paddingVertical: 10, fontSize: 14 },
+  sectionTitle: { fontFamily: MONO_FONT, color: COLORS.text, fontSize: 13.5, fontWeight: '800', letterSpacing: 0.4 },
   center: { paddingTop: 50, alignItems: 'center' },
   empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 32, fontSize: 13.5 },
   loadMoreBtn: {
@@ -281,9 +281,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    paddingVertical: 12,
+    borderRadius: RADII.control,
+    paddingVertical: 11,
     alignItems: 'center',
   },
-  loadMoreText: { color: COLORS.text, fontWeight: '600', fontSize: 13 },
+  loadMoreText: { fontFamily: MONO_FONT, color: COLORS.text, fontWeight: '700', fontSize: 12 },
 });

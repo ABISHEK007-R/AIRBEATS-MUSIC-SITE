@@ -19,7 +19,7 @@ import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
-import { COLORS, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 function formatStorageSize(bytes) {
   const num = Number(bytes) || 0;
@@ -91,7 +91,7 @@ export function DownloadsScreen({ navigation, embedded = false }) {
 
   const listHeader = (
     <View style={styles.headerBlock}>
-      <GlassSurface elevated style={styles.heroCard}>
+      <GlassSurface elevated leftAccentColor={COLORS.syncAccent} style={styles.heroCard}>
         <View style={styles.headerRow}>
           <View style={styles.dlBadgeIcon}>
             <Ionicons name="cloud-done" size={23} color={COLORS.ctaText} />
@@ -242,26 +242,28 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   list: { paddingHorizontal: 14 },
   headerBlock: { gap: 12, paddingTop: 6, marginBottom: 10 },
-  heroCard: { padding: 16, gap: 14 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  heroCard: { paddingVertical: 15, paddingRight: 15, paddingLeft: 18, gap: 13 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   dlBadgeIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 15,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.syncAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { color: COLORS.text, fontSize: 21, fontWeight: '800', letterSpacing: -0.4 },
-  subtitle: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  title: { color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  subtitle: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
   clearBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: RADII.control,
     backgroundColor: COLORS.dangerMuted,
+    borderWidth: 1,
+    borderColor: COLORS.danger,
   },
-  clearBtnText: { color: COLORS.danger, fontSize: 12, fontWeight: '700' },
-  actionBar: { flexDirection: 'row', gap: 10 },
+  clearBtnText: { fontFamily: MONO_FONT, color: COLORS.danger, fontSize: 11, fontWeight: '800' },
+  actionBar: { flexDirection: 'row', gap: 8 },
   playAllBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -269,10 +271,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.pill,
-    height: 44,
+    borderRadius: RADII.control,
+    height: 40,
   },
-  playAllText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
+  playAllText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontSize: 12, fontWeight: '800' },
   shuffleBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -282,16 +284,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    height: 44,
+    borderRadius: RADII.control,
+    height: 40,
   },
-  shuffleText: { color: COLORS.text, fontSize: 14, fontWeight: '600' },
-  queueCard: { padding: 14, gap: 10 },
+  shuffleText: { fontFamily: MONO_FONT, color: COLORS.text, fontSize: 12, fontWeight: '700' },
+  queueCard: { padding: 13, gap: 10 },
   sectionLabel: {
+    fontFamily: MONO_FONT,
     color: COLORS.syncAccent,
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.2,
+    letterSpacing: 1.1,
   },
   activeRow: {
     flexDirection: 'row',
@@ -301,38 +304,37 @@ const styles = StyleSheet.create({
     borderRadius: RADII.tile,
     borderWidth: 1,
     borderColor: COLORS.borderSubtle,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
   },
   activeTitle: { color: COLORS.text, fontSize: 13.5, fontWeight: '700' },
-  activeSub: { color: COLORS.textMuted, fontSize: 11.5 },
+  activeSub: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 10.5 },
   progressTrack: {
     height: 4,
-    borderRadius: 2,
     backgroundColor: 'rgba(255,255,255,0.1)',
     overflow: 'hidden',
     marginTop: 2,
   },
-  progressFill: { height: '100%', borderRadius: 2 },
+  progressFill: { height: '100%' },
   retryChip: {
     padding: 6,
-    borderRadius: 12,
+    borderRadius: RADII.control,
     backgroundColor: COLORS.primaryMuted,
   },
   emptyBox: {
     alignItems: 'center',
     marginTop: 24,
-    padding: 26,
+    padding: 24,
     gap: 8,
   },
-  emptyTitle: { color: COLORS.text, fontSize: 17, fontWeight: '700', marginTop: 4 },
-  emptySub: { color: COLORS.textMuted, fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
+  emptyTitle: { color: COLORS.text, fontSize: 16.5, fontWeight: '700', marginTop: 4 },
+  emptySub: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 19 },
   exploreBtn: {
     marginTop: 10,
     backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 20,
+    borderRadius: RADII.control,
+    paddingHorizontal: 18,
     paddingVertical: 10,
   },
-  exploreBtnText: { color: COLORS.ctaText, fontWeight: '700', fontSize: 13.5 },
+  exploreBtnText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontWeight: '800', fontSize: 12 },
 });

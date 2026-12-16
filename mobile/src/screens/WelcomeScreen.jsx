@@ -5,28 +5,35 @@ import { Ionicons } from '@expo/vector-icons';
 import { AirBeatsLogo } from '../components/AirBeatsLogo';
 import {
   GlassBackdrop,
+  GlassDivider,
   GlassPressable,
   GlassSurface,
 } from '../components/PureGlassUI';
 import { useTheme } from '../context/ThemeContext';
-import { RADII } from '../theme/colors';
+import { MONO_FONT, RADII } from '../theme/colors';
+
+const STUDIO_SPECS = [
+  { code: '01', title: 'STATE-CURATED MIXES', detail: 'Regional language playlists & top local charts' },
+  { code: '02', title: 'OFFLINE VAULT', detail: 'Deduplicated high-rate local cache & batch save' },
+  { code: '03', title: 'MASTER CLOCK SYNC', detail: 'Sub-10ms LAN alignment with P2P chunk sharing' },
+];
 
 export function WelcomeScreen({ onEnter }) {
   const { colors, activePreset, setPickerVisible } = useTheme();
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const riseAnim = useRef(new Animated.Value(14)).current;
+  const riseAnim = useRef(new Animated.Value(12)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 420,
+        duration: 380,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(riseAnim, {
         toValue: 0,
-        duration: 420,
+        duration: 380,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -38,56 +45,61 @@ export function WelcomeScreen({ onEnter }) {
       <GlassBackdrop />
       <Animated.View
         style={[
-          styles.content,
+          styles.container,
           { opacity: fadeAnim, transform: [{ translateY: riseAnim }] },
         ]}
       >
-        <View style={styles.topRow}>
-          <View style={styles.brandRow}>
-            <View style={[styles.dot, { backgroundColor: colors.syncAccent }]} />
-            <Text style={[styles.brandName, { color: colors.textMuted }]}>AirBeats</Text>
+        <View style={[styles.headerStrip, { borderBottomColor: colors.glassBorderSubtle }]}>
+          <View style={styles.brandBlock}>
+            <View style={[styles.statusLed, { backgroundColor: colors.syncAccent }]} />
+            <Text style={[styles.brandCode, { color: colors.textMuted }]}>AIRBEATS // AUDIO CONSOLE</Text>
           </View>
           <GlassPressable
-            style={[styles.themePill, { backgroundColor: colors.glassPillBg, borderColor: colors.glassBorder }]}
+            style={[styles.themeBox, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
             onPress={() => setPickerVisible(true)}
           >
-            <View style={[styles.swatchDot, { backgroundColor: activePreset.swatch }]} />
-            <Text style={[styles.themePillText, { color: colors.text }]}>{activePreset.name}</Text>
+            <View style={[styles.swatchBlock, { backgroundColor: activePreset.swatch }]} />
+            <Text style={[styles.themeBoxText, { color: colors.text }]}>{activePreset.name}</Text>
           </GlassPressable>
         </View>
 
-        <View style={styles.center}>
-          <GlassSurface elevated style={styles.logoCard}>
-            <AirBeatsLogo size={96} />
-          </GlassSurface>
-
-          <Text style={[styles.title, { color: colors.text }]}>Music, Your Way.</Text>
-          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            State-tuned genre playlists, seamless offline downloads, and synchronized playback across friends.
-          </Text>
-
-          <View style={styles.highlights}>
-            <View style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Ionicons name="musical-notes" size={14} color={colors.primaryGlow} />
-              <Text style={[styles.chipText, { color: colors.text }]}>State Languages</Text>
-            </View>
-            <View style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Ionicons name="cloud-done-outline" size={14} color={colors.syncAccent} />
-              <Text style={[styles.chipText, { color: colors.text }]}>Offline Ready</Text>
-            </View>
-            <View style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Ionicons name="radio-outline" size={14} color={colors.primaryGlow} />
-              <Text style={[styles.chipText, { color: colors.text }]}>Group Sync</Text>
+        <View style={styles.heroZone}>
+          <View style={styles.emblemRow}>
+            <GlassSurface elevated style={styles.logoFrame}>
+              <AirBeatsLogo size={68} />
+            </GlassSurface>
+            <View style={styles.eyebrowStack}>
+              <Text style={[styles.eyebrowMono, { color: colors.primaryGlow }]}>STUDIO ARCHITECTURE</Text>
+              <Text style={[styles.title, { color: colors.text }]}>Music,{'\n'}Precision Built.</Text>
             </View>
           </View>
+
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+            Architectural frosted workspace built for regional discovery, uninterrupted offline playback, and tight multi-device clock sync.
+          </Text>
+
+          <GlassSurface leftAccentColor={colors.primaryGlow} style={styles.specLedger}>
+            {STUDIO_SPECS.map((spec, idx) => (
+              <View key={spec.code}>
+                {idx > 0 && <GlassDivider />}
+                <View style={styles.specRow}>
+                  <Text style={[styles.specCode, { color: colors.primaryGlow }]}>{spec.code}</Text>
+                  <View style={styles.specBody}>
+                    <Text style={[styles.specTitle, { color: colors.text }]}>{spec.title}</Text>
+                    <Text style={[styles.specDetail, { color: colors.textMuted }]}>{spec.detail}</Text>
+                  </View>
+                </View>
+              </View>
+            ))}
+          </GlassSurface>
         </View>
 
         <GlassPressable
           style={[styles.enterBtn, { backgroundColor: colors.ctaBg }]}
           onPress={onEnter}
-          scaleTo={0.97}
+          scaleTo={0.985}
         >
-          <Text style={[styles.enterText, { color: colors.ctaText }]}>Get Started</Text>
+          <Text style={[styles.enterText, { color: colors.ctaText }]}>ENTER WORKSPACE</Text>
           <Ionicons name="arrow-forward" size={18} color={colors.ctaText} />
         </GlassPressable>
       </Animated.View>
@@ -97,69 +109,103 @@ export function WelcomeScreen({ onEnter }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  content: {
+  container: {
     flex: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 22,
+    paddingHorizontal: 18,
+    paddingBottom: 20,
     justifyContent: 'space-between',
   },
-  topRow: {
+  headerStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  brandName: { fontSize: 15, fontWeight: '700' },
-  themePill: {
+  brandBlock: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  statusLed: { width: 8, height: 8, borderRadius: RADII.xs },
+  brandCode: {
+    fontFamily: MONO_FONT,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  themeBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
     borderWidth: 1,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 11,
+    borderRadius: RADII.control,
+    paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  swatchDot: { width: 10, height: 10, borderRadius: 5 },
-  themePillText: { fontSize: 12, fontWeight: '600' },
-  center: { alignItems: 'center', gap: 16 },
-  logoCard: { padding: 20, borderRadius: 28, marginBottom: 6 },
-  title: {
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 14.5,
-    lineHeight: 21,
-    textAlign: 'center',
-    maxWidth: 300,
-  },
-  highlights: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 6,
-  },
-  chip: {
+  swatchBlock: { width: 10, height: 10, borderRadius: RADII.xs },
+  themeBoxText: { fontSize: 11.5, fontWeight: '700' },
+  heroZone: { gap: 18 },
+  emblemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    gap: 16,
   },
-  chipText: { fontSize: 12.5, fontWeight: '600' },
+  logoFrame: {
+    padding: 12,
+    borderRadius: RADII.card,
+  },
+  eyebrowStack: { flex: 1, gap: 4 },
+  eyebrowMono: {
+    fontFamily: MONO_FONT,
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+  },
+  title: {
+    fontSize: 30,
+    fontWeight: '900',
+    letterSpacing: -0.7,
+    lineHeight: 33,
+  },
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
+  specLedger: {
+    paddingLeft: 3,
+  },
+  specRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  specCode: {
+    fontFamily: MONO_FONT,
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  specBody: { flex: 1, gap: 2 },
+  specTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  specDetail: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
   enterBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
     height: 54,
-    borderRadius: RADII.tile,
+    borderRadius: RADII.control,
   },
-  enterText: { fontSize: 16, fontWeight: '700' },
+  enterText: {
+    fontFamily: MONO_FONT,
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
 });

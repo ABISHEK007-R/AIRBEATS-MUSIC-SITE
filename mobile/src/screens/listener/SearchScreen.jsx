@@ -26,7 +26,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { extractPrimaryArtist } from '../../services/openCatalogService';
 import { getCountryDisplayName, getStateLanguageProfile } from '../../services/locationStore';
 import { searchHistoryStore } from '../../services/searchHistoryStore';
-import { RADII } from '../../theme/colors';
+import { MONO_FONT, RADII } from '../../theme/colors';
 
 export function SearchScreen({ navigation, route }) {
   const { colors } = useTheme();
@@ -172,19 +172,19 @@ export function SearchScreen({ navigation, route }) {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
       <GlassBackdrop />
-      <View style={styles.header}>
+      <View style={[styles.header, { borderBottomColor: colors.glassBorderSubtle }]}>
         <View style={styles.topRow}>
           <View>
             <Text style={[styles.title, { color: colors.text }]}>Search</Text>
             <Text style={[styles.sub, { color: colors.textMuted }]}>
-              {location.state} ({langProfile.displayLanguage})
+              {location.state.toUpperCase()} // {langProfile.displayLanguage.toUpperCase()}
             </Text>
           </View>
           <GlassPressable
-            style={[styles.locationBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            style={[styles.locationBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
             onPress={() => setPickerVisible(true)}
           >
-            <Ionicons name="location-sharp" size={13} color={colors.primaryGlow} />
+            <Ionicons name="location-sharp" size={12} color={colors.primaryGlow} />
             <Text style={[styles.locationBtnText, { color: colors.text }]} numberOfLines={1}>
               {location.state}, {countryDisplay}
             </Text>
@@ -192,10 +192,10 @@ export function SearchScreen({ navigation, route }) {
         </View>
 
         <GlassSurface style={styles.searchBar}>
-          <Ionicons name="search" size={18} color={colors.primaryGlow} />
+          <Text style={[styles.promptPrefix, { color: colors.primaryGlow }]}>//</Text>
           <TextInput
             style={[styles.input, { color: colors.text }]}
-            placeholder={isOffline ? 'Search offline downloads...' : 'Songs, artists, or albums'}
+            placeholder={isOffline ? 'Search offline downloads...' : 'Query songs, artists, albums'}
             placeholderTextColor={colors.textSubtle}
             value={query}
             onChangeText={setQuery}
@@ -205,13 +205,13 @@ export function SearchScreen({ navigation, route }) {
           />
           {query.length > 0 && (
             <TouchableOpacity onPress={() => setQuery('')}>
-              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+              <Ionicons name="close" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           )}
         </GlassSurface>
 
         {(isOffline || isSlowConnection) && (
-          <View style={[styles.netStrip, { backgroundColor: colors.surface }]}>
+          <View style={[styles.netStrip, { backgroundColor: colors.glassFill, borderColor: colors.glassBorderSubtle }]}>
             <Ionicons
               name={isOffline ? 'cloud-offline-outline' : 'speedometer-outline'}
               size={13}
@@ -225,21 +225,17 @@ export function SearchScreen({ navigation, route }) {
           </View>
         )}
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tagsRow}
-        >
+        <View style={styles.tagsWrapGrid}>
           {quickTags.map((tag) => {
             const active = query.trim().toLowerCase() === tag.toLowerCase();
             return (
               <GlassPressable
                 key={tag}
                 style={[
-                  styles.tagPill,
+                  styles.tagCell,
                   {
-                    backgroundColor: active ? colors.ctaBg : colors.surface,
-                    borderColor: active ? colors.ctaBg : colors.border,
+                    backgroundColor: active ? colors.ctaBg : colors.glassFill,
+                    borderColor: active ? colors.ctaBg : colors.glassBorder,
                   },
                 ]}
                 onPress={() => handleSelectHistory(tag)}
@@ -248,7 +244,7 @@ export function SearchScreen({ navigation, route }) {
                   style={[
                     styles.tagText,
                     { color: active ? colors.ctaText : colors.textMuted },
-                    active && { fontWeight: '700' },
+                    active && { fontWeight: '800' },
                   ]}
                 >
                   {tag}
@@ -256,7 +252,7 @@ export function SearchScreen({ navigation, route }) {
               </GlassPressable>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
 
       {searching ? (
@@ -292,7 +288,7 @@ export function SearchScreen({ navigation, route }) {
                   })
                 }
               >
-                <GlassSurface elevated style={styles.authorBanner}>
+                <GlassSurface elevated leftAccentColor={colors.primaryGlow} style={styles.authorBanner}>
                   <View style={[styles.authorBadge, { backgroundColor: colors.primaryMuted }]}>
                     <Ionicons name="person" size={17} color={colors.primaryGlow} />
                   </View>
@@ -301,7 +297,7 @@ export function SearchScreen({ navigation, route }) {
                       {matchedAuthorName}
                     </Text>
                     <Text style={[styles.authorBannerSub, { color: colors.textMuted }]}>
-                      View artist catalog & filter songs
+                      OPEN ARTIST CATALOG
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
@@ -313,13 +309,16 @@ export function SearchScreen({ navigation, route }) {
             !query.trim() && recentSearches.length > 0 ? (
               <GlassSurface style={styles.historyCard}>
                 <View style={styles.historyHeader}>
-                  <Text style={[styles.historyTitle, { color: colors.text }]}>Recently Searched</Text>
-                  <TouchableOpacity onPress={handleClearHistory}>
-                    <Text style={[styles.clearAllText, { color: colors.primaryGlow }]}>Clear All</Text>
+                  <Text style={[styles.historyTitle, { color: colors.text }]}>RECENTLY SEARCHED</Text>
+                  <TouchableOpacity
+                    style={[styles.clearBox, { borderColor: colors.glassBorder }]}
+                    onPress={handleClearHistory}
+                  >
+                    <Text style={[styles.clearAllText, { color: colors.primaryGlow }]}>CLEAR</Text>
                   </TouchableOpacity>
                 </View>
 
-                {recentSearches.map((term) => (
+                {recentSearches.map((term, idx) => (
                   <View
                     key={term}
                     style={[styles.historyRow, { borderTopColor: colors.borderSubtle }]}
@@ -328,7 +327,9 @@ export function SearchScreen({ navigation, route }) {
                       style={styles.historyTermBtn}
                       onPress={() => handleSelectHistory(term)}
                     >
-                      <Ionicons name="time-outline" size={16} color={colors.textMuted} />
+                      <Text style={[styles.historyCode, { color: colors.textSubtle }]}>
+                        {String(idx + 1).padStart(2, '0')}
+                      </Text>
                       <Text style={[styles.historyTermText, { color: colors.text }]} numberOfLines={1}>
                         {term}
                       </Text>
@@ -385,79 +386,99 @@ export function SearchScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, gap: 11 },
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    gap: 10,
+  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  title: { fontSize: 25, fontWeight: '800', letterSpacing: -0.5 },
-  sub: { fontSize: 12, marginTop: 1 },
+  title: { fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
+  sub: { fontFamily: MONO_FONT, fontSize: 10.5, marginTop: 1 },
   locationBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     borderWidth: 1,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    height: 32,
+    borderRadius: RADII.control,
     maxWidth: 185,
   },
-  locationBtnText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  locationBtnText: { fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: RADII.tile,
-    paddingHorizontal: 13,
-    gap: 10,
+    borderRadius: RADII.control,
+    paddingHorizontal: 12,
+    gap: 9,
   },
-  input: { flex: 1, fontSize: 15, paddingVertical: 12 },
+  promptPrefix: { fontFamily: MONO_FONT, fontSize: 13, fontWeight: '900' },
+  input: { flex: 1, fontSize: 14.5, paddingVertical: 11 },
   netStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADII.xs,
   },
   netStripText: { fontSize: 11.5, fontWeight: '600' },
-  tagsRow: { gap: 8, paddingVertical: 2 },
-  tagPill: {
-    borderWidth: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: RADII.pill,
+  tagsWrapGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  tagText: { fontSize: 12.5, fontWeight: '600' },
+  tagCell: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.control,
+  },
+  tagText: { fontSize: 11.5, fontWeight: '700' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
   searchingHint: { fontSize: 12.5 },
-  list: { paddingHorizontal: 16 },
+  list: { paddingHorizontal: 16, paddingTop: 10 },
   authorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 14,
-    marginBottom: 12,
+    paddingVertical: 13,
+    paddingRight: 13,
+    paddingLeft: 16,
+    marginBottom: 10,
   },
   authorBadge: {
     width: 38,
     height: 38,
-    borderRadius: 19,
+    borderRadius: RADII.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  authorBannerTitle: { fontSize: 15, fontWeight: '700' },
-  authorBannerSub: { fontSize: 12 },
-  historyCard: { padding: 14, gap: 6, marginTop: 4 },
+  authorBannerTitle: { fontSize: 15, fontWeight: '800' },
+  authorBannerSub: { fontFamily: MONO_FONT, fontSize: 10, marginTop: 2 },
+  historyCard: { padding: 13, gap: 6, marginTop: 4 },
   historyHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 4,
   },
-  historyTitle: { fontSize: 14.5, fontWeight: '800' },
-  clearAllText: { fontSize: 12.5, fontWeight: '700' },
+  historyTitle: { fontFamily: MONO_FONT, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.6 },
+  clearBox: {
+    borderWidth: 1,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  clearAllText: { fontFamily: MONO_FONT, fontSize: 10.5, fontWeight: '800' },
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -467,14 +488,15 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   historyTermBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  historyTermText: { fontSize: 14, fontWeight: '500', flexShrink: 1 },
+  historyCode: { fontFamily: MONO_FONT, fontSize: 11, fontWeight: '700' },
+  historyTermText: { fontSize: 13.5, fontWeight: '600', flexShrink: 1 },
   emptyBox: {
     alignItems: 'center',
-    paddingHorizontal: 26,
-    paddingVertical: 30,
-    marginTop: 22,
+    paddingHorizontal: 24,
+    paddingVertical: 28,
+    marginTop: 18,
     gap: 8,
   },
-  emptyTitle: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
-  empty: { fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
+  emptyTitle: { fontSize: 15.5, fontWeight: '700', textAlign: 'center' },
+  empty: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
 });

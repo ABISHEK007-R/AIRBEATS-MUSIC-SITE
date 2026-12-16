@@ -18,7 +18,7 @@ import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
-import { COLORS, RADII } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 export function FavoritesScreen({ navigation }) {
   const { colors } = useTheme();
@@ -49,8 +49,7 @@ export function FavoritesScreen({ navigation }) {
       Alert.alert('Offline', 'No downloaded favorites available right now.');
       return;
     }
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-    playTrack(shuffled[0], shuffled);
+    playTrack(pool[0], pool, { shuffle: true });
   }, [favorites, downloadedFavs, isOffline, playTrack]);
 
   const handleDownloadMissingFavs = useCallback(async () => {
@@ -69,7 +68,7 @@ export function FavoritesScreen({ navigation }) {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
       <GlassBackdrop variant="rose" />
-      <GlassSurface elevated style={styles.heroCard}>
+      <GlassSurface elevated leftAccentColor={COLORS.favorite} style={styles.heroCard}>
         <View style={styles.headerRow}>
           <View style={styles.heartIcon}>
             <Ionicons name="heart" size={24} color="#FFFFFF" />
@@ -150,27 +149,29 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 6,
     marginBottom: 12,
-    padding: 16,
-    gap: 14,
+    paddingVertical: 15,
+    paddingRight: 15,
+    paddingLeft: 18,
+    gap: 13,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 13,
   },
   heartIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.tile,
     backgroundColor: COLORS.favorite,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { color: COLORS.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
-  subtitle: { color: COLORS.textMuted, fontSize: 12.5, marginTop: 2 },
+  title: { color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  subtitle: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
   actionBar: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
   },
   playAllBtn: {
     flex: 1,
@@ -179,10 +180,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.pill,
-    height: 44,
+    borderRadius: RADII.control,
+    height: 40,
   },
-  playAllText: { color: COLORS.ctaText, fontSize: 14, fontWeight: '700' },
+  playAllText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontSize: 12, fontWeight: '800' },
   shuffleBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -192,14 +193,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    height: 44,
+    borderRadius: RADII.control,
+    height: 40,
   },
-  shuffleText: { color: COLORS.text, fontSize: 14, fontWeight: '600' },
+  shuffleText: { fontFamily: MONO_FONT, color: COLORS.text, fontSize: 12, fontWeight: '700' },
   dlBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: RADII.control,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -214,17 +215,17 @@ const styles = StyleSheet.create({
   emptyBox: {
     alignItems: 'center',
     marginTop: 32,
-    padding: 26,
+    padding: 24,
     gap: 8,
   },
-  emptyTitle: { color: COLORS.text, fontSize: 17, fontWeight: '700', marginTop: 4 },
-  emptySub: { color: COLORS.textMuted, fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
+  emptyTitle: { color: COLORS.text, fontSize: 16.5, fontWeight: '700', marginTop: 4 },
+  emptySub: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 19 },
   exploreBtn: {
     marginTop: 10,
     backgroundColor: COLORS.ctaBg,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 20,
+    borderRadius: RADII.control,
+    paddingHorizontal: 18,
     paddingVertical: 10,
   },
-  exploreBtnText: { color: COLORS.ctaText, fontWeight: '700', fontSize: 13.5 },
+  exploreBtnText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontWeight: '800', fontSize: 12 },
 });
