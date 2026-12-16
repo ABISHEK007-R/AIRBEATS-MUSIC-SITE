@@ -96,92 +96,94 @@ export const TrackRow = React.memo(function TrackRow({
         </View>
       </View>
 
-      {showDownloadControl && (
-        isDownloaded ? (
-          onRemoveDownload ? (
-            <TouchableOpacity
-              onPress={() => onRemoveDownload(track)}
-              style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
-              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-              accessibilityLabel="Delete offline download"
-            >
-              <Ionicons name="trash-outline" size={16} color={colors.danger} />
-            </TouchableOpacity>
-          ) : (
+      <View style={styles.actionsCluster}>
+        {showDownloadControl && (
+          isDownloaded ? (
+            onRemoveDownload ? (
+              <TouchableOpacity
+                onPress={() => onRemoveDownload(track)}
+                style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityLabel="Delete offline download"
+              >
+                <Ionicons name="trash-outline" size={16} color={colors.danger} />
+              </TouchableOpacity>
+            ) : (
+              <View
+                style={[
+                  styles.squareBtn,
+                  { backgroundColor: colors.syncMuted, borderColor: colors.syncBorder },
+                ]}
+                accessibilityLabel="Downloaded"
+              >
+                <Ionicons name="checkmark-done" size={14} color={colors.syncAccent} />
+              </View>
+            )
+          ) : isBusy ? (
             <View
               style={[
-                styles.squareBtn,
-                { backgroundColor: colors.syncMuted, borderColor: colors.syncBorder },
+                styles.busyDlBox,
+                { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
               ]}
-              accessibilityLabel="Downloaded"
             >
-              <Ionicons name="checkmark-done" size={14} color={colors.syncAccent} />
+              <Text style={[styles.busyDlText, { color: colors.primaryGlow }]}>
+                {dlState.status === 'QUEUED' ? 'Q' : `${dlState.progressPct}%`}
+              </Text>
             </View>
+          ) : (
+            <TouchableOpacity
+              onPress={handleDownloadPress}
+              style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+              accessibilityLabel="Download song for offline playback"
+            >
+              <Ionicons
+                name={dlState.status === 'FAILED' ? 'refresh' : 'arrow-down'}
+                size={15}
+                color={dlState.status === 'FAILED' ? colors.gold : colors.primaryGlow}
+              />
+            </TouchableOpacity>
           )
-        ) : isBusy ? (
-          <View
-            style={[
-              styles.busyDlBox,
-              { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
-            ]}
-          >
-            <Text style={[styles.busyDlText, { color: colors.primaryGlow }]}>
-              {dlState.status === 'QUEUED' ? 'Q' : `${dlState.progressPct}%`}
-            </Text>
-          </View>
-        ) : (
+        )}
+
+        {onToggleFavorite && (
           <TouchableOpacity
-            onPress={handleDownloadPress}
-            style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+            onPress={() => onToggleFavorite(track)}
+            style={[
+              styles.squareBtn,
+              { borderColor: isFavorite ? colors.favorite : colors.glassBorder },
+              isFavorite && { backgroundColor: colors.favoriteMuted },
+            ]}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-            accessibilityLabel="Download song for offline playback"
           >
             <Ionicons
-              name={dlState.status === 'FAILED' ? 'refresh' : 'arrow-down'}
+              name={isFavorite ? 'heart' : 'heart-outline'}
               size={15}
-              color={dlState.status === 'FAILED' ? colors.gold : colors.primaryGlow}
+              color={isFavorite ? colors.favorite : colors.textSubtle}
             />
           </TouchableOpacity>
-        )
-      )}
+        )}
 
-      {onToggleFavorite && (
-        <TouchableOpacity
-          onPress={() => onToggleFavorite(track)}
-          style={[
-            styles.squareBtn,
-            { borderColor: isFavorite ? colors.favorite : colors.glassBorder },
-            isFavorite && { backgroundColor: colors.favoriteMuted },
-          ]}
-          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-        >
-          <Ionicons
-            name={isFavorite ? 'heart' : 'heart-outline'}
-            size={15}
-            color={isFavorite ? colors.favorite : colors.textSubtle}
-          />
-        </TouchableOpacity>
-      )}
+        {onAddToPlaylist && (
+          <TouchableOpacity
+            onPress={() => onAddToPlaylist(track)}
+            style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          >
+            <Ionicons name="ellipsis-horizontal" size={15} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
 
-      {onAddToPlaylist && (
-        <TouchableOpacity
-          onPress={() => onAddToPlaylist(track)}
-          style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
-          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-        >
-          <Ionicons name="ellipsis-horizontal" size={15} color={colors.textMuted} />
-        </TouchableOpacity>
-      )}
-
-      {onRemove && (
-        <TouchableOpacity
-          onPress={() => onRemove(track)}
-          style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
-          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-        >
-          <Ionicons name="close" size={15} color={colors.danger} />
-        </TouchableOpacity>
-      )}
+        {onRemove && (
+          <TouchableOpacity
+            onPress={() => onRemove(track)}
+            style={[styles.squareBtn, { borderColor: colors.glassBorder }]}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          >
+            <Ionicons name="close" size={15} color={colors.danger} />
+          </TouchableOpacity>
+        )}
+      </View>
     </GlassPressable>
   );
 });
@@ -190,12 +192,12 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 8,
     borderRadius: RADII.tile,
     borderWidth: 1,
-    gap: 9,
+    gap: 11,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -264,20 +266,26 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '700',
   },
+  actionsCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginLeft: 4,
+  },
   squareBtn: {
-    width: 28,
-    height: 28,
+    width: 31,
+    height: 31,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   busyDlBox: {
-    minWidth: 28,
-    height: 28,
+    minWidth: 31,
+    height: 31,
     borderRadius: RADII.control,
     borderWidth: 1,
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

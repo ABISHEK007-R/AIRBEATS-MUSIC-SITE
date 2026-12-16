@@ -21,6 +21,7 @@ import {
   GlassBackdrop,
   SectionRule,
 } from '../../components/PureGlassUI';
+import { PlaylistThumbnail } from '../../components/PlaylistThumbnail';
 import { TrackRow } from '../../components/TrackRow';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadContext';
@@ -37,10 +38,12 @@ import {
   getCountryDisplayName,
   getStateLanguageProfile,
 } from '../../services/locationStore';
-import { MONO_FONT, RADII } from '../../theme/colors';
+import { MONO_FONT, RADII, SPACING } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
+import { evaluateGenrePurity } from '../../utils/trackIntelligence';
 
-const HOME_PAGE_CHUNK = 25;
+const HOME_INITIAL_CHUNK = 12;
+const HOME_PAGE_CHUNK = 24;
 
 function getInitials(name) {
   return String(name || 'A')
@@ -88,7 +91,7 @@ export function HomeScreen({ navigation }) {
 
   const flatListRef = useRef(null);
   const [topTracks, setTopTracks] = useState([]);
-  const [visibleCount, setVisibleCount] = useState(HOME_PAGE_CHUNK);
+  const [visibleCount, setVisibleCount] = useState(HOME_INITIAL_CHUNK);
   const [famousAuthors, setFamousAuthors] = useState(() => getAuthorsForLocation(location));
   const [genrePlaylists, setGenrePlaylists] = useState(() =>
     genrePlaylistsService.getGenreDefinitions(location)
@@ -111,7 +114,7 @@ export function HomeScreen({ navigation }) {
       try {
         const locationHits = await musicApi.getFeatured(300, location, { forceRefresh });
         setTopTracks(locationHits);
-        setVisibleCount(HOME_PAGE_CHUNK);
+        setVisibleCount(HOME_INITIAL_CHUNK);
       } catch {
         if (!isOffline) {
           Alert.alert('Notice', 'Unable to load tracks right now.');
@@ -132,6 +135,23 @@ export function HomeScreen({ navigation }) {
   const visibleTracks = useMemo(
     () => topTracks.slice(0, visibleCount),
     [topTracks, visibleCount]
+  );
+
+  const genreDisplayList = useMemo(
+    () =>
+      genrePlaylists.map((genre) => {
+        if (Array.isArray(genre.tracks) && genre.tracks.length > 0) {
+          return genre;
+        }
+        const pureTopMatches = topTracks
+          .filter((t) => evaluateGenrePurity(t, genre).allowed)
+          .slice(0, 4);
+        return {
+          ...genre,
+          fallbackTracks: pureTopMatches,
+        };
+      }),
+    [genrePlaylists, topTracks]
   );
 
   const spotlightTrack = topTracks[0] || null;
@@ -241,7 +261,7 @@ export function HomeScreen({ navigation }) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.genreCarousel}
           >
-            {genrePlaylists.map((genre, idx) => (
+            {genreDisplayList.map((genre, idx) => (
               <GlassPressable
                 key={genre.id}
                 style={[
@@ -254,19 +274,27 @@ export function HomeScreen({ navigation }) {
                   })
                 }
               >
-                <View style={[styles.genreTopBar, { backgroundColor: genre.accent }]} />
-                <View style={styles.genreTopRow}>
-                  <Text style={[styles.genreIndexCode, { color: genre.accent }]}>
-                    {String(idx + 1).padStart(2, '0')}
-                  </Text>
-                  <Text style={[styles.genreCountText, { color: colors.textSubtle }]}>
-                    {genre.trackCount} TRACKS
-                  </Text>
+                <View style={styles.genreCardTop}>
+                  <PlaylistThumbnail
+                    tracks={genre.tracks?.length ? genre.tracks : genre.fallbackTracks}
+                    coverUrls={genre.coverUrls}
+                    size={54}
+                    accentColor={genre.accent}
+                    iconName={genre.icon || 'musical-notes'}
+                  />
+                  <View style={styles.genreBadgeCol}>
+                    <Text style={[styles.genreIndexCode, { color: genre.accent }]}>
+                      {String(idx + 1).padStart(2, '0')} // {genre.tag}
+                    </Text>
+                    <Text style={[styles.genreCountText, { color: colors.textSubtle }]}>
+                      {genre.trackCount} TRACKS
+                    </Text>
+                  </View>
                 </View>
                 <Text style={[styles.genreTitle, { color: colors.text }]} numberOfLines={1}>
                   {genre.title}
                 </Text>
-                <Text style={[styles.genreSub, { color: colors.textMuted }]} numberOfLines={2}>
+                <Text style={[styles.genreSub, { color: colors.textMuted }]} numberOfLines={1}>
                   {genre.subtitle}
                 </Text>
               </GlassPressable>
@@ -351,7 +379,7 @@ export function HomeScreen({ navigation }) {
     ),
     [
       spotlightTrack,
-      genrePlaylists,
+      genreDisplayList,
       recentTracks,
       currentTrack?.id,
       location,
@@ -546,63 +574,63 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
+    paddingHorizontal: SPACING.screenX,
+    paddingTop: 12,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    gap: 8,
+    gap: 10,
   },
-  brandLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandLeft: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   greeting: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
   subBrand: { fontFamily: MONO_FONT, fontSize: 10.5, marginTop: 1 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   adminReturnBtn: {
     backgroundColor: 'rgba(56, 189, 248, 0.14)',
     borderRadius: RADII.control,
     borderWidth: 1,
     borderColor: 'rgba(56, 189, 248, 0.35)',
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   adminReturnText: { fontFamily: MONO_FONT, fontSize: 10.5, fontWeight: '800' },
   themeBtn: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  themeDot: { width: 12, height: 12, borderRadius: RADII.xs },
+  themeDot: { width: 14, height: 14, borderRadius: RADII.xs },
   locationBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    height: 32,
+    paddingHorizontal: 12,
+    height: 36,
     borderRadius: RADII.control,
-    maxWidth: 152,
+    maxWidth: 156,
   },
   locationBtnText: { fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
   netStatusStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginHorizontal: 16,
-    marginTop: 8,
+    gap: 8,
+    marginHorizontal: SPACING.screenX,
+    marginTop: 10,
     marginBottom: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: RADII.control,
     borderWidth: 1,
   },
   netStatusText: { flex: 1, fontSize: 11.5, fontWeight: '600' },
   loaderWrap: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  listContent: { paddingHorizontal: 16, paddingTop: 12 },
-  sectionsWrap: { gap: 18, marginBottom: 10 },
-  spotlightCard: { paddingVertical: 14, paddingRight: 14, paddingLeft: 17, gap: 13 },
-  spotlightRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  listContent: { paddingHorizontal: SPACING.screenX, paddingTop: 16 },
+  sectionsWrap: { gap: SPACING.sectionGap, marginBottom: 14 },
+  spotlightCard: { paddingVertical: 16, paddingRight: 16, paddingLeft: 19, gap: 16 },
+  spotlightRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   spotlightArtFrame: { borderRadius: RADII.tile, borderWidth: 1, overflow: 'hidden' },
   spotlightArt: { width: 98, height: 98 },
   spotlightArtFallback: {
@@ -615,81 +643,73 @@ const styles = StyleSheet.create({
   spotlightTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
   spotlightArtist: { fontSize: 13, fontWeight: '600' },
   spotlightMeta: { fontFamily: MONO_FONT, fontSize: 10.5 },
-  spotlightActions: { flexDirection: 'row', gap: 8 },
+  spotlightActions: { flexDirection: 'row', gap: 12 },
   spotlightPlayBtn: {
     flex: 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
     borderRadius: RADII.control,
-    height: 40,
+    height: 44,
   },
   spotlightPlayText: { fontFamily: MONO_FONT, fontSize: 12, fontWeight: '800', letterSpacing: 0.6 },
   spotlightSecBtn: {
     flex: 1,
     borderWidth: 1,
     borderRadius: RADII.control,
-    height: 40,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
   spotlightSecText: { fontFamily: MONO_FONT, fontSize: 11.5, fontWeight: '700' },
-  sectionBlock: { gap: 10 },
-  genreCarousel: { gap: 8, paddingVertical: 2 },
+  sectionBlock: { gap: 12 },
+  genreCarousel: { gap: 12, paddingVertical: 2 },
   genreCard: {
-    width: 152,
+    width: 190,
     borderWidth: 1,
     borderRadius: RADII.tile,
-    paddingHorizontal: 11,
-    paddingBottom: 11,
-    paddingTop: 13,
-    gap: 4,
-    overflow: 'hidden',
-    position: 'relative',
+    padding: 12,
+    gap: 8,
   },
-  genreTopBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 3,
-  },
-  genreTopRow: {
+  genreCardTop: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 2,
+    gap: 11,
   },
-  genreIndexCode: { fontFamily: MONO_FONT, fontSize: 11, fontWeight: '800' },
+  genreBadgeCol: {
+    flex: 1,
+    gap: 3,
+  },
+  genreIndexCode: { fontFamily: MONO_FONT, fontSize: 10, fontWeight: '800' },
   genreCountText: { fontFamily: MONO_FONT, fontSize: 9.5, fontWeight: '700' },
-  genreTitle: { fontSize: 14.5, fontWeight: '800' },
-  genreSub: { fontSize: 11, lineHeight: 15 },
+  genreTitle: { fontSize: 14.5, fontWeight: '800', marginTop: 2 },
+  genreSub: { fontSize: 11.5, lineHeight: 15 },
   recentEmptyCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    padding: 13,
+    gap: 10,
+    padding: 15,
   },
   recentEmpty: { flex: 1, fontSize: 12.5 },
-  recentCarousel: { gap: 8 },
+  recentCarousel: { gap: 12 },
   recentStripTile: {
-    width: 214,
+    width: 224,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: RADII.tile,
     borderWidth: 1,
-    padding: 7,
-    gap: 9,
+    padding: 10,
+    gap: 11,
   },
   recentTileArt: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: RADII.xs,
   },
   recentTileArtFallback: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: RADII.xs,
     alignItems: 'center',
     justifyContent: 'center',
@@ -697,18 +717,19 @@ const styles = StyleSheet.create({
   recentTileMeta: { flex: 1, gap: 2 },
   recentTileTitle: { fontSize: 12.5, fontWeight: '700' },
   recentTileSub: { fontSize: 11 },
-  featuredHeader: { gap: 3 },
+  featuredHeader: { gap: 5 },
   locationSub: { fontFamily: MONO_FONT, fontSize: 10.5 },
   loadMoreBtn: {
-    marginTop: 10,
+    marginTop: 14,
+    marginBottom: 8,
     borderWidth: 1,
     borderRadius: RADII.control,
-    paddingVertical: 11,
+    paddingVertical: 13,
     alignItems: 'center',
   },
   loadMoreText: { fontFamily: MONO_FONT, fontWeight: '800', fontSize: 11.5, letterSpacing: 0.5 },
-  authorsSection: { marginTop: 22, gap: 12, marginBottom: 10 },
-  authorsCarousel: { gap: 10 },
+  authorsSection: { marginTop: 24, gap: 14, marginBottom: 14 },
+  authorsCarousel: { gap: 14 },
   authorCard: { width: 96, gap: 5 },
   authorRing: {
     padding: 2,

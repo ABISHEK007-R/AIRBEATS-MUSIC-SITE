@@ -56,6 +56,7 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Love Songs',
     tag: 'ROMANCE',
     accent: '#F45B7A',
+    icon: 'heart',
     subtitle: 'Pure romantic melodies & love duets',
     primaryMood: 'Romantic',
     preferredMoods: ['Romantic'],
@@ -79,6 +80,7 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Vibe Songs',
     tag: 'GROOVE',
     accent: '#4E8EFF',
+    icon: 'sparkles',
     subtitle: 'Smooth rhythms & effortless feel-good flow',
     primaryMood: 'Chill',
     preferredMoods: ['Chill', 'Balanced'],
@@ -102,6 +104,7 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Sad Songs',
     tag: 'SOUL',
     accent: '#7C8CFF',
+    icon: 'rainy',
     subtitle: 'Heartbreak ballads & emotional soul',
     primaryMood: 'Melancholy',
     preferredMoods: ['Melancholy'],
@@ -125,6 +128,7 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Party & Club',
     tag: 'CLUB',
     accent: '#A855F7',
+    icon: 'flame',
     subtitle: 'High-energy dance floor & club anthems',
     primaryMood: 'Energetic',
     preferredMoods: ['Energetic'],
@@ -148,6 +152,7 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Workout Boost',
     tag: 'ENERGY',
     accent: '#22C58B',
+    icon: 'flash',
     subtitle: 'Fast-tempo motivation & stamina builders',
     primaryMood: 'Energetic',
     preferredMoods: ['Energetic'],
@@ -171,6 +176,7 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Chill & Lo-Fi',
     tag: 'LO-FI',
     accent: '#14B8A6',
+    icon: 'moon',
     subtitle: 'Unplugged warmth, calm focus & mellow waves',
     primaryMood: 'Chill',
     preferredMoods: ['Chill'],
@@ -194,6 +200,7 @@ export const genrePlaylistRegistry = new GenrePlaylistRegistry()
     title: 'Indie & Pop',
     tag: 'INDIE',
     accent: '#F59E0B',
+    icon: 'disc',
     subtitle: 'Fresh crossover artists & regional indie charts',
     primaryMood: 'Balanced',
     preferredMoods: ['Balanced', 'Chill'],
@@ -249,6 +256,20 @@ async function saveDiskCache() {
   }
 }
 
+function collectGenreCovers(tracks = []) {
+  const seen = new Set();
+  const out = [];
+  for (const t of tracks) {
+    if (out.length >= 4) break;
+    const url = t?.albumArtUrl;
+    if (typeof url === 'string' && url.startsWith('https://') && !seen.has(url)) {
+      seen.add(url);
+      out.push(url);
+    }
+  }
+  return out;
+}
+
 export const genrePlaylistsService = {
   getGenreDefinitions(location = DEFAULT_LOCATION) {
     const locKey = getLocationKey(location);
@@ -257,6 +278,7 @@ export const genrePlaylistsService = {
     return genrePlaylistRegistry.getAll().map((spec) => {
       const saved = cachedBucket[spec.id];
       const tracks = Array.isArray(saved?.tracks) ? saved.tracks : [];
+      const coverUrls = collectGenreCovers(tracks);
       return {
         ...spec,
         languageLabel: langProfile.displayLanguage,
@@ -264,7 +286,8 @@ export const genrePlaylistsService = {
         locationLabel: `${langProfile.state} (${langProfile.displayLanguage})`,
         trackCount: tracks.length || TARGET_GENRE_TRACKS,
         tracks,
-        coverImageUrl: tracks[0]?.albumArtUrl || null,
+        coverUrls,
+        coverImageUrl: coverUrls[0] || null,
       };
     });
   },
@@ -299,11 +322,14 @@ export const genrePlaylistsService = {
       Date.now() - (existing.updatedAtMs || 0) < CACHE_TTL_MS
     ) {
       openCatalogService.cacheTracks(existing.tracks);
+      const sliced = existing.tracks.slice(0, cap);
+      const coverUrls = collectGenreCovers(sliced);
       return {
         ...spec,
         languageLabel: langProfile.displayLanguage,
-        tracks: existing.tracks.slice(0, cap),
-        coverImageUrl: existing.tracks[0]?.albumArtUrl || null,
+        tracks: sliced,
+        coverUrls,
+        coverImageUrl: coverUrls[0] || null,
       };
     }
 
@@ -367,19 +393,24 @@ export const genrePlaylistsService = {
       };
       await saveDiskCache();
     } else if (existing?.tracks?.length) {
+      const sliced = existing.tracks.slice(0, cap);
+      const coverUrls = collectGenreCovers(sliced);
       return {
         ...spec,
         languageLabel: langProfile.displayLanguage,
-        tracks: existing.tracks.slice(0, cap),
-        coverImageUrl: existing.tracks[0]?.albumArtUrl || null,
+        tracks: sliced,
+        coverUrls,
+        coverImageUrl: coverUrls[0] || null,
       };
     }
 
+    const coverUrls = collectGenreCovers(finalTracks);
     return {
       ...spec,
       languageLabel: langProfile.displayLanguage,
       tracks: finalTracks,
-      coverImageUrl: finalTracks[0]?.albumArtUrl || null,
+      coverUrls,
+      coverImageUrl: coverUrls[0] || null,
     };
   },
 };

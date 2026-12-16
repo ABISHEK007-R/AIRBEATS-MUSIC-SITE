@@ -79,6 +79,18 @@ function SearchNavigator() {
           title: route?.params?.author?.name || 'Artist',
         })}
       />
+      <SearchStack.Screen
+        name="GenrePlaylist"
+        component={GenrePlaylistScreen}
+        options={({ route }) => ({
+          title: route?.params?.genre?.title || 'Genre Mix',
+        })}
+      />
+      <SearchStack.Screen
+        name="PlaylistDetail"
+        component={PlaylistDetailScreen}
+        options={{ title: 'Playlist' }}
+      />
     </SearchStack.Navigator>
   );
 }

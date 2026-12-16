@@ -18,6 +18,7 @@ import {
   GlassPressable,
   GlassBackdrop,
 } from '../../components/PureGlassUI';
+import { PlaylistThumbnail } from '../../components/PlaylistThumbnail';
 import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -166,9 +167,12 @@ export function PlaylistDetailScreen({ route, navigation }) {
       <View style={styles.headerBlock}>
         <GlassSurface elevated leftAccentColor={COLORS.primaryGlow} style={styles.headerCard}>
           <View style={styles.headerRow}>
-            <View style={styles.coverBadge}>
-              <Ionicons name="albums" size={24} color={COLORS.primaryGlow} />
-            </View>
+            <PlaylistThumbnail
+              tracks={tracks}
+              coverUrl={playlist?.coverImageUrl}
+              size={60}
+              accentColor={COLORS.primaryGlow}
+            />
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>{playlist?.name}</Text>
               <Text style={styles.count}>
@@ -301,24 +305,16 @@ export function PlaylistDetailScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   center: { flex: 1, backgroundColor: COLORS.bg, justifyContent: 'center', alignItems: 'center' },
-  headerBlock: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 12 },
-  headerCard: { paddingVertical: 15, paddingRight: 15, paddingLeft: 18, gap: 12 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
-  coverBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: RADII.tile,
-    backgroundColor: COLORS.primaryMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  headerBlock: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 14 },
+  headerCard: { paddingVertical: 16, paddingRight: 16, paddingLeft: 19, gap: 14 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   title: { color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
   count: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
   desc: { color: COLORS.textMuted, fontSize: 13, lineHeight: 18 },
-  headerActions: { flexDirection: 'row', gap: 6 },
+  headerActions: { flexDirection: 'row', gap: 10 },
   iconBtn: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: RADII.control,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
@@ -327,8 +323,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   iconBtnDanger: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: RADII.control,
     backgroundColor: COLORS.dangerMuted,
     alignItems: 'center',
@@ -336,16 +332,16 @@ const styles = StyleSheet.create({
   },
   actionBarRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 12,
   },
   playAllBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
     backgroundColor: COLORS.ctaBg,
-    height: 40,
+    height: 42,
     borderRadius: RADII.control,
   },
   playAllText: { fontFamily: MONO_FONT, color: COLORS.ctaText, fontSize: 12, fontWeight: '800' },
@@ -358,8 +354,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    height: 40,
-    paddingHorizontal: 10,
+    height: 42,
+    paddingHorizontal: 12,
     borderRadius: RADII.control,
   },
   dlMissingDoneBtn: {
@@ -377,7 +373,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   offlineBannerText: { color: COLORS.gold, fontSize: 12, fontWeight: '600' },
-  list: { paddingHorizontal: 14 },
+  list: { paddingHorizontal: 18 },
   empty: { color: COLORS.textMuted, textAlign: 'center', marginTop: 42, fontSize: 13.5, paddingHorizontal: 24 },
   modalOverlay: {
     flex: 1,

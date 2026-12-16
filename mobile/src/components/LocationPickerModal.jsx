@@ -152,10 +152,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
     marginBottom: 8,
   },
-  countryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 16 },
+  countryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 18 },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     borderRadius: RADII.control,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   chipText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
   chipTextActive: { color: COLORS.ctaText, fontWeight: '700' },
   statesScroll: { maxHeight: 330 },
-  statesGrid: { gap: 8, paddingBottom: 16 },
+  statesGrid: { gap: 10, paddingBottom: 18 },
   stateCard: {
     flexDirection: 'row',
     alignItems: 'center',

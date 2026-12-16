@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { PlaylistThumbnail } from './PlaylistThumbnail';
 import { GlassPressable } from './PureGlassUI';
 import { useDownloads } from '../context/DownloadContext';
 import { useLibrary } from '../context/LibraryContext';
@@ -172,9 +173,12 @@ export function AddToPlaylistModal() {
                     disabled={busy || alreadyIn}
                     onPress={() => handleSelectPlaylist(pl.publicId, pl.name)}
                   >
-                    <View style={styles.plIconBox}>
-                      <Ionicons name="albums-outline" size={18} color={COLORS.primaryGlow} />
-                    </View>
+                    <PlaylistThumbnail
+                      tracks={pl.tracks}
+                      coverUrl={pl.coverImageUrl}
+                      size={42}
+                      accentColor={COLORS.primaryGlow}
+                    />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.plName} numberOfLines={1}>
                         {pl.name}
@@ -214,7 +218,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.glassBorder,
     paddingHorizontal: 20,
     paddingBottom: 20,
-    gap: 12,
+    gap: 14,
   },
   handle: {
     width: 34,
@@ -257,7 +261,7 @@ const styles = StyleSheet.create({
   },
   trackTitle: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
   trackArtist: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
-  createRow: { flexDirection: 'row', gap: 8 },
+  createRow: { flexDirection: 'row', gap: 10 },
   input: {
     flex: 1,
     backgroundColor: COLORS.surface,
@@ -278,7 +282,7 @@ const styles = StyleSheet.create({
   },
   createBtnDisabled: { opacity: 0.45 },
   createBtnText: { color: COLORS.ctaText, fontWeight: '800', fontSize: 13 },
-  list: { gap: 7, paddingBottom: 12 },
+  list: { gap: 10, paddingBottom: 14 },
   empty: { color: COLORS.textMuted, textAlign: 'center', paddingVertical: 20, fontSize: 13.5 },
   playlistRow: {
     flexDirection: 'row',
@@ -287,17 +291,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADII.tile,
-    paddingVertical: 10,
-    paddingHorizontal: 11,
-    gap: 11,
-  },
-  plIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: RADII.xs,
-    backgroundColor: COLORS.primaryMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    gap: 12,
   },
   plName: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
   plCount: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
@@ -310,11 +306,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderActive,
     borderRadius: RADII.control,
-    paddingVertical: 10,
+    paddingVertical: 11,
   },
   quickActionRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 12,
   },
   dlDoneQuickBtn: {
     backgroundColor: COLORS.syncMuted,

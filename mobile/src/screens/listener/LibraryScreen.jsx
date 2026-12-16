@@ -19,6 +19,7 @@ import {
   GlassBackdrop,
   SectionRule,
 } from '../../components/PureGlassUI';
+import { PlaylistThumbnail } from '../../components/PlaylistThumbnail';
 import { TrackRow } from '../../components/TrackRow';
 import { DownloadsScreen } from './DownloadsScreen';
 import { useDownloads } from '../../context/DownloadContext';
@@ -28,7 +29,7 @@ import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
 import { genrePlaylistsService } from '../../services/genrePlaylistsService';
 import { getStateLanguageProfile } from '../../services/locationStore';
-import { MONO_FONT, RADII } from '../../theme/colors';
+import { MONO_FONT, RADII, SPACING } from '../../theme/colors';
 
 function formatStorageMb(bytes) {
   const num = Number(bytes) || 0;
@@ -135,16 +136,14 @@ export function LibraryScreen({ navigation, route }) {
         </GlassPressable>
       </View>
 
-      <View
-        style={[
-          styles.segmentWrap,
-          { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-        ]}
-      >
+      <View style={styles.segmentWrap}>
         <GlassPressable
           style={[
             styles.segmentBtn,
-            section === 'PLAYLISTS' && { backgroundColor: colors.ctaBg },
+            {
+              backgroundColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassFill,
+              borderColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassBorder,
+            },
           ]}
           onPress={() => setSection('PLAYLISTS')}
           scaleTo={0.99}
@@ -161,9 +160,10 @@ export function LibraryScreen({ navigation, route }) {
         <GlassPressable
           style={[
             styles.segmentBtn,
-            styles.segmentMidBorder,
-            { borderColor: colors.glassBorderSubtle },
-            section === 'DOWNLOADS' && { backgroundColor: colors.ctaBg },
+            {
+              backgroundColor: section === 'DOWNLOADS' ? colors.ctaBg : colors.glassFill,
+              borderColor: section === 'DOWNLOADS' ? colors.ctaBg : colors.glassBorder,
+            },
           ]}
           onPress={() => setSection('DOWNLOADS')}
           scaleTo={0.99}
@@ -180,7 +180,10 @@ export function LibraryScreen({ navigation, route }) {
         <GlassPressable
           style={[
             styles.segmentBtn,
-            section === 'FAVORITES' && { backgroundColor: colors.ctaBg },
+            {
+              backgroundColor: section === 'FAVORITES' ? colors.ctaBg : colors.glassFill,
+              borderColor: section === 'FAVORITES' ? colors.ctaBg : colors.glassBorder,
+            },
           ]}
           onPress={() => setSection('FAVORITES')}
           scaleTo={0.99}
@@ -279,15 +282,25 @@ export function LibraryScreen({ navigation, route }) {
                       })
                     }
                   >
-                    <View style={[styles.genreTopBar, { backgroundColor: genre.accent }]} />
-                    <Text style={[styles.genreCode, { color: genre.accent }]}>
-                      {String(idx + 1).padStart(2, '0')}
-                    </Text>
+                    <View style={styles.genreShelfTop}>
+                      <PlaylistThumbnail
+                        tracks={genre.tracks}
+                        coverUrls={genre.coverUrls}
+                        size={46}
+                        accentColor={genre.accent}
+                        iconName={genre.icon || 'musical-notes'}
+                      />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={[styles.genreCode, { color: genre.accent }]}>
+                          {String(idx + 1).padStart(2, '0')}
+                        </Text>
+                        <Text style={[styles.genreShelfTag, { color: colors.textMuted }]}>
+                          {genre.trackCount} TRACKS
+                        </Text>
+                      </View>
+                    </View>
                     <Text style={[styles.genreShelfTitle, { color: colors.text }]} numberOfLines={1}>
                       {genre.title}
-                    </Text>
-                    <Text style={[styles.genreShelfTag, { color: colors.textMuted }]}>
-                      {genre.trackCount} TRACKS
                     </Text>
                   </GlassPressable>
                 ))}
@@ -306,19 +319,17 @@ export function LibraryScreen({ navigation, route }) {
             </Text>
           }
           renderItem={({ item }) => {
-            const thumb = item.coverImageUrl || item.tracks?.[0]?.track?.albumArtUrl;
             return (
               <GlassPressable
                 onPress={() => navigation.navigate('PlaylistDetail', { publicId: item.publicId })}
               >
                 <GlassSurface style={styles.card}>
-                  {thumb ? (
-                    <Image source={{ uri: thumb }} style={styles.cover} />
-                  ) : (
-                    <View style={[styles.iconBox, { backgroundColor: colors.primaryMuted }]}>
-                      <Ionicons name="musical-notes" size={19} color={colors.primaryGlow} />
-                    </View>
-                  )}
+                  <PlaylistThumbnail
+                    tracks={item.tracks}
+                    coverUrl={item.coverImageUrl}
+                    size={50}
+                    accentColor={colors.primaryGlow}
+                  />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>
                       {item.name}
@@ -423,9 +434,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
+    paddingHorizontal: SPACING.screenX,
+    paddingTop: 12,
+    paddingBottom: 12,
     borderBottomWidth: 1,
   },
   title: { fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
@@ -433,41 +444,37 @@ const styles = StyleSheet.create({
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    height: 34,
+    paddingHorizontal: 14,
+    height: 36,
     borderRadius: RADII.control,
-    gap: 4,
+    gap: 5,
   },
   newBtnText: { fontFamily: MONO_FONT, fontWeight: '800', fontSize: 11.5 },
   segmentWrap: {
     flexDirection: 'row',
-    borderWidth: 1,
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 12,
-    borderRadius: RADII.control,
-    overflow: 'hidden',
+    marginHorizontal: SPACING.screenX,
+    marginTop: 14,
+    marginBottom: 14,
+    gap: 10,
   },
   segmentBtn: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderRadius: RADII.control,
   },
-  segmentMidBorder: {
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-  },
-  segmentText: { fontFamily: MONO_FONT, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
-  list: { paddingHorizontal: 16, gap: 8 },
+  segmentText: { fontFamily: MONO_FONT, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.4 },
+  list: { paddingHorizontal: SPACING.screenX, gap: 11 },
   quickDeckRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 12,
   },
   quickHalfCard: {
-    paddingVertical: 12,
-    paddingRight: 12,
-    paddingLeft: 14,
-    gap: 4,
+    paddingVertical: 14,
+    paddingRight: 14,
+    paddingLeft: 16,
+    gap: 5,
   },
   quickTopRow: {
     flexDirection: 'row',
@@ -480,24 +487,18 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '900',
   },
-  genreShelf: { gap: 8, paddingVertical: 2 },
+  genreShelf: { gap: 12, paddingVertical: 2 },
   genreShelfCard: {
-    width: 142,
+    width: 166,
     borderWidth: 1,
     borderRadius: RADII.tile,
-    paddingHorizontal: 11,
-    paddingBottom: 11,
-    paddingTop: 12,
-    gap: 4,
-    overflow: 'hidden',
-    position: 'relative',
+    padding: 11,
+    gap: 8,
   },
-  genreTopBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 3,
+  genreShelfTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   genreCode: { fontFamily: MONO_FONT, fontSize: 10.5, fontWeight: '800' },
   genreShelfTitle: { fontSize: 13.5, fontWeight: '800' },
@@ -505,8 +506,8 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 10,
-    gap: 11,
+    padding: 12,
+    gap: 12,
   },
   cover: { width: 42, height: 42, borderRadius: RADII.xs },
   iconBox: {

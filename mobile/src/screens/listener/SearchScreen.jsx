@@ -16,22 +16,25 @@ import {
   GlassSurface,
   GlassPressable,
   GlassBackdrop,
+  SectionRule,
 } from '../../components/PureGlassUI';
+import { PlaylistThumbnail } from '../../components/PlaylistThumbnail';
 import { TrackRow } from '../../components/TrackRow';
 import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useLocation } from '../../context/LocationContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
+import { genrePlaylistsService } from '../../services/genrePlaylistsService';
 import { extractPrimaryArtist } from '../../services/openCatalogService';
 import { getCountryDisplayName, getStateLanguageProfile } from '../../services/locationStore';
 import { searchHistoryStore } from '../../services/searchHistoryStore';
-import { MONO_FONT, RADII } from '../../theme/colors';
+import { MONO_FONT, RADII, SPACING } from '../../theme/colors';
 
 export function SearchScreen({ navigation, route }) {
   const { colors } = useTheme();
   const { location, setPickerVisible } = useLocation();
-  const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+  const { playlists, isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { isOffline, isSlowConnection, downstreamKbps } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
   const countryDisplay = getCountryDisplayName(location.countryName || location.countryCode);
@@ -41,6 +44,9 @@ export function SearchScreen({ navigation, route }) {
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [recentSearches, setRecentSearches] = useState([]);
+  const [genrePlaylists, setGenrePlaylists] = useState(() =>
+    genrePlaylistsService.getGenreDefinitions(location)
+  );
   const searchSeqRef = useRef(0);
   const abortRef = useRef(null);
   const leftSearchTabRef = useRef(false);
@@ -87,6 +93,46 @@ export function SearchScreen({ navigation, route }) {
   useEffect(() => {
     searchHistoryStore.load().then(setRecentSearches).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    genrePlaylistsService
+      .loadCachedGenresForLocation(location)
+      .then(setGenrePlaylists)
+      .catch(() => {});
+  }, [location]);
+
+  const matchedPlaylists = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const customItems = (playlists || []).map((pl) => ({
+      kind: 'CUSTOM',
+      key: `custom-${pl.publicId}`,
+      title: pl.name,
+      sub: `${pl.trackCount} ${pl.trackCount === 1 ? 'song' : 'songs'}`,
+      tracks: pl.tracks || [],
+      coverUrl: pl.coverImageUrl || null,
+      accent: colors.primaryGlow,
+      icon: 'albums',
+      onPress: () => navigation.navigate('PlaylistDetail', { publicId: pl.publicId }),
+    }));
+    const genreItems = (genrePlaylists || []).map((g) => ({
+      kind: 'GENRE',
+      key: `genre-${g.id}`,
+      title: g.title,
+      sub: `${langProfile.displayLanguage} • ${g.trackCount} songs`,
+      tracks: g.tracks || [],
+      coverUrls: g.coverUrls || [],
+      accent: g.accent,
+      icon: g.icon || 'musical-notes',
+      onPress: () => navigation.navigate('GenrePlaylist', { genre: { ...g, location } }),
+    }));
+    const combined = [...customItems, ...genreItems];
+    if (!q) return genreItems.slice(0, 4);
+    return combined.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.sub.toLowerCase().includes(q)
+    );
+  }, [query, playlists, genrePlaylists, colors.primaryGlow, langProfile.displayLanguage, location, navigation]);
 
   const quickTags = useMemo(
     () => [
@@ -275,90 +321,184 @@ export function SearchScreen({ navigation, route }) {
             { paddingBottom: currentTrack ? 154 : 88 },
           ]}
           ListHeaderComponent={
-            matchedAuthorName ? (
-              <GlassPressable
-                onPress={() =>
-                  navigation.navigate('AuthorProfile', {
-                    author: {
-                      name: matchedAuthorName,
-                      role: 'Artist',
-                      imageUrl: results.find((r) => r.albumArtUrl)?.albumArtUrl || null,
-                      location,
-                    },
-                  })
-                }
-              >
-                <GlassSurface elevated leftAccentColor={colors.primaryGlow} style={styles.authorBanner}>
-                  <View style={[styles.authorBadge, { backgroundColor: colors.primaryMuted }]}>
-                    <Ionicons name="person" size={17} color={colors.primaryGlow} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.authorBannerTitle, { color: colors.text }]}>
-                      {matchedAuthorName}
-                    </Text>
-                    <Text style={[styles.authorBannerSub, { color: colors.textMuted }]}>
-                      OPEN ARTIST CATALOG
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                </GlassSurface>
-              </GlassPressable>
-            ) : null
+            <View style={{ gap: 12 }}>
+              {matchedAuthorName ? (
+                <GlassPressable
+                  onPress={() =>
+                    navigation.navigate('AuthorProfile', {
+                      author: {
+                        name: matchedAuthorName,
+                        role: 'Artist',
+                        imageUrl: results.find((r) => r.albumArtUrl)?.albumArtUrl || null,
+                        location,
+                      },
+                    })
+                  }
+                >
+                  <GlassSurface elevated leftAccentColor={colors.primaryGlow} style={styles.authorBanner}>
+                    <View style={[styles.authorBadge, { backgroundColor: colors.primaryMuted }]}>
+                      <Ionicons name="person" size={17} color={colors.primaryGlow} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.authorBannerTitle, { color: colors.text }]}>
+                        {matchedAuthorName}
+                      </Text>
+                      <Text style={[styles.authorBannerSub, { color: colors.textMuted }]}>
+                        OPEN ARTIST CATALOG
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+                  </GlassSurface>
+                </GlassPressable>
+              ) : null}
+
+              {query.trim() && matchedPlaylists.length > 0 ? (
+                <View style={styles.playlistShelfSection}>
+                  <SectionRule
+                    code="MIX"
+                    title="Matching Playlists"
+                    rightText={`${matchedPlaylists.length}`}
+                  />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.playlistShelfRow}
+                  >
+                    {matchedPlaylists.map((pl) => (
+                      <GlassPressable
+                        key={pl.key}
+                        style={[
+                          styles.playlistSearchCard,
+                          { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+                        ]}
+                        onPress={pl.onPress}
+                      >
+                        <PlaylistThumbnail
+                          tracks={pl.tracks}
+                          coverUrls={pl.coverUrls}
+                          coverUrl={pl.coverUrl}
+                          size={46}
+                          accentColor={pl.accent}
+                          iconName={pl.icon}
+                        />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={[styles.playlistSearchTitle, { color: colors.text }]} numberOfLines={1}>
+                            {pl.title}
+                          </Text>
+                          <Text style={[styles.playlistSearchSub, { color: colors.textMuted }]} numberOfLines={1}>
+                            {pl.sub}
+                          </Text>
+                        </View>
+                      </GlassPressable>
+                    ))}
+                  </ScrollView>
+                </View>
+              ) : null}
+            </View>
           }
           ListEmptyComponent={
-            !query.trim() && recentSearches.length > 0 ? (
-              <GlassSurface style={styles.historyCard}>
-                <View style={styles.historyHeader}>
-                  <Text style={[styles.historyTitle, { color: colors.text }]}>RECENTLY SEARCHED</Text>
-                  <TouchableOpacity
-                    style={[styles.clearBox, { borderColor: colors.glassBorder }]}
-                    onPress={handleClearHistory}
-                  >
-                    <Text style={[styles.clearAllText, { color: colors.primaryGlow }]}>CLEAR</Text>
-                  </TouchableOpacity>
-                </View>
+            !query.trim() ? (
+              <View style={{ gap: 18 }}>
+                {recentSearches.length > 0 && (
+                  <GlassSurface style={styles.historyCard}>
+                    <View style={styles.historyHeader}>
+                      <Text style={[styles.historyTitle, { color: colors.text }]}>RECENTLY SEARCHED</Text>
+                      <TouchableOpacity
+                        style={[styles.clearBox, { borderColor: colors.glassBorder }]}
+                        onPress={handleClearHistory}
+                      >
+                        <Text style={[styles.clearAllText, { color: colors.primaryGlow }]}>CLEAR</Text>
+                      </TouchableOpacity>
+                    </View>
 
-                {recentSearches.map((term, idx) => (
-                  <View
-                    key={term}
-                    style={[styles.historyRow, { borderTopColor: colors.borderSubtle }]}
-                  >
-                    <TouchableOpacity
-                      style={styles.historyTermBtn}
-                      onPress={() => handleSelectHistory(term)}
-                    >
-                      <Text style={[styles.historyCode, { color: colors.textSubtle }]}>
-                        {String(idx + 1).padStart(2, '0')}
-                      </Text>
-                      <Text style={[styles.historyTermText, { color: colors.text }]} numberOfLines={1}>
-                        {term}
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleRemoveHistoryItem(term)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <Ionicons name="close" size={16} color={colors.textSubtle} />
-                    </TouchableOpacity>
+                    {recentSearches.map((term, idx) => (
+                      <View
+                        key={term}
+                        style={[styles.historyRow, { borderTopColor: colors.borderSubtle }]}
+                      >
+                        <TouchableOpacity
+                          style={styles.historyTermBtn}
+                          onPress={() => handleSelectHistory(term)}
+                        >
+                          <Text style={[styles.historyCode, { color: colors.textSubtle }]}>
+                            {String(idx + 1).padStart(2, '0')}
+                          </Text>
+                          <Text style={[styles.historyTermText, { color: colors.text }]} numberOfLines={1}>
+                            {term}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.historyDelBtn}
+                          onPress={() => handleRemoveHistoryItem(term)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Ionicons name="close" size={16} color={colors.textSubtle} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </GlassSurface>
+                )}
+
+                {matchedPlaylists.length > 0 ? (
+                  <View style={styles.playlistShelfSection}>
+                    <SectionRule
+                      code="MIX"
+                      title={`${langProfile.displayLanguage} Playlists`}
+                      rightText={location.state}
+                    />
+                    <View style={{ gap: 10 }}>
+                      {matchedPlaylists.map((pl) => (
+                        <GlassPressable
+                          key={pl.key}
+                          style={[
+                            styles.playlistSearchRow,
+                            { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+                          ]}
+                          onPress={pl.onPress}
+                        >
+                          <PlaylistThumbnail
+                            tracks={pl.tracks}
+                            coverUrls={pl.coverUrls}
+                            coverUrl={pl.coverUrl}
+                            size={48}
+                            accentColor={pl.accent}
+                            iconName={pl.icon}
+                          />
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={[styles.playlistSearchTitle, { color: colors.text }]} numberOfLines={1}>
+                              {pl.title}
+                            </Text>
+                            <Text style={[styles.playlistSearchSub, { color: colors.textMuted }]} numberOfLines={1}>
+                              {pl.sub}
+                            </Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={16} color={colors.textSubtle} />
+                        </GlassPressable>
+                      ))}
+                    </View>
                   </View>
-                ))}
-              </GlassSurface>
+                ) : (
+                  <GlassSurface style={styles.emptyBox}>
+                    <Ionicons name="search-outline" size={30} color={colors.primaryGlow} />
+                    <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                      Search {langProfile.displayLanguage} & Global Music
+                    </Text>
+                    <Text style={[styles.empty, { color: colors.textMuted }]}>
+                      Tap any quick tag above or search your favorite track.
+                    </Text>
+                  </GlassSurface>
+                )}
+              </View>
             ) : (
               <GlassSurface style={styles.emptyBox}>
                 <Ionicons name="search-outline" size={30} color={colors.primaryGlow} />
                 <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                  {query.trim()
-                    ? isOffline
-                      ? 'No matching downloaded songs'
-                      : 'No matching full tracks'
-                    : `Search ${langProfile.displayLanguage} & Global Music`}
+                  {isOffline ? 'No matching downloaded songs' : 'No matching full tracks'}
                 </Text>
                 <Text style={[styles.empty, { color: colors.textMuted }]}>
-                  {query.trim()
-                    ? isOffline
-                      ? 'Connect online or search one of your offline downloads.'
-                      : 'Try another song title or artist name.'
-                    : 'Tap any quick tag above or search your favorite track.'}
+                  {isOffline
+                    ? 'Connect online or search one of your offline downloads.'
+                    : 'Try another song title or artist name.'}
                 </Text>
               </GlassSurface>
             )
@@ -387,107 +527,129 @@ export function SearchScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   header: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 12,
+    paddingHorizontal: SPACING.screenX,
+    paddingTop: 12,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    gap: 10,
+    gap: 13,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
   title: { fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
   sub: { fontFamily: MONO_FONT, fontSize: 10.5, marginTop: 1 },
   locationBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    height: 32,
+    paddingHorizontal: 12,
+    height: 36,
     borderRadius: RADII.control,
-    maxWidth: 185,
+    maxWidth: 188,
   },
   locationBtnText: { fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: RADII.control,
-    paddingHorizontal: 12,
-    gap: 9,
+    paddingHorizontal: 14,
+    gap: 10,
   },
   promptPrefix: { fontFamily: MONO_FONT, fontSize: 13, fontWeight: '900' },
-  input: { flex: 1, fontSize: 14.5, paddingVertical: 11 },
+  input: { flex: 1, fontSize: 14.5, paddingVertical: 12 },
   netStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: RADII.xs,
   },
   netStripText: { fontSize: 11.5, fontWeight: '600' },
   tagsWrapGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 9,
   },
   tagCell: {
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: RADII.control,
   },
   tagText: { fontSize: 11.5, fontWeight: '700' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
   searchingHint: { fontSize: 12.5 },
-  list: { paddingHorizontal: 16, paddingTop: 10 },
+  list: { paddingHorizontal: SPACING.screenX, paddingTop: 14 },
   authorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 13,
-    paddingRight: 13,
-    paddingLeft: 16,
-    marginBottom: 10,
+    gap: 13,
+    paddingVertical: 14,
+    paddingRight: 14,
+    paddingLeft: 17,
+    marginBottom: 4,
   },
   authorBadge: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: RADII.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   authorBannerTitle: { fontSize: 15, fontWeight: '800' },
   authorBannerSub: { fontFamily: MONO_FONT, fontSize: 10, marginTop: 2 },
-  historyCard: { padding: 13, gap: 6, marginTop: 4 },
+  playlistShelfSection: { gap: 10, marginBottom: 6 },
+  playlistShelfRow: { gap: 12, paddingVertical: 2 },
+  playlistSearchCard: {
+    width: 196,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: RADII.tile,
+    padding: 9,
+    gap: 10,
+  },
+  playlistSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: RADII.tile,
+    padding: 10,
+    gap: 12,
+  },
+  playlistSearchTitle: { fontSize: 13.5, fontWeight: '800' },
+  playlistSearchSub: { fontSize: 11 },
+  historyCard: { padding: 15, gap: 8, marginTop: 4 },
   historyHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    marginBottom: 6,
   },
   historyTitle: { fontFamily: MONO_FONT, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.6 },
   clearBox: {
     borderWidth: 1,
     borderRadius: RADII.xs,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   clearAllText: { fontFamily: MONO_FONT, fontSize: 10.5, fontWeight: '800' },
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 9,
+    paddingVertical: 11,
     borderTopWidth: 1,
-    gap: 10,
+    gap: 12,
   },
-  historyTermBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  historyTermBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  historyDelBtn: { paddingLeft: 6 },
   historyCode: { fontFamily: MONO_FONT, fontSize: 11, fontWeight: '700' },
   historyTermText: { fontSize: 13.5, fontWeight: '600', flexShrink: 1 },
   emptyBox: {
@@ -495,7 +657,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 28,
     marginTop: 18,
-    gap: 8,
+    gap: 10,
   },
   emptyTitle: { fontSize: 15.5, fontWeight: '700', textAlign: 'center' },
   empty: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
