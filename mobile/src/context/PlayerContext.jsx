@@ -18,6 +18,7 @@ import {
 
 const PlayerContext = createContext(null);
 const PlayerProgressContext = createContext({ positionSec: 0, durationSec: 0, isBuffering: false });
+export const REPEAT_MODES = ['off', 'all', 'one'];
 
 export function PlayerProvider({ children }) {
   const { location } = useLocation();
@@ -26,6 +27,7 @@ export function PlayerProvider({ children }) {
   const [recentTracks, setRecentTracks] = useState([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatMode, setRepeatMode] = useState('off');
   const [grantedQualityKbps, setGrantedQualityKbps] = useState(320);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
 
@@ -38,6 +40,7 @@ export function PlayerProvider({ children }) {
   const queueRef = useRef([]);
   const originalQueueOrderRef = useRef([]);
   const shuffleEnabledRef = useRef(false);
+  const repeatModeRef = useRef('off');
   const currentIndexRef = useRef(-1);
   const locationRef = useRef(location);
   const recentTracksRef = useRef([]);
@@ -51,6 +54,7 @@ export function PlayerProvider({ children }) {
   recentTracksRef.current = recentTracks;
   isPlayingRef.current = isPlaying;
   shuffleEnabledRef.current = shuffleEnabled;
+  repeatModeRef.current = repeatMode;
   progressRef.current = progressState;
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
@@ -427,11 +431,24 @@ export function PlayerProvider({ children }) {
     }
     const q = queueRef.current;
     const curIdx = currentIndexRef.current;
+    const mode = repeatModeRef.current;
+
+    if (mode === 'one' && curIdx >= 0 && curIdx < q.length) {
+      await startTrackAtIndexRef.current?.(q, curIdx, { initialSeekSec: 0, shouldPlay: true });
+      return;
+    }
+
     // Strict deterministic sequential order through queued playlists / Downloads / upcoming tracks
     if (curIdx >= 0 && curIdx + 1 < q.length) {
       await startTrackAtIndexRef.current?.(q, curIdx + 1);
       return;
     }
+
+    if (mode === 'all' && q.length > 0) {
+      await startTrackAtIndexRef.current?.(q, 0, { initialSeekSec: 0, shouldPlay: true });
+      return;
+    }
+
     await handleSmartAutoNext();
   }, [handleSmartAutoNext]);
 
@@ -455,6 +472,10 @@ export function PlayerProvider({ children }) {
     if (q.length === 0) return;
     if (currentIndexRef.current + 1 < q.length) {
       await startTrackAtIndexRef.current?.(q, currentIndexRef.current + 1);
+      return;
+    }
+    if (repeatModeRef.current === 'all') {
+      await startTrackAtIndexRef.current?.(q, 0);
       return;
     }
     await handleSmartAutoNext();
@@ -899,6 +920,23 @@ export function PlayerProvider({ children }) {
     }
   }, [guardListenerManualAction, shuffleUpcomingItems]);
 
+  const cycleRepeatMode = useCallback(() => {
+    if (guardListenerManualAction()) return;
+    setRepeatMode((prev) => {
+      const idx = REPEAT_MODES.indexOf(prev);
+      const next = REPEAT_MODES[(idx + 1) % REPEAT_MODES.length];
+      repeatModeRef.current = next;
+      return next;
+    });
+  }, [guardListenerManualAction]);
+
+  const setRepeatModeSafe = useCallback((mode) => {
+    if (guardListenerManualAction()) return;
+    if (!REPEAT_MODES.includes(mode)) return;
+    repeatModeRef.current = mode;
+    setRepeatMode(mode);
+  }, [guardListenerManualAction]);
+
   const playTrack = useCallback(
     async (track, trackList = [track], options = {}) => {
       if (!track) return;
@@ -1037,11 +1075,14 @@ export function PlayerProvider({ children }) {
       recentTracks,
       isPlaying,
       shuffleEnabled,
+      repeatMode,
       grantedQualityKbps,
       nowPlayingOpen,
       setNowPlayingOpen,
       playTrack,
       toggleShuffle,
+      cycleRepeatMode,
+      setRepeatMode: setRepeatModeSafe,
       playFromUpcoming,
       removeUpcomingTrack,
       moveUpcomingTrack,
@@ -1058,10 +1099,13 @@ export function PlayerProvider({ children }) {
       recentTracks,
       isPlaying,
       shuffleEnabled,
+      repeatMode,
       grantedQualityKbps,
       nowPlayingOpen,
       playTrack,
       toggleShuffle,
+      cycleRepeatMode,
+      setRepeatModeSafe,
       playFromUpcoming,
       removeUpcomingTrack,
       moveUpcomingTrack,

@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   FlatList,
   Image,
   Modal,
@@ -26,6 +28,117 @@ import { useTheme } from '../context/ThemeContext';
 import { COLORS, MONO_FONT, RADII } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
+const SPECTRUM_BAR_COUNT = 36;
+const BAR_FACTORS = Array.from({ length: SPECTRUM_BAR_COUNT }, (_, i) =>
+  0.42 + Math.abs(Math.sin(i * 0.72)) * 0.58
+);
+
+function AudioSpectrumRing({ isPlaying, accentColor, borderColor, children }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!isPlaying) {
+      pulse.stopAnimation();
+      pulse.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 900,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 900,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isPlaying, pulse]);
+
+  const ringScale = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.985, 1.022],
+  });
+
+  return (
+    <View style={styles.ringStage}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.spectrumHalo,
+          { borderColor, transform: [{ scale: ringScale }] },
+        ]}
+      >
+        {BAR_FACTORS.map((factor, idx) => {
+          const deg = (idx * 360) / SPECTRUM_BAR_COUNT;
+          const barLen = isPlaying ? Math.round(7 + factor * 11) : Math.round(5 + factor * 4);
+          return (
+            <View
+              key={`bar-${idx}`}
+              style={[
+                styles.spectrumArm,
+                { transform: [{ rotate: `${deg}deg` }] },
+              ]}
+            >
+              <View
+                style={[
+                  styles.spectrumBar,
+                  {
+                    height: barLen,
+                    backgroundColor: accentColor,
+                    opacity: isPlaying ? 0.35 + factor * 0.55 : 0.22,
+                  },
+                ]}
+              />
+            </View>
+          );
+        })}
+      </Animated.View>
+      {children}
+    </View>
+  );
+}
+
+function buildLyricCadenceLines(track, upcomingTracks, positionSec, durationSec) {
+  if (!track) return { prev: '', current: '', next: '' };
+  if (Array.isArray(track.lyricsLines) && track.lyricsLines.length >= 3) {
+    const ratio = durationSec > 0 ? positionSec / durationSec : 0;
+    const activeIdx = Math.min(
+      track.lyricsLines.length - 1,
+      Math.max(0, Math.floor(ratio * track.lyricsLines.length))
+    );
+    return {
+      prev: track.lyricsLines[activeIdx - 1] || `${track.artistName}`,
+      current: track.lyricsLines[activeIdx] || track.title,
+      next: track.lyricsLines[activeIdx + 1] || (upcomingTracks[0]?.title ? `Next: ${upcomingTracks[0].title}` : '—'),
+    };
+  }
+
+  const mood = track.mood || track.genre || 'Studio Playback';
+  const albumTag = track.albumName || `${mood} Session`;
+  const nextTitle = upcomingTracks[0]?.title ? `Up Next • ${upcomingTracks[0].title}` : `${mood} • Full Track`;
+
+  if (durationSec > 0 && positionSec / durationSec > 0.55) {
+    return {
+      prev: `${albumTag}`,
+      current: `${track.title} — ${track.artistName}`,
+      next: nextTitle,
+    };
+  }
+  return {
+    prev: `${mood} • ${formatDurationMs(track.durationMs)}`,
+    current: `${track.title} — ${track.artistName}`,
+    next: nextTitle,
+  };
+}
+
 export function NowPlayingModal() {
   const { colors } = useTheme();
   const {
@@ -33,7 +146,9 @@ export function NowPlayingModal() {
     upcomingTracks,
     isPlaying,
     shuffleEnabled,
+    repeatMode,
     toggleShuffle,
+    cycleRepeatMode,
     grantedQualityKbps,
     nowPlayingOpen,
     setNowPlayingOpen,
@@ -48,11 +163,16 @@ export function NowPlayingModal() {
   const { positionSec, durationSec, isBuffering } = usePlayerProgress();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { getTrackDownloadState, downloadTrack } = useDownloads();
-  const { isHosting, isClientConnected, localSyncStatus, readySummary } = useGroupSync();
+  const { isHosting, isClientConnected, localSyncStatus, readySummary, connectedPeers } = useGroupSync();
 
   const [barWidth, setBarWidth] = useState(0);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
+
+  const lyrics = useMemo(
+    () => buildLyricCadenceLines(currentTrack, upcomingTracks, positionSec, durationSec),
+    [currentTrack, upcomingTracks, positionSec, durationSec]
+  );
 
   if (!currentTrack) return null;
 
@@ -64,8 +184,11 @@ export function NowPlayingModal() {
   const syncActive = isHosting || isClientConnected;
 
   let syncBannerLabel = `${grantedQualityKbps || 320} KBPS STUDIO`;
+  let deviceFooterLabel = 'Solo Device • Ready to Sync';
   if (syncActive) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(localSyncStatus?.downloadPct) || 0)));
+    const devCount = (connectedPeers?.size || 0) + 1;
+    deviceFooterLabel = `${devCount} Synced Devices`;
     if (localSyncStatus?.readyState === 'DOWNLOADING') {
       syncBannerLabel = `BUFFERING ${pct}% • START AT 30%`;
     } else if (pct < 100) {
@@ -76,6 +199,10 @@ export function NowPlayingModal() {
       syncBannerLabel = 'WI-FI SYNC ACTIVE';
     }
   }
+
+  const repeatLabel =
+    repeatMode === 'one' ? 'REPEAT ONE' : repeatMode === 'all' ? 'REPEAT ALL' : 'REPEAT OFF';
+  const repeatActive = repeatMode !== 'off';
 
   const handleScrub = (evt) => {
     if (!barWidth || durationSec <= 0) return;
@@ -94,7 +221,7 @@ export function NowPlayingModal() {
             style={[styles.squareHeaderBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
             onPress={() => setNowPlayingOpen(false)}
           >
-            <Ionicons name="chevron-down" size={20} color={colors.text} />
+            <Ionicons name="chevron-down" size={19} color={colors.text} />
           </GlassPressable>
 
           <GlassPressable
@@ -124,7 +251,7 @@ export function NowPlayingModal() {
             >
               <Ionicons
                 name="list"
-                size={18}
+                size={17}
                 color={showQueue ? colors.primaryGlow : colors.textMuted}
               />
             </GlassPressable>
@@ -134,7 +261,7 @@ export function NowPlayingModal() {
             >
               <Ionicons
                 name="radio"
-                size={18}
+                size={17}
                 color={syncActive ? colors.syncAccent : colors.textMuted}
               />
             </GlassPressable>
@@ -145,7 +272,7 @@ export function NowPlayingModal() {
                 openAddToPlaylist(currentTrack);
               }}
             >
-              <Ionicons name="add" size={20} color={colors.text} />
+              <Ionicons name="add" size={19} color={colors.text} />
             </GlassPressable>
           </View>
         </View>
@@ -244,15 +371,21 @@ export function NowPlayingModal() {
           </GlassSurface>
         ) : (
           <View style={styles.artworkStage}>
-            <GlassSurface elevated style={styles.artworkFrame}>
-              {currentTrack.albumArtUrl ? (
-                <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
-              ) : (
-                <View style={[styles.artworkFallback, { backgroundColor: colors.bgDeep }]}>
-                  <Ionicons name="musical-notes" size={72} color={colors.primaryGlow} />
-                </View>
-              )}
-            </GlassSurface>
+            <AudioSpectrumRing
+              isPlaying={isPlaying}
+              accentColor={syncActive ? colors.syncAccent : colors.primaryGlow}
+              borderColor={syncActive ? colors.syncBorder : colors.glassBorder}
+            >
+              <GlassSurface elevated style={styles.artworkFrame}>
+                {currentTrack.albumArtUrl ? (
+                  <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
+                ) : (
+                  <View style={[styles.artworkFallback, { backgroundColor: colors.bgDeep }]}>
+                    <Ionicons name="musical-notes" size={62} color={colors.primaryGlow} />
+                  </View>
+                )}
+              </GlassSurface>
+            </AudioSpectrumRing>
           </View>
         )}
 
@@ -261,17 +394,12 @@ export function NowPlayingModal() {
           style={styles.metaCard}
         >
           <View style={styles.metaMain}>
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
+            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
               {currentTrack.title}
             </Text>
             <Text style={[styles.artist, { color: colors.primaryGlow }]} numberOfLines={1}>
-              {currentTrack.artistName}
+              {currentTrack.artistName}{currentTrack.albumName ? ` • ${currentTrack.albumName}` : ''}
             </Text>
-            {currentTrack.albumName ? (
-              <Text style={[styles.album, { color: colors.textSubtle }]} numberOfLines={1}>
-                {currentTrack.albumName}
-              </Text>
-            ) : null}
           </View>
           <View style={styles.metaActionCol}>
             <GlassPressable
@@ -285,7 +413,7 @@ export function NowPlayingModal() {
             >
               <Ionicons
                 name={isTrackDownloaded ? 'checkmark-done' : 'arrow-down'}
-                size={15}
+                size={14}
                 color={isTrackDownloaded ? colors.syncAccent : colors.text}
               />
               <Text
@@ -297,7 +425,7 @@ export function NowPlayingModal() {
                 {isTrackDownloaded
                   ? 'SAVED'
                   : dlState.status === 'QUEUED'
-                    ? 'QUEUE'
+                    ? 'Q'
                     : dlState.status === 'DOWNLOADING'
                       ? `${dlState.progressPct}%`
                       : 'SAVE'}
@@ -314,12 +442,29 @@ export function NowPlayingModal() {
             >
               <Ionicons
                 name={liked ? 'heart' : 'heart-outline'}
-                size={19}
+                size={18}
                 color={liked ? colors.favorite : colors.textMuted}
               />
             </GlassPressable>
           </View>
         </GlassSurface>
+
+        <View
+          style={[
+            styles.lyricsPanel,
+            { backgroundColor: colors.glassFill, borderColor: colors.glassBorderSubtle },
+          ]}
+        >
+          <Text style={[styles.lyricMuted, { color: colors.textSubtle }]} numberOfLines={1}>
+            {lyrics.prev}
+          </Text>
+          <Text style={[styles.lyricActive, { color: colors.text }]} numberOfLines={1}>
+            {lyrics.current}
+          </Text>
+          <Text style={[styles.lyricMuted, { color: colors.textSubtle }]} numberOfLines={1}>
+            {lyrics.next}
+          </Text>
+        </View>
 
         <View style={styles.progressSection}>
           <Pressable
@@ -353,6 +498,9 @@ export function NowPlayingModal() {
             <Text style={[styles.timeText, { color: colors.textMuted }]}>
               {formatDurationSeconds(positionSec)}
             </Text>
+            <Text style={[styles.repeatStatusHint, { color: repeatActive ? colors.primaryGlow : colors.textSubtle }]}>
+              {repeatLabel}
+            </Text>
             <Text style={[styles.timeText, { color: colors.textMuted }]}>
               {formatDurationSeconds(durationSec)}
             </Text>
@@ -374,13 +522,6 @@ export function NowPlayingModal() {
               size={18}
               color={shuffleEnabled ? colors.primaryGlow : colors.textMuted}
             />
-          </GlassPressable>
-
-          <GlassPressable
-            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
-            onPress={() => seekTo(Math.max(0, positionSec - 15))}
-          >
-            <Text style={[styles.seekLabel, { color: colors.textMuted }]}>-15</Text>
           </GlassPressable>
 
           <GlassPressable
@@ -413,32 +554,72 @@ export function NowPlayingModal() {
           </GlassPressable>
 
           <GlassPressable
-            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
-            onPress={() => seekTo(Math.min(durationSec, positionSec + 15))}
+            style={[
+              styles.ctrlBtn,
+              { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+              repeatActive && { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
+            ]}
+            onPress={cycleRepeatMode}
+            accessibilityLabel={`Repeat mode ${repeatMode}`}
           >
-            <Text style={[styles.seekLabel, { color: colors.textMuted }]}>+15</Text>
+            <Ionicons
+              name="repeat"
+              size={18}
+              color={repeatActive ? colors.primaryGlow : colors.textMuted}
+            />
+            {repeatMode === 'one' && (
+              <View style={[styles.repeatOneBadge, { backgroundColor: colors.primaryGlow }]}>
+                <Text style={[styles.repeatOneText, { color: colors.ctaText }]}>1</Text>
+              </View>
+            )}
+            {repeatMode === 'all' && (
+              <View style={[styles.repeatAllDot, { backgroundColor: colors.primaryGlow }]} />
+            )}
           </GlassPressable>
         </View>
 
-        <GlassPressable
-          style={[
-            styles.upNextStrip,
-            { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-          ]}
-          onPress={() => setShowQueue((p) => !p)}
-        >
-          <Text style={[styles.upNextCode, { color: colors.primaryGlow }]}>NEXT</Text>
-          <Text style={[styles.upNextText, { color: colors.textMuted }]} numberOfLines={1}>
-            {upcomingTracks[0]
-              ? `(${upcomingTracks.length}) ${upcomingTracks[0].title}`
-              : 'Auto-curating same-language queue...'}
-          </Text>
-          <Ionicons
-            name={showQueue ? 'chevron-down' : 'chevron-up'}
-            size={15}
-            color={colors.textMuted}
-          />
-        </GlassPressable>
+        <View style={styles.footerBarRow}>
+          <GlassPressable
+            style={[
+              styles.footerDeviceBtn,
+              {
+                backgroundColor: syncActive ? colors.syncMuted : colors.glassFill,
+                borderColor: syncActive ? colors.syncBorder : colors.glassBorder,
+              },
+            ]}
+            onPress={() => setSyncModalOpen(true)}
+          >
+            <Ionicons
+              name="radio"
+              size={14}
+              color={syncActive ? colors.syncAccent : colors.textMuted}
+            />
+            <Text
+              style={[styles.footerBtnText, { color: syncActive ? colors.syncAccent : colors.textMuted }]}
+              numberOfLines={1}
+            >
+              {deviceFooterLabel}
+            </Text>
+          </GlassPressable>
+
+          <GlassPressable
+            style={[
+              styles.footerQueueBtn,
+              { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+            ]}
+            onPress={() => setShowQueue((p) => !p)}
+          >
+            <Text style={[styles.upNextCode, { color: colors.primaryGlow }]}>UP NEXT</Text>
+            <Text style={[styles.footerBtnText, { color: colors.text }]} numberOfLines={1}>
+              ({upcomingTracks.length})
+            </Text>
+            <Ionicons
+              name={showQueue ? 'chevron-down' : 'chevron-up'}
+              size={14}
+              color={colors.textMuted}
+            />
+          </GlassPressable>
+        </View>
       </SafeAreaView>
     </Modal>
   );
@@ -447,21 +628,21 @@ export function NowPlayingModal() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     justifyContent: 'space-between',
-    paddingBottom: 22,
+    paddingBottom: 16,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderBottomWidth: 1,
-    gap: 10,
+    gap: 8,
   },
   squareHeaderBtn: {
-    width: 38,
-    height: 38,
+    width: 34,
+    height: 34,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
@@ -469,7 +650,7 @@ const styles = StyleSheet.create({
   },
   headerActionGroup: {
     flexDirection: 'row',
-    gap: 9,
+    gap: 5,
   },
   telemetryBadge: {
     flexDirection: 'row',
@@ -477,7 +658,7 @@ const styles = StyleSheet.create({
     gap: 6,
     borderWidth: 1,
     paddingHorizontal: 10,
-    height: 36,
+    height: 34,
     borderRadius: RADII.control,
   },
   syncLed: { width: 6, height: 6, borderRadius: RADII.xs },
@@ -485,32 +666,60 @@ const styles = StyleSheet.create({
     fontFamily: MONO_FONT,
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.7,
+    letterSpacing: 0.6,
   },
   artworkStage: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 4,
+    marginVertical: 2,
+  },
+  ringStage: {
+    width: 248,
+    height: 248,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  spectrumHalo: {
+    position: 'absolute',
+    width: 244,
+    height: 244,
+    borderRadius: 122,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spectrumArm: {
+    position: 'absolute',
+    width: 244,
+    height: 244,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
+  spectrumBar: {
+    width: 2.5,
+    borderRadius: 1,
+    marginTop: 2,
   },
   artworkFrame: {
     padding: 4,
     borderRadius: RADII.card,
   },
   artwork: {
-    width: 280,
-    height: 280,
+    width: 192,
+    height: 192,
     borderRadius: RADII.tile,
   },
   artworkFallback: {
-    width: 280,
-    height: 280,
+    width: 192,
+    height: 192,
     borderRadius: RADII.tile,
     alignItems: 'center',
     justifyContent: 'center',
   },
   queueCard: {
     flex: 1,
-    marginVertical: 10,
+    marginVertical: 8,
     padding: 12,
     gap: 10,
   },
@@ -534,7 +743,7 @@ const styles = StyleSheet.create({
   },
   queueBackBox: {
     borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: RADII.control,
   },
@@ -582,59 +791,71 @@ const styles = StyleSheet.create({
   },
   queueItemTitle: { fontSize: 13, fontWeight: '700' },
   queueItemMeta: { fontSize: 11, marginTop: 1 },
-  queueItemActions: { flexDirection: 'row', alignItems: 'center', gap: 12, marginLeft: 4 },
+  queueItemActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 4 },
   metaCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingRight: 14,
-    paddingLeft: 17,
-    gap: 14,
+    paddingVertical: 11,
+    paddingRight: 11,
+    paddingLeft: 14,
+    gap: 10,
   },
   metaMain: { flex: 1 },
   title: {
-    fontSize: 19.5,
+    fontSize: 17.5,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.3,
   },
   artist: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
-    marginTop: 3,
-  },
-  album: {
-    fontSize: 11.5,
     marginTop: 2,
   },
   metaActionCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
   },
   dlActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    height: 38,
+    gap: 5,
+    paddingHorizontal: 9,
+    height: 34,
     borderRadius: RADII.control,
     borderWidth: 1,
   },
   dlActionText: {
     fontFamily: MONO_FONT,
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '800',
   },
   heartBtn: {
-    width: 38,
-    height: 38,
+    width: 34,
+    height: 34,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressSection: { gap: 4 },
-  scrubberHitArea: { paddingVertical: 10 },
+  lyricsPanel: {
+    borderWidth: 1,
+    borderRadius: RADII.tile,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 3,
+    alignItems: 'center',
+  },
+  lyricMuted: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  lyricActive: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  progressSection: { gap: 3 },
+  scrubberHitArea: { paddingVertical: 8 },
   progressTrack: {
     height: 4,
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
@@ -646,60 +867,100 @@ const styles = StyleSheet.create({
     position: 'absolute',
     marginLeft: -5,
     width: 10,
-    height: 16,
+    height: 15,
     borderRadius: RADII.xs,
   },
-  timeRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   timeText: {
     fontFamily: MONO_FONT,
     fontSize: 11,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
+  repeatStatusHint: {
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
   transportConsole: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 9,
+    justifyContent: 'center',
+    gap: 7,
   },
   ctrlBtn: {
     width: 44,
-    height: 46,
+    height: 44,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  seekLabel: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    fontWeight: '800',
+    position: 'relative',
   },
   mainPlayBtn: {
     flex: 1,
-    height: 50,
+    maxWidth: 116,
+    height: 48,
     borderRadius: RADII.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  upNextStrip: {
+  repeatOneBadge: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 13,
+    height: 13,
+    borderRadius: RADII.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  repeatOneText: {
+    fontFamily: MONO_FONT,
+    fontSize: 8.5,
+    fontWeight: '900',
+  },
+  repeatAllDot: {
+    position: 'absolute',
+    bottom: 4,
+    width: 6,
+    height: 2.5,
+  },
+  footerBarRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  footerDeviceBtn: {
+    flex: 1.4,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     borderWidth: 1,
     borderRadius: RADII.control,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 10,
+    height: 36,
+  },
+  footerQueueBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingHorizontal: 10,
+    height: 36,
   },
   upNextCode: {
     fontFamily: MONO_FONT,
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
   },
-  upNextText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
+  footerBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    flexShrink: 1,
   },
 });

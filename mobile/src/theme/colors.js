@@ -8,12 +8,12 @@ export const COLORS = themeRegistry.get('ocean').colors;
 export const RADII = BASE_RADII;
 
 export const SPACING = {
-  screenX: 18,
-  sectionGap: 24,
-  cardPad: 16,
-  rowGap: 10,
-  btnGap: 12,
-  btnGapTight: 10,
+  screenX: 14,
+  sectionGap: 18,
+  cardPad: 12,
+  rowGap: 6,
+  btnGap: 6,
+  btnGapTight: 5,
 };
 
 export const GLASS_SHADOWS = {

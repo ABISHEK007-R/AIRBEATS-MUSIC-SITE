@@ -66,9 +66,17 @@ export function MiniPlayer() {
           )}
 
           <View style={styles.meta}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               {syncActive && (
                 <View style={[styles.syncLed, { backgroundColor: colors.syncAccent }]} />
+              )}
+              {isPlaying && (
+                <View style={styles.miniWave}>
+                  <View style={[styles.waveBar, { height: 7, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
+                  <View style={[styles.waveBar, { height: 11, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
+                  <View style={[styles.waveBar, { height: 6, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
+                  <View style={[styles.waveBar, { height: 9, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
+                </View>
               )}
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                 {currentTrack.title}
@@ -161,34 +169,36 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 10,
   },
-  art: { width: 42, height: 42, borderRadius: RADII.xs },
+  art: { width: 40, height: 40, borderRadius: RADII.xs },
   artFallback: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: RADII.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   meta: { flex: 1, gap: 2 },
   syncLed: { width: 6, height: 6, borderRadius: RADII.xs },
+  miniWave: { flexDirection: 'row', alignItems: 'flex-end', gap: 1.5, marginRight: 2 },
+  waveBar: { width: 2, borderRadius: 1 },
   title: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
   artist: { fontFamily: MONO_FONT, fontSize: 10.5 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 9, marginLeft: 4 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 2 },
   ctrlSquare: {
-    width: 32,
-    height: 32,
+    width: 30,
+    height: 30,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playSquare: {
-    width: 36,
-    height: 32,
+    width: 33,
+    height: 30,
     borderRadius: RADII.control,
     alignItems: 'center',
     justifyContent: 'center',
