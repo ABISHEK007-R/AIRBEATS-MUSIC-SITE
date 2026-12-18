@@ -1,5 +1,35 @@
 const LRC_TIMESTAMP_RE = /^\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/;
 
+const SCRIPT_TO_ISO = [
+  { iso: 'hi', re: /[\u0900-\u097F]/ },
+  { iso: 'pa', re: /[\u0A00-\u0A7F]/ },
+  { iso: 'bn', re: /[\u0980-\u09FF]/ },
+  { iso: 'ta', re: /[\u0B80-\u0BFF]/ },
+  { iso: 'te', re: /[\u0C00-\u0C7F]/ },
+  { iso: 'kn', re: /[\u0C80-\u0CFF]/ },
+  { iso: 'ml', re: /[\u0D00-\u0D7F]/ },
+  { iso: 'ko', re: /[\uAC00-\uD7AF]/ },
+  { iso: 'ja', re: /[\u3040-\u30FF]/ },
+];
+
+const TRACK_LANG_TO_ISO = {
+  hindi: 'hi',
+  marathi: 'mr',
+  punjabi: 'pa',
+  telugu: 'te',
+  malayalam: 'ml',
+  kannada: 'kn',
+  bengali: 'bn',
+  tamil: 'ta',
+  japanese: 'ja',
+  korean: 'ko',
+  french: 'fr',
+  german: 'de',
+  spanish: 'es',
+  portuguese: 'pt',
+  english: 'en',
+};
+
 export function sanitizeLyricLineText(rawText) {
   return String(rawText || '')
     .replace(/<br\s*\/?>/gi, '\n')
@@ -68,4 +98,43 @@ export function findActiveLyricIndex(lines, positionSec = 0) {
     }
   }
   return active;
+}
+
+export function estimatePlainLyricIndex(lines, positionSec = 0, durationSec = 0) {
+  if (!Array.isArray(lines) || lines.length === 0) return -1;
+  const dur = Math.max(1, Number(durationSec) || 180);
+  const pos = Math.max(0, Number(positionSec) || 0);
+  const ratio = Math.min(0.999, Math.max(0, pos / dur));
+  return Math.min(lines.length - 1, Math.floor(ratio * lines.length));
+}
+
+export function detectLyricsLanguageIso(lines = [], track = null) {
+  const sample = (Array.isArray(lines) ? lines : [])
+    .slice(0, 12)
+    .map((l) => l?.text || '')
+    .join(' ');
+  for (const { iso, re } of SCRIPT_TO_ISO) {
+    if (re.test(sample)) return iso;
+  }
+  const trackLang = String(track?.language || '').trim().toLowerCase();
+  if (trackLang && TRACK_LANG_TO_ISO[trackLang]) {
+    return TRACK_LANG_TO_ISO[trackLang];
+  }
+  return 'en';
+}
+
+export function areLyricsPredominantlyEnglish(lines = [], track = null) {
+  const sample = (Array.isArray(lines) ? lines : [])
+    .slice(0, 15)
+    .map((l) => l?.text || '')
+    .join(' ')
+    .trim();
+  if (!sample) return true;
+  if (SCRIPT_TO_ISO.some(({ re }) => re.test(sample))) return false;
+  const iso = detectLyricsLanguageIso(lines, track);
+  if (iso && iso !== 'en') {
+    const engWords = /\b(the|and|you|love|heart|night|with|that|this|for|from|when|here)\b/i;
+    return engWords.test(sample);
+  }
+  return true;
 }

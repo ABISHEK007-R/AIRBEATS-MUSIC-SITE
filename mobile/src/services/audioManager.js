@@ -351,7 +351,7 @@ class BackgroundAudioManager {
         {
           shouldPlay: autoPlay,
           positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
-          progressUpdateIntervalMillis: prewarmHardware ? 120 : 400,
+          progressUpdateIntervalMillis: 240,
         },
         (status) => {
           if (token !== this.playToken || !status.isLoaded) return;

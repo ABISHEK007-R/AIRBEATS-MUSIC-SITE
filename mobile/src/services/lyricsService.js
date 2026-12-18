@@ -1,6 +1,9 @@
 import axios from 'axios';
 import * as FileSystem from 'expo-file-system';
 import {
+  areLyricsPredominantlyEnglish,
+  detectLyricsLanguageIso,
+  estimatePlainLyricIndex,
   findActiveLyricIndex,
   parseLrcSyncedLyrics,
   parsePlainLyricsLines,
@@ -12,10 +15,16 @@ import { networkHealthService } from './networkHealthService';
 const LYRICS_CACHE_FILE = FileSystem.documentDirectory
   ? `${FileSystem.documentDirectory}airbeats_lyrics_cache_v1.json`
   : null;
+const LYRICS_LANG_PREF_FILE = FileSystem.documentDirectory
+  ? `${FileSystem.documentDirectory}airbeats_lyrics_lang_pref.json`
+  : null;
 
 const MAX_NON_PINNED_ENTRIES = 220;
+let cachedPreferredLang = 'original';
+let prefLoaded = false;
 
 export {
+  estimatePlainLyricIndex,
   findActiveLyricIndex,
   parseLrcSyncedLyrics,
   parsePlainLyricsLines,
@@ -293,9 +302,126 @@ async function saveCache() {
   }
 }
 
+const inflightTranslations = new Map();
+
+async function translateLinesToEnglish(lines, track) {
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  if (areLyricsPredominantlyEnglish(lines, track)) {
+    return lines;
+  }
+
+  const srcIso = detectLyricsLanguageIso(lines, track);
+  if (!srcIso || srcIso === 'en') {
+    return null;
+  }
+
+  const maxLines = Math.min(lines.length, 90);
+  const batches = [];
+  let idx = 0;
+  while (idx < maxLines) {
+    const chunk = [];
+    let chars = 0;
+    while (idx < maxLines && chars + (lines[idx]?.text?.length || 0) < 380 && chunk.length < 8) {
+      chunk.push({ idx, text: lines[idx].text || '♪', isInstrumental: Boolean(lines[idx].isInstrumental) });
+      chars += (lines[idx].text?.length || 0) + 3;
+      idx += 1;
+    }
+    if (chunk.length === 0) {
+      chunk.push({ idx, text: lines[idx].text || '♪', isInstrumental: Boolean(lines[idx].isInstrumental) });
+      idx += 1;
+    }
+    batches.push(chunk);
+  }
+
+  const translatedMap = new Map();
+  let successCount = 0;
+  const timeout = networkHealthService.getHttpTimeoutMs(4500);
+
+  // Translate in small concurrent batches (max 2 workers) preserving line index & timestamps
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(2, batches.length) }, async () => {
+      while (cursor < batches.length) {
+        const bIdx = cursor;
+        cursor += 1;
+        const batch = batches[bIdx];
+        const queryLines = batch.map((row) => (row.isInstrumental ? '♪' : row.text)).join('\n');
+        try {
+          const { data } = await safeLyricsHttp.get('https://api.mymemory.translated.net/get', {
+            params: {
+              q: queryLines,
+              langpair: `${srcIso}|en`,
+            },
+            timeout,
+          });
+          const rawTranslated = String(data?.responseData?.translatedText || '');
+          if (!rawTranslated || rawTranslated.toUpperCase().includes('INVALID LANGUAGE PAIR')) {
+            continue;
+          }
+          const parts = rawTranslated.split(/\r?\n/);
+          for (let j = 0; j < batch.length; j += 1) {
+            const origRow = batch[j];
+            if (origRow.isInstrumental) {
+              translatedMap.set(origRow.idx, '♪');
+            } else {
+              const cleanPart = sanitizeLyricLineText(parts[j] || origRow.text);
+              if (cleanPart) {
+                translatedMap.set(origRow.idx, cleanPart);
+                if (cleanPart.toLowerCase() !== origRow.text.toLowerCase()) {
+                  successCount += 1;
+                }
+              }
+            }
+          }
+        } catch {
+          // Skip failed chunk cleanly
+        }
+      }
+    })
+  );
+
+  if (successCount === 0) return null;
+  return lines.slice(0, maxLines).map((orig, i) => ({
+    timeSec: orig.timeSec,
+    isInstrumental: orig.isInstrumental,
+    text: translatedMap.get(i) || orig.text,
+  }));
+}
+
 export const lyricsService = {
   buildKey: buildLyricsKey,
   findActiveLyricIndex,
+  estimatePlainLyricIndex,
+
+  async getPreferredLanguage() {
+    if (prefLoaded) return cachedPreferredLang;
+    prefLoaded = true;
+    if (!LYRICS_LANG_PREF_FILE) return cachedPreferredLang;
+    try {
+      const info = await FileSystem.getInfoAsync(LYRICS_LANG_PREF_FILE);
+      if (!info.exists) return cachedPreferredLang;
+      const raw = await FileSystem.readAsStringAsync(LYRICS_LANG_PREF_FILE);
+      const parsed = JSON.parse(raw);
+      if (parsed?.lang === 'english' || parsed?.lang === 'original') {
+        cachedPreferredLang = parsed.lang;
+      }
+    } catch {
+      // Keep default 'original'
+    }
+    return cachedPreferredLang;
+  },
+
+  async setPreferredLanguage(lang) {
+    const next = lang === 'english' ? 'english' : 'original';
+    cachedPreferredLang = next;
+    prefLoaded = true;
+    if (LYRICS_LANG_PREF_FILE) {
+      FileSystem.writeAsStringAsync(LYRICS_LANG_PREF_FILE, JSON.stringify({ lang: next })).catch(
+        () => {}
+      );
+    }
+    return next;
+  },
 
   async getCachedLyrics(track) {
     await loadCache();
@@ -307,6 +433,7 @@ export const lyricsService = {
         status: 'FOUND',
         isSynced: Boolean(hit.isSynced),
         lines: hit.lines,
+        englishLines: Array.isArray(hit.englishLines) ? hit.englishLines : null,
         source: hit.source || 'Cached',
         cachedOffline: true,
       };
@@ -314,14 +441,7 @@ export const lyricsService = {
     return null;
   },
 
-  async getLyricsForTrack(
-    track,
-    { offlineOnly = false, forceRefresh = false, pinOffline = false } = {}
-  ) {
-    if (!track) {
-      return { status: 'UNAVAILABLE', isSynced: false, lines: [], source: null, cachedOffline: false };
-    }
-
+  async _resolveBaseLyrics(track, { offlineOnly = false, forceRefresh = false, pinOffline = false } = {}) {
     await loadCache();
     const key = buildLyricsKey(track);
     const cached = key ? cacheEntries[key] : null;
@@ -335,6 +455,7 @@ export const lyricsService = {
         status: 'FOUND',
         isSynced: Boolean(cached.isSynced),
         lines: cached.lines,
+        englishLines: Array.isArray(cached.englishLines) ? cached.englishLines : null,
         source: cached.source || 'Cached',
         cachedOffline: true,
       };
@@ -359,10 +480,12 @@ export const lyricsService = {
       try {
         const resolved = await lyricsProviderRegistry.resolve(track);
         if (resolved && Array.isArray(resolved.lines) && resolved.lines.length > 0) {
+          const prevEng = cacheEntries[key]?.englishLines;
           if (key) {
             cacheEntries[key] = {
               isSynced: Boolean(resolved.isSynced),
               lines: resolved.lines.slice(0, 400),
+              englishLines: !forceRefresh && Array.isArray(prevEng) ? prevEng : null,
               source: resolved.source || 'Verified Lyrics',
               pinnedOffline: Boolean(pinOffline),
               updatedAtMs: Date.now(),
@@ -373,6 +496,7 @@ export const lyricsService = {
             status: 'FOUND',
             isSynced: Boolean(resolved.isSynced),
             lines: resolved.lines,
+            englishLines: !forceRefresh && Array.isArray(prevEng) ? prevEng : null,
             source: resolved.source || 'Verified Lyrics',
             cachedOffline: true,
           };
@@ -391,6 +515,116 @@ export const lyricsService = {
 
     inflightRequests.set(key, reqPromise);
     return reqPromise;
+  },
+
+  async getLyricsForTrack(
+    track,
+    {
+      offlineOnly = false,
+      forceRefresh = false,
+      pinOffline = false,
+      targetLanguage = null,
+    } = {}
+  ) {
+    if (!track) {
+      return {
+        status: 'UNAVAILABLE',
+        isSynced: false,
+        lines: [],
+        source: null,
+        cachedOffline: false,
+        activeLang: 'original',
+        translationFallbackNotice: null,
+      };
+    }
+
+    const desiredLang = targetLanguage || (await this.getPreferredLanguage());
+    const base = await this._resolveBaseLyrics(track, { offlineOnly, forceRefresh, pinOffline });
+    if (base.status !== 'FOUND' || !Array.isArray(base.lines) || base.lines.length === 0) {
+      return {
+        ...base,
+        activeLang: desiredLang,
+        translationFallbackNotice: null,
+      };
+    }
+
+    if (desiredLang !== 'english') {
+      return {
+        ...base,
+        activeLang: 'original',
+        isTranslated: false,
+        translationFallbackNotice: null,
+      };
+    }
+
+    if (areLyricsPredominantlyEnglish(base.lines, track)) {
+      return {
+        ...base,
+        activeLang: 'english',
+        isTranslated: false,
+        translationFallbackNotice: null,
+      };
+    }
+
+    const key = buildLyricsKey(track);
+    if (!forceRefresh && Array.isArray(base.englishLines) && base.englishLines.length > 0) {
+      return {
+        ...base,
+        lines: base.englishLines,
+        source: `${base.source || 'Lyrics'} • EN`,
+        activeLang: 'english',
+        isTranslated: true,
+        translationFallbackNotice: null,
+      };
+    }
+
+    await networkHealthService.refreshConnectivity().catch(() => {});
+    if (offlineOnly || networkHealthService.isOffline) {
+      return {
+        ...base,
+        activeLang: 'original',
+        isTranslated: false,
+        translationFallbackNotice: 'English translation unavailable offline — showing original lyrics.',
+      };
+    }
+
+    const tKey = `${key}:en`;
+    let translated = null;
+    if (inflightTranslations.has(tKey)) {
+      translated = await inflightTranslations.get(tKey);
+    } else {
+      const p = translateLinesToEnglish(base.lines, track).finally(() =>
+        inflightTranslations.delete(tKey)
+      );
+      inflightTranslations.set(tKey, p);
+      translated = await p;
+    }
+
+    if (Array.isArray(translated) && translated.length > 0) {
+      if (key && cacheEntries[key]) {
+        cacheEntries[key] = {
+          ...cacheEntries[key],
+          englishLines: translated,
+          updatedAtMs: Date.now(),
+        };
+        await saveCache();
+      }
+      return {
+        ...base,
+        lines: translated,
+        source: `${base.source || 'Lyrics'} • EN`,
+        activeLang: 'english',
+        isTranslated: true,
+        translationFallbackNotice: null,
+      };
+    }
+
+    return {
+      ...base,
+      activeLang: 'original',
+      isTranslated: false,
+      translationFallbackNotice: 'English translation unavailable for this track — showing original lyrics.',
+    };
   },
 
   async prefetchForTrack(track, { pinOffline = true } = {}) {

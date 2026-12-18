@@ -31,12 +31,12 @@ import { lyricsService } from '../services/lyricsService';
 import { MONO_FONT, RADII } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
-const SPECTRUM_BAR_COUNT = 36;
+const SPECTRUM_BAR_COUNT = 64;
 const BAR_FACTORS = Array.from({ length: SPECTRUM_BAR_COUNT }, (_, i) =>
-  0.42 + Math.abs(Math.sin(i * 0.72)) * 0.58
+  0.34 + Math.abs(Math.sin(i * 0.68) * Math.cos(i * 0.27)) * 0.66
 );
 
-function AudioSpectrumRing({ isPlaying, accentColor, borderColor, children }) {
+function AudioSpectrumRing({ isPlaying, accentColor, secondaryColor, borderColor, children }) {
   const pulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -49,13 +49,13 @@ function AudioSpectrumRing({ isPlaying, accentColor, borderColor, children }) {
       Animated.sequence([
         Animated.timing(pulse, {
           toValue: 1,
-          duration: 900,
+          duration: 850,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(pulse, {
           toValue: 0,
-          duration: 900,
+          duration: 850,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
@@ -67,7 +67,7 @@ function AudioSpectrumRing({ isPlaying, accentColor, borderColor, children }) {
 
   const ringScale = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.985, 1.022],
+    outputRange: [0.985, 1.028],
   });
 
   return (
@@ -81,7 +81,8 @@ function AudioSpectrumRing({ isPlaying, accentColor, borderColor, children }) {
       >
         {BAR_FACTORS.map((factor, idx) => {
           const deg = (idx * 360) / SPECTRUM_BAR_COUNT;
-          const barLen = isPlaying ? Math.round(7 + factor * 11) : Math.round(5 + factor * 4);
+          const barLen = isPlaying ? Math.round(7 + factor * 16) : Math.round(5 + factor * 6);
+          const barColor = idx % 2 === 0 ? accentColor : secondaryColor || accentColor;
           return (
             <View
               key={`bar-${idx}`}
@@ -95,8 +96,8 @@ function AudioSpectrumRing({ isPlaying, accentColor, borderColor, children }) {
                   styles.spectrumBar,
                   {
                     height: barLen,
-                    backgroundColor: accentColor,
-                    opacity: isPlaying ? 0.35 + factor * 0.55 : 0.22,
+                    backgroundColor: barColor,
+                    opacity: isPlaying ? 0.42 + factor * 0.56 : 0.25,
                   },
                 ]}
               />
@@ -121,35 +122,22 @@ function buildLyricCadenceLines(
 
   const lines = fetchedLyrics?.lines;
   if (fetchedLyrics?.status === 'FOUND' && Array.isArray(lines) && lines.length > 0) {
-    if (fetchedLyrics.isSynced) {
-      const idx = activeLyricIdx >= 0 ? activeLyricIdx : 0;
-      return {
-        prev: idx > 0 ? lines[idx - 1].text : track.artistName,
-        current: lines[idx]?.text || track.title,
-        next:
-          idx + 1 < lines.length
-            ? lines[idx + 1].text
-            : upcomingTracks[0]?.title
-              ? `Next: ${upcomingTracks[0].title}`
-              : '—',
-        hasRealLyrics: true,
-        isSynced: true,
-      };
-    }
-
-    const ratio = durationSec > 0 ? Math.min(0.99, Math.max(0, positionSec / durationSec)) : 0;
-    const estIdx = Math.min(lines.length - 1, Math.floor(ratio * lines.length));
+    const idx =
+      activeLyricIdx >= 0
+        ? Math.min(lines.length - 1, activeLyricIdx)
+        : lyricsService.estimatePlainLyricIndex(lines, positionSec, durationSec || track.durationMs / 1000);
+    const safeIdx = Math.max(0, idx);
     return {
-      prev: estIdx > 0 ? lines[estIdx - 1].text : track.artistName,
-      current: lines[estIdx]?.text || lines[0].text,
+      prev: safeIdx > 0 ? lines[safeIdx - 1].text : track.artistName,
+      current: lines[safeIdx]?.text || lines[0].text,
       next:
-        estIdx + 1 < lines.length
-          ? lines[estIdx + 1].text
+        safeIdx + 1 < lines.length
+          ? lines[safeIdx + 1].text
           : upcomingTracks[0]?.title
             ? `Next: ${upcomingTracks[0].title}`
             : '—',
       hasRealLyrics: true,
-      isSynced: false,
+      isSynced: Boolean(fetchedLyrics.isSynced),
     };
   }
 
@@ -207,6 +195,9 @@ export function NowPlayingModal() {
   const [barWidth, setBarWidth] = useState(0);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [viewMode, setViewMode] = useState('DECK'); // 'DECK' | 'LYRICS' | 'QUEUE'
+  const [lyricsLang, setLyricsLang] = useState('original'); // 'original' | 'english'
+  const [userPausedAutoScroll, setUserPausedAutoScroll] = useState(false);
+  const [livePositionSec, setLivePositionSec] = useState(0);
   const [lyricsState, setLyricsState] = useState({
     trackId: null,
     status: 'IDLE',
@@ -214,19 +205,55 @@ export function NowPlayingModal() {
     lines: [],
     source: null,
     cachedOffline: false,
+    activeLang: 'original',
+    translationFallbackNotice: null,
   });
 
   const lyricsScrollRef = useRef(null);
+  const lyricRowLayoutsRef = useRef({});
+  const lyricsViewportHeightRef = useRef(260);
   const manualLyricsScrollTsRef = useRef(0);
+  const manualResumeTimerRef = useRef(null);
+  const livePosSyncRef = useRef({ baseSec: 0, baseTs: Date.now() });
 
   const dlState = getTrackDownloadState(currentTrack);
   const isTrackDownloaded = dlState.status === 'DOWNLOADED';
   const isTrackDlBusy = dlState.status === 'DOWNLOADING' || dlState.status === 'QUEUED';
+  const effectiveDurationSec = durationSec > 0 ? durationSec : (currentTrack?.durationMs || 0) / 1000;
+
+  // Load persisted lyrics language preference once
+  useEffect(() => {
+    lyricsService.getPreferredLanguage().then(setLyricsLang).catch(() => {});
+    return () => {
+      if (manualResumeTimerRef.current) clearTimeout(manualResumeTimerRef.current);
+    };
+  }, []);
+
+  // Synchronize smooth local playback clock for frame-accurate lyric scrolling
+  useEffect(() => {
+    livePosSyncRef.current = { baseSec: positionSec, baseTs: Date.now() };
+    setLivePositionSec(positionSec);
+  }, [positionSec, currentTrack?.id]);
+
+  useEffect(() => {
+    if (!nowPlayingOpen || !isPlaying || isBuffering || !currentTrack) return undefined;
+    const timer = setInterval(() => {
+      const { baseSec, baseTs } = livePosSyncRef.current;
+      const extrapolated = baseSec + (Date.now() - baseTs) / 1000;
+      const bounded =
+        effectiveDurationSec > 0 ? Math.min(effectiveDurationSec, extrapolated) : extrapolated;
+      setLivePositionSec(Math.max(0, bounded));
+    }, 160);
+    return () => clearInterval(timer);
+  }, [nowPlayingOpen, isPlaying, isBuffering, currentTrack?.id, effectiveDurationSec]);
 
   const loadLyricsForActiveTrack = useCallback(
-    async ({ forceRefresh = false } = {}) => {
+    async ({ forceRefresh = false, targetLanguage = null } = {}) => {
       if (!currentTrack) return;
       const targetId = String(currentTrack.id);
+      const requestedLang = targetLanguage || lyricsLang;
+      lyricRowLayoutsRef.current = {};
+
       setLyricsState((prev) => ({
         trackId: targetId,
         status: 'LOADING',
@@ -234,6 +261,8 @@ export function NowPlayingModal() {
         lines: prev.trackId === targetId ? prev.lines : [],
         source: null,
         cachedOffline: false,
+        activeLang: requestedLang,
+        translationFallbackNotice: null,
       }));
 
       const res = await lyricsService
@@ -241,6 +270,7 @@ export function NowPlayingModal() {
           offlineOnly: isOffline,
           forceRefresh,
           pinOffline: isTrackDownloaded,
+          targetLanguage: requestedLang,
         })
         .catch(() => ({
           status: isOffline ? 'UNAVAILABLE_OFFLINE' : 'UNAVAILABLE',
@@ -248,6 +278,8 @@ export function NowPlayingModal() {
           lines: [],
           source: null,
           cachedOffline: false,
+          activeLang: requestedLang,
+          translationFallbackNotice: null,
         }));
 
       setLyricsState((curr) => {
@@ -259,50 +291,99 @@ export function NowPlayingModal() {
           lines: Array.isArray(res.lines) ? res.lines : [],
           source: res.source || null,
           cachedOffline: Boolean(res.cachedOffline),
+          activeLang: res.activeLang || requestedLang,
+          translationFallbackNotice: res.translationFallbackNotice || null,
         };
       });
     },
-    [currentTrack, isOffline, isTrackDownloaded]
+    [currentTrack, isOffline, isTrackDownloaded, lyricsLang]
   );
 
   useEffect(() => {
     if (!currentTrack) return;
-    loadLyricsForActiveTrack({ forceRefresh: false });
-  }, [currentTrack?.id, loadLyricsForActiveTrack]);
+    loadLyricsForActiveTrack({ forceRefresh: false, targetLanguage: lyricsLang });
+  }, [currentTrack?.id, loadLyricsForActiveTrack, lyricsLang]);
 
+  const handleToggleLyricsLanguage = useCallback(
+    async (nextLang) => {
+      const normalized = nextLang === 'english' ? 'english' : 'original';
+      setLyricsLang(normalized);
+      await lyricsService.setPreferredLanguage(normalized);
+      loadLyricsForActiveTrack({ forceRefresh: false, targetLanguage: normalized });
+    },
+    [loadLyricsForActiveTrack]
+  );
+
+  // Active lyric index updates dynamically for BOTH synced LRC timestamps AND estimated plain lyrics
   const activeLyricIdx = useMemo(() => {
-    if (lyricsState.status !== 'FOUND' || !lyricsState.isSynced) return -1;
-    return lyricsService.findActiveLyricIndex(lyricsState.lines, positionSec);
-  }, [lyricsState.status, lyricsState.isSynced, lyricsState.lines, positionSec]);
+    if (lyricsState.status !== 'FOUND' || !Array.isArray(lyricsState.lines) || lyricsState.lines.length === 0) {
+      return -1;
+    }
+    if (lyricsState.isSynced) {
+      return lyricsService.findActiveLyricIndex(lyricsState.lines, livePositionSec);
+    }
+    return lyricsService.estimatePlainLyricIndex(
+      lyricsState.lines,
+      livePositionSec,
+      effectiveDurationSec
+    );
+  }, [lyricsState.status, lyricsState.isSynced, lyricsState.lines, livePositionSec, effectiveDurationSec]);
+
+  const scrollToActiveLyric = useCallback((idx) => {
+    if (idx < 0 || !lyricsScrollRef.current) return;
+    const measured = lyricRowLayoutsRef.current[idx];
+    const viewH = Math.max(180, lyricsViewportHeightRef.current || 260);
+    const targetY = measured
+      ? Math.max(0, measured.y - viewH * 0.36 + measured.height * 0.5)
+      : Math.max(0, idx * 44 - viewH * 0.36);
+    lyricsScrollRef.current.scrollTo?.({ y: targetY, animated: true });
+  }, []);
 
   useEffect(() => {
     if (viewMode !== 'LYRICS' || activeLyricIdx < 0) return;
-    if (Date.now() - manualLyricsScrollTsRef.current < 3500) return;
-    const y = Math.max(0, activeLyricIdx * 42 - 96);
-    lyricsScrollRef.current?.scrollTo?.({ y, animated: true });
-  }, [viewMode, activeLyricIdx]);
+    if (Date.now() - manualLyricsScrollTsRef.current < 3200) return;
+    scrollToActiveLyric(activeLyricIdx);
+  }, [viewMode, activeLyricIdx, scrollToActiveLyric]);
+
+  const handleLyricsDragStart = useCallback(() => {
+    manualLyricsScrollTsRef.current = Date.now();
+    setUserPausedAutoScroll(true);
+    if (manualResumeTimerRef.current) clearTimeout(manualResumeTimerRef.current);
+    manualResumeTimerRef.current = setTimeout(() => {
+      setUserPausedAutoScroll(false);
+    }, 3300);
+  }, []);
+
+  const resumeAutoFollow = useCallback(() => {
+    manualLyricsScrollTsRef.current = 0;
+    setUserPausedAutoScroll(false);
+    if (activeLyricIdx >= 0) scrollToActiveLyric(activeLyricIdx);
+  }, [activeLyricIdx, scrollToActiveLyric]);
 
   const lyricsPreview = useMemo(
     () =>
       buildLyricCadenceLines(
         currentTrack,
         upcomingTracks,
-        positionSec,
-        durationSec,
+        livePositionSec,
+        effectiveDurationSec,
         lyricsState,
         activeLyricIdx
       ),
-    [currentTrack, upcomingTracks, positionSec, durationSec, lyricsState, activeLyricIdx]
+    [currentTrack, upcomingTracks, livePositionSec, effectiveDurationSec, lyricsState, activeLyricIdx]
   );
 
   if (!currentTrack) return null;
 
-  const progressRatio = durationSec > 0 ? Math.min(1, Math.max(0, positionSec / durationSec)) : 0;
+  const progressRatio =
+    effectiveDurationSec > 0
+      ? Math.min(1, Math.max(0, livePositionSec / effectiveDurationSec))
+      : 0;
   const liked = isFavorite(currentTrack.id);
   const syncActive = isHosting || isClientConnected;
-  const accentGlow = syncActive ? colors.syncAccent : colors.primaryGlow;
+  const accentGlow = syncActive ? colors.syncAccent : colors.primary;
 
-  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS JEWEL DECK`;
+  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS STUDIO AUDIO`;
   let deviceFooterLabel = 'Solo Device';
   if (syncActive) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(localSyncStatus?.downloadPct) || 0)));
@@ -322,16 +403,32 @@ export function NowPlayingModal() {
   const repeatLabel =
     repeatMode === 'one' ? 'REPEAT ONE' : repeatMode === 'all' ? 'REPEAT ALL' : 'REPEAT OFF';
   const repeatActive = repeatMode !== 'off';
+  const trackOrigLangLabel = currentTrack.language && currentTrack.language !== 'unknown'
+    ? currentTrack.language.toUpperCase()
+    : 'ORIGINAL';
 
   const handleScrub = (evt) => {
-    if (!barWidth || durationSec <= 0) return;
+    if (!barWidth || effectiveDurationSec <= 0) return;
     const x = evt.nativeEvent?.locationX ?? 0;
     const ratio = Math.min(1, Math.max(0, x / barWidth));
-    seekTo(ratio * durationSec);
+    const nextSec = ratio * effectiveDurationSec;
+    livePosSyncRef.current = { baseSec: nextSec, baseTs: Date.now() };
+    setLivePositionSec(nextSec);
+    seekTo(nextSec);
   };
 
   const toggleViewMode = (target) => {
-    setViewMode((prev) => (prev === target ? 'DECK' : target));
+    setViewMode((prev) => {
+      const next = prev === target ? 'DECK' : target;
+      if (next === 'LYRICS') {
+        manualLyricsScrollTsRef.current = 0;
+        setUserPausedAutoScroll(false);
+        setTimeout(() => {
+          if (activeLyricIdx >= 0) scrollToActiveLyric(activeLyricIdx);
+        }, 90);
+      }
+      return next;
+    });
   };
 
   return (
@@ -348,68 +445,47 @@ export function NowPlayingModal() {
             <Ionicons name="chevron-down" size={19} color={colors.text} />
           </JewelButton>
 
-          <GlassPressable
-            style={[
-              styles.telemetryBadge,
-              {
-                backgroundColor: syncActive ? colors.syncMuted : colors.glassFill,
-                borderColor: syncActive ? colors.syncBorder : colors.glassBorder,
-              },
-            ]}
-            active={syncActive}
-            glowColor={colors.syncAccent}
-            onPress={() => setSyncModalOpen(true)}
-          >
-            {syncActive && <View style={[styles.syncLed, { backgroundColor: colors.syncAccent }]} />}
-            <Text style={[styles.headerLabel, { color: syncActive ? colors.syncAccent : colors.textMuted }]}>
-              {syncBannerLabel}
-            </Text>
-          </GlassPressable>
+          <View style={styles.headerCenter}>
+            <Text style={[styles.nowPlayingEyebrow, { color: colors.textMuted }]}>NOW PLAYING</Text>
+            <GlassPressable
+              style={[
+                styles.telemetryBadge,
+                {
+                  backgroundColor: syncActive ? colors.syncMuted : colors.glassFill,
+                  borderColor: syncActive ? colors.syncBorder : colors.glassBorder,
+                },
+              ]}
+              active={syncActive}
+              glowColor={colors.syncAccent}
+              onPress={() => setSyncModalOpen(true)}
+            >
+              <Ionicons
+                name={syncActive ? 'radio' : 'sparkles'}
+                size={10}
+                color={syncActive ? colors.syncAccent : colors.primary}
+              />
+              <Text style={[styles.headerLabel, { color: syncActive ? colors.syncAccent : colors.textMuted }]}>
+                {syncBannerLabel}
+              </Text>
+            </GlassPressable>
+          </View>
 
           <View style={styles.headerActionGroup}>
             <JewelButton
               active={viewMode === 'LYRICS'}
+              glowColor={colors.primary}
               style={[
                 styles.squareHeaderBtn,
                 { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
                 viewMode === 'LYRICS' && { backgroundColor: colors.primaryMuted },
               ]}
               onPress={() => toggleViewMode('LYRICS')}
-              accessibilityLabel="Toggle lyrics"
+              accessibilityLabel="Toggle lyrics view"
             >
               <Ionicons
                 name="musical-notes"
                 size={16}
-                color={viewMode === 'LYRICS' ? colors.primaryGlow : colors.textMuted}
-              />
-            </JewelButton>
-            <JewelButton
-              active={viewMode === 'QUEUE'}
-              style={[
-                styles.squareHeaderBtn,
-                { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-                viewMode === 'QUEUE' && { backgroundColor: colors.primaryMuted },
-              ]}
-              onPress={() => toggleViewMode('QUEUE')}
-              accessibilityLabel="Toggle queue"
-            >
-              <Ionicons
-                name="list"
-                size={17}
-                color={viewMode === 'QUEUE' ? colors.primaryGlow : colors.textMuted}
-              />
-            </JewelButton>
-            <JewelButton
-              active={syncActive}
-              glowColor={colors.syncAccent}
-              style={[styles.squareHeaderBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
-              onPress={() => setSyncModalOpen(true)}
-              accessibilityLabel="Open multi-device sync"
-            >
-              <Ionicons
-                name="radio"
-                size={16}
-                color={syncActive ? colors.syncAccent : colors.textMuted}
+                color={viewMode === 'LYRICS' ? colors.primary : colors.textMuted}
               />
             </JewelButton>
             <JewelButton
@@ -418,7 +494,7 @@ export function NowPlayingModal() {
                 setNowPlayingOpen(false);
                 openAddToPlaylist(currentTrack);
               }}
-              accessibilityLabel="Add track to playlist"
+              accessibilityLabel="Add to playlist"
             >
               <Ionicons name="add" size={18} color={colors.text} />
             </JewelButton>
@@ -430,7 +506,7 @@ export function NowPlayingModal() {
           <GlassSurface elevated chamferAccent style={styles.drawerCard}>
             <View style={[styles.queueHeader, { borderBottomColor: colors.glassBorderSubtle }]}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.queueOverline, { color: colors.primaryGlow }]} numberOfLines={1}>
+                <Text style={[styles.queueOverline, { color: colors.primary }]} numberOfLines={1}>
                   {activeQueueGenreLabel
                     ? `QUEUE // ${activeQueueGenreLabel.toUpperCase()} ONLY`
                     : 'QUEUE // SAME-LANGUAGE ENGINE'}
@@ -485,7 +561,7 @@ export function NowPlayingModal() {
                       <Image source={{ uri: item.albumArtUrl }} style={styles.queueArt} />
                     ) : (
                       <View style={[styles.queueArtFallback, { backgroundColor: colors.primaryMuted }]}>
-                        <Ionicons name="musical-note" size={16} color={colors.primaryGlow} />
+                        <Ionicons name="musical-note" size={16} color={colors.primary} />
                       </View>
                     )}
                     <View style={{ flex: 1 }}>
@@ -525,10 +601,10 @@ export function NowPlayingModal() {
           <GlassSurface elevated chamferAccent style={styles.drawerCard}>
             <View style={[styles.queueHeader, { borderBottomColor: colors.glassBorderSubtle }]}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.queueOverline, { color: colors.primaryGlow }]} numberOfLines={1}>
+                <Text style={[styles.queueOverline, { color: colors.primary }]} numberOfLines={1}>
                   {lyricsState.status === 'FOUND'
-                    ? `${lyricsState.isSynced ? 'SYNCED LYRICS' : 'PLAIN LYRICS'} // ${
-                        lyricsState.cachedOffline ? 'CACHED OFFLINE' : lyricsState.source || 'VERIFIED'
+                    ? `${lyricsState.isSynced ? 'TIMESTAMP SYNCED' : 'AUTO-PACED LYRICS'} • ${
+                        lyricsState.cachedOffline ? 'OFFLINE READY' : lyricsState.source || 'VERIFIED'
                       }`
                     : 'LYRICS // SYNCHRONIZED DECK'}
                 </Text>
@@ -537,13 +613,14 @@ export function NowPlayingModal() {
                 </Text>
               </View>
               <View style={styles.lyricsHeaderBtns}>
-                {lyricsState.status !== 'LOADING' && (
+                {userPausedAutoScroll && lyricsState.status === 'FOUND' && (
                   <JewelButton
-                    style={[styles.queueBackBox, { backgroundColor: colors.bgDeep, borderColor: colors.glassBorder }]}
-                    onPress={() => loadLyricsForActiveTrack({ forceRefresh: true })}
-                    accessibilityLabel="Refresh lyrics"
+                    active
+                    glowColor={colors.primary}
+                    style={[styles.queueBackBox, { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive }]}
+                    onPress={resumeAutoFollow}
                   >
-                    <Ionicons name="refresh" size={14} color={colors.primaryGlow} />
+                    <Text style={[styles.queueBackText, { color: colors.primary }]}>FOLLOW</Text>
                   </JewelButton>
                 )}
                 <JewelButton
@@ -555,11 +632,84 @@ export function NowPlayingModal() {
               </View>
             </View>
 
+            <View style={styles.langToggleBar}>
+              <View style={styles.langPillsRow}>
+                <JewelButton
+                  active={lyricsLang === 'original'}
+                  glowColor={colors.primary}
+                  style={[
+                    styles.langSwitchBtn,
+                    {
+                      backgroundColor: lyricsLang === 'original' ? colors.primaryMuted : colors.bgDeep,
+                      borderColor: lyricsLang === 'original' ? colors.borderActive : colors.glassBorderSubtle,
+                    },
+                  ]}
+                  onPress={() => handleToggleLyricsLanguage('original')}
+                >
+                  <Text
+                    style={[
+                      styles.langSwitchText,
+                      { color: lyricsLang === 'original' ? colors.text : colors.textMuted },
+                    ]}
+                  >
+                    {trackOrigLangLabel}
+                  </Text>
+                </JewelButton>
+
+                <JewelButton
+                  active={lyricsLang === 'english'}
+                  glowColor={colors.primaryGlow}
+                  style={[
+                    styles.langSwitchBtn,
+                    {
+                      backgroundColor: lyricsLang === 'english' ? colors.primaryMuted : colors.bgDeep,
+                      borderColor: lyricsLang === 'english' ? colors.borderActive : colors.glassBorderSubtle,
+                    },
+                  ]}
+                  onPress={() => handleToggleLyricsLanguage('english')}
+                >
+                  <Text
+                    style={[
+                      styles.langSwitchText,
+                      { color: lyricsLang === 'english' ? colors.text : colors.textMuted },
+                    ]}
+                  >
+                    ENGLISH
+                  </Text>
+                </JewelButton>
+              </View>
+
+              {lyricsState.status !== 'LOADING' && (
+                <TouchableOpacity
+                  onPress={() => loadLyricsForActiveTrack({ forceRefresh: true, targetLanguage: lyricsLang })}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="refresh" size={16} color={colors.textMuted} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {lyricsState.translationFallbackNotice ? (
+              <View
+                style={[
+                  styles.fallbackNoticeBar,
+                  { backgroundColor: colors.bgDeep, borderColor: colors.glassBorderSubtle },
+                ]}
+              >
+                <Ionicons name="language-outline" size={13} color={colors.gold} />
+                <Text style={[styles.fallbackNoticeText, { color: colors.textMuted }]} numberOfLines={2}>
+                  {lyricsState.translationFallbackNotice}
+                </Text>
+              </View>
+            ) : null}
+
             {lyricsState.status === 'LOADING' ? (
               <View style={styles.queueEmpty}>
-                <ActivityIndicator size="large" color={colors.primaryGlow} />
+                <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.queueEmptySub, { color: colors.textMuted }]}>
-                  Fetching synchronized lyrics...
+                  {lyricsLang === 'english'
+                    ? 'Preparing English lyrics & sync timings...'
+                    : 'Fetching synchronized lyrics...'}
                 </Text>
               </View>
             ) : lyricsState.status === 'FOUND' && lyricsState.lines.length > 0 ? (
@@ -567,20 +717,38 @@ export function NowPlayingModal() {
                 ref={lyricsScrollRef}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.lyricsScrollContent}
-                onScrollBeginDrag={() => {
-                  manualLyricsScrollTsRef.current = Date.now();
+                onLayout={(e) => {
+                  lyricsViewportHeightRef.current = e.nativeEvent.layout.height;
+                  if (activeLyricIdx >= 0) {
+                    setTimeout(() => scrollToActiveLyric(activeLyricIdx), 60);
+                  }
                 }}
+                onContentSizeChange={() => {
+                  if (activeLyricIdx >= 0 && Date.now() - manualLyricsScrollTsRef.current >= 3200) {
+                    scrollToActiveLyric(activeLyricIdx);
+                  }
+                }}
+                onScrollBeginDrag={handleLyricsDragStart}
               >
                 {lyricsState.lines.map((line, idx) => {
-                  const isLineActive = lyricsState.isSynced && idx === activeLyricIdx;
+                  const isLineActive = idx === activeLyricIdx;
                   const canSeekLine = typeof line.timeSec === 'number';
                   return (
                     <TouchableOpacity
-                      key={`${idx}-${line.timeSec ?? 'p'}`}
+                      key={`${idx}-${line.timeSec ?? 'p'}-${lyricsState.activeLang}`}
                       disabled={!canSeekLine}
+                      onLayout={(e) => {
+                        lyricRowLayoutsRef.current[idx] = {
+                          y: e.nativeEvent.layout.y,
+                          height: e.nativeEvent.layout.height,
+                        };
+                      }}
                       onPress={() => {
                         if (canSeekLine) {
+                          livePosSyncRef.current = { baseSec: line.timeSec, baseTs: Date.now() };
+                          setLivePositionSec(line.timeSec);
                           seekTo(line.timeSec);
+                          resumeAutoFollow();
                         }
                       }}
                       activeOpacity={canSeekLine ? 0.72 : 1}
@@ -588,7 +756,7 @@ export function NowPlayingModal() {
                         styles.lyricRow,
                         isLineActive && {
                           backgroundColor: colors.primaryMuted,
-                          borderLeftColor: colors.primaryGlow,
+                          borderLeftColor: colors.primary,
                           borderLeftWidth: 3,
                         },
                       ]}
@@ -597,7 +765,7 @@ export function NowPlayingModal() {
                         <Text
                           style={[
                             styles.lyricTimeStamp,
-                            { color: isLineActive ? colors.primaryGlow : colors.textSubtle },
+                            { color: isLineActive ? colors.primary : colors.textSubtle },
                           ]}
                         >
                           {formatDurationSeconds(line.timeSec)}
@@ -607,12 +775,9 @@ export function NowPlayingModal() {
                         style={[
                           styles.lyricRowText,
                           {
-                            color: isLineActive
-                              ? colors.text
-                              : lyricsState.isSynced
-                                ? colors.textMuted
-                                : colors.text,
+                            color: isLineActive ? colors.text : colors.textMuted,
                             fontWeight: isLineActive ? '800' : '600',
+                            opacity: isLineActive ? 1 : 0.74,
                           },
                         ]}
                       >
@@ -632,13 +797,13 @@ export function NowPlayingModal() {
                 </Text>
                 <Text style={[styles.queueEmptySub, { color: colors.textMuted }]}>
                   {lyricsState.status === 'UNAVAILABLE_OFFLINE'
-                    ? 'Connect to the internet once while playing or downloading this song to save lyrics for offline listening.'
+                    ? 'Connect to the internet once while playing or downloading this song to save lyrics offline.'
                     : 'No verified lyrics were found for this recording yet.'}
                 </Text>
                 {!isOffline && (
                   <JewelButton
                     style={[styles.retryLyricsBtn, { backgroundColor: colors.ctaBg }]}
-                    onPress={() => loadLyricsForActiveTrack({ forceRefresh: true })}
+                    onPress={() => loadLyricsForActiveTrack({ forceRefresh: true, targetLanguage: lyricsLang })}
                   >
                     <Text style={[styles.queueBackText, { color: colors.ctaText }]}>RETRY LYRICS</Text>
                   </JewelButton>
@@ -651,34 +816,57 @@ export function NowPlayingModal() {
             <AudioSpectrumRing
               isPlaying={isPlaying}
               accentColor={accentGlow}
+              secondaryColor={colors.primaryGlow}
               borderColor={syncActive ? colors.syncBorder : colors.glassBorder}
             >
-              <GlassSurface elevated chamferAccent accentColor={syncActive ? colors.syncBorder : colors.borderActive} style={styles.artworkFrame}>
+              <View
+                style={[
+                  styles.artworkFrame,
+                  {
+                    backgroundColor: colors.bgDeep,
+                    borderColor: syncActive ? colors.syncBorder : colors.borderActive,
+                  },
+                ]}
+              >
                 {currentTrack.albumArtUrl ? (
                   <Image source={{ uri: currentTrack.albumArtUrl }} style={styles.artwork} />
                 ) : (
                   <View style={[styles.artworkFallback, { backgroundColor: colors.bgDeep }]}>
-                    <Ionicons name="musical-notes" size={60} color={colors.primaryGlow} />
+                    <Ionicons name="musical-notes" size={62} color={colors.primary} />
                   </View>
                 )}
-              </GlassSurface>
+              </View>
             </AudioSpectrumRing>
           </View>
         )}
 
-        <GlassSurface
-          leftAccentColor={accentGlow}
-          style={styles.metaCard}
-        >
+        <View style={styles.metaRow}>
           <View style={styles.metaMain}>
             <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
               {currentTrack.title}
             </Text>
-            <Text style={[styles.artist, { color: colors.primaryGlow }]} numberOfLines={1}>
+            <Text style={[styles.artist, { color: colors.textMuted }]} numberOfLines={1}>
               {currentTrack.artistName}{currentTrack.albumName ? ` • ${currentTrack.albumName}` : ''}
             </Text>
           </View>
           <View style={styles.metaActionCol}>
+            <JewelButton
+              active={liked}
+              glowColor={colors.favorite}
+              style={[
+                styles.heartBtn,
+                { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+                liked && { backgroundColor: colors.favoriteMuted, borderColor: colors.favorite },
+              ]}
+              onPress={() => toggleFavorite(currentTrack)}
+            >
+              <Ionicons
+                name={liked ? 'heart' : 'heart-outline'}
+                size={18}
+                color={liked ? colors.favorite : colors.textMuted}
+              />
+            </JewelButton>
+
             <JewelButton
               active={isTrackDownloaded}
               glowColor={colors.syncAccent}
@@ -710,34 +898,16 @@ export function NowPlayingModal() {
                       : 'SAVE'}
               </Text>
             </JewelButton>
-
-            <JewelButton
-              active={liked}
-              glowColor={colors.favorite}
-              style={[
-                styles.heartBtn,
-                { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-                liked && { backgroundColor: colors.favoriteMuted, borderColor: colors.favorite },
-              ]}
-              onPress={() => toggleFavorite(currentTrack)}
-            >
-              <Ionicons
-                name={liked ? 'heart' : 'heart-outline'}
-                size={18}
-                color={liked ? colors.favorite : colors.textMuted}
-              />
-            </JewelButton>
           </View>
-        </GlassSurface>
+        </View>
 
-        <JewelButton
-          active={viewMode === 'LYRICS'}
+        <GlassPressable
           style={[
             styles.lyricsPanel,
             { backgroundColor: colors.glassFill, borderColor: colors.glassBorderSubtle },
           ]}
           onPress={() => toggleViewMode('LYRICS')}
-          accessibilityLabel="Open full lyrics view"
+          accessibilityLabel="Open synchronized lyrics"
         >
           <Text style={[styles.lyricMuted, { color: colors.textSubtle }]} numberOfLines={1}>
             {lyricsPreview.prev}
@@ -745,7 +915,7 @@ export function NowPlayingModal() {
           <Text
             style={[
               styles.lyricActive,
-              { color: lyricsPreview.hasRealLyrics ? colors.primaryGlow : colors.text },
+              { color: lyricsPreview.hasRealLyrics ? colors.text : colors.text },
             ]}
             numberOfLines={1}
           >
@@ -754,7 +924,7 @@ export function NowPlayingModal() {
           <Text style={[styles.lyricMuted, { color: colors.textSubtle }]} numberOfLines={1}>
             {lyricsPreview.next}
           </Text>
-        </JewelButton>
+        </GlassPressable>
 
         <View style={styles.progressSection}>
           <Pressable
@@ -777,7 +947,8 @@ export function NowPlayingModal() {
                   styles.scrubberCap,
                   {
                     left: `${progressRatio * 100}%`,
-                    backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg,
+                    backgroundColor: colors.text,
+                    borderColor: accentGlow,
                   },
                 ]}
               />
@@ -786,13 +957,13 @@ export function NowPlayingModal() {
 
           <View style={styles.timeRow}>
             <Text style={[styles.timeText, { color: colors.textMuted }]}>
-              {formatDurationSeconds(positionSec)}
+              {formatDurationSeconds(livePositionSec)}
             </Text>
-            <Text style={[styles.repeatStatusHint, { color: repeatActive ? colors.primaryGlow : colors.textSubtle }]}>
+            <Text style={[styles.repeatStatusHint, { color: repeatActive ? colors.primary : colors.textSubtle }]}>
               {repeatLabel}
             </Text>
             <Text style={[styles.timeText, { color: colors.textMuted }]}>
-              {formatDurationSeconds(durationSec)}
+              {formatDurationSeconds(effectiveDurationSec)}
             </Text>
           </View>
         </View>
@@ -802,152 +973,151 @@ export function NowPlayingModal() {
             active={shuffleEnabled}
             style={[
               styles.ctrlBtn,
-              { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-              shuffleEnabled && { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
+              { backgroundColor: 'transparent', borderColor: shuffleEnabled ? colors.borderActive : colors.glassBorderSubtle },
+              shuffleEnabled && { backgroundColor: colors.primaryMuted },
             ]}
             onPress={toggleShuffle}
             accessibilityLabel={shuffleEnabled ? 'Disable shuffle' : 'Enable shuffle'}
           >
             <Ionicons
               name="shuffle"
-              size={18}
-              color={shuffleEnabled ? colors.primaryGlow : colors.textMuted}
+              size={19}
+              color={shuffleEnabled ? colors.primary : colors.textMuted}
             />
           </JewelButton>
 
           <JewelButton
-            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+            style={[styles.ctrlBtn, { backgroundColor: 'transparent', borderColor: colors.glassBorderSubtle }]}
             onPress={skipPrevious}
             accessibilityLabel="Previous track"
           >
-            <Ionicons name="play-skip-back" size={20} color={colors.text} />
+            <Ionicons name="play-skip-back" size={22} color={colors.text} />
           </JewelButton>
 
           <JewelButton
             active={isPlaying}
+            chamfered={false}
             glowColor={accentGlow}
             style={[
-              styles.mainPlayBtn,
-              { backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg, borderColor: accentGlow },
+              styles.mainPlayDisc,
+              {
+                backgroundColor: colors.bgDeep,
+                borderColor: accentGlow,
+                shadowColor: accentGlow,
+              },
             ]}
             onPress={togglePlayPause}
-            scaleTo={0.96}
+            scaleTo={0.95}
             accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering && !isPlaying ? (
-              <ActivityIndicator size="small" color={colors.ctaText} />
+              <ActivityIndicator size="small" color={accentGlow} />
             ) : (
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={26} color={colors.ctaText} />
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={26} color={colors.text} />
             )}
           </JewelButton>
 
           <JewelButton
-            style={[styles.ctrlBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+            style={[styles.ctrlBtn, { backgroundColor: 'transparent', borderColor: colors.glassBorderSubtle }]}
             onPress={skipNext}
             accessibilityLabel="Next track"
           >
-            <Ionicons name="play-skip-forward" size={20} color={colors.text} />
+            <Ionicons name="play-skip-forward" size={22} color={colors.text} />
           </JewelButton>
 
           <JewelButton
             active={repeatActive}
             style={[
               styles.ctrlBtn,
-              { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-              repeatActive && { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
+              { backgroundColor: 'transparent', borderColor: repeatActive ? colors.borderActive : colors.glassBorderSubtle },
+              repeatActive && { backgroundColor: colors.primaryMuted },
             ]}
             onPress={cycleRepeatMode}
             accessibilityLabel={`Repeat mode ${repeatMode}`}
           >
             <Ionicons
               name="repeat"
-              size={18}
-              color={repeatActive ? colors.primaryGlow : colors.textMuted}
+              size={19}
+              color={repeatActive ? colors.primary : colors.textMuted}
             />
             {repeatMode === 'one' && (
-              <View style={[styles.repeatOneBadge, { backgroundColor: colors.primaryGlow }]}>
+              <View style={[styles.repeatOneBadge, { backgroundColor: colors.primary }]}>
                 <Text style={[styles.repeatOneText, { color: colors.ctaText }]}>1</Text>
               </View>
             )}
             {repeatMode === 'all' && (
-              <View style={[styles.repeatAllDot, { backgroundColor: colors.primaryGlow }]} />
+              <View style={[styles.repeatAllDot, { backgroundColor: colors.primary }]} />
             )}
           </JewelButton>
         </View>
 
-        <View style={styles.footerBarRow}>
-          <JewelButton
-            active={syncActive}
-            glowColor={colors.syncAccent}
-            style={[
-              styles.footerDeviceBtn,
-              {
-                backgroundColor: syncActive ? colors.syncMuted : colors.glassFill,
-                borderColor: syncActive ? colors.syncBorder : colors.glassBorder,
-              },
-            ]}
+        <View
+          style={[
+            styles.footerBarRow,
+            { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+          ]}
+        >
+          <TouchableOpacity
+            style={styles.footerDeviceBtn}
             onPress={() => setSyncModalOpen(true)}
+            activeOpacity={0.8}
           >
             <Ionicons
-              name="radio"
-              size={14}
+              name={syncActive ? 'radio' : 'headset-outline'}
+              size={16}
               color={syncActive ? colors.syncAccent : colors.textMuted}
             />
-            <Text
-              style={[styles.footerBtnText, { color: syncActive ? colors.syncAccent : colors.textMuted }]}
-              numberOfLines={1}
-            >
-              {deviceFooterLabel}
-            </Text>
-          </JewelButton>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.footerSubLabel, { color: colors.textSubtle }]}>Devices:</Text>
+              <Text
+                style={[styles.footerBtnText, { color: syncActive ? colors.syncAccent : colors.text }]}
+                numberOfLines={1}
+              >
+                {deviceFooterLabel}
+              </Text>
+            </View>
+          </TouchableOpacity>
 
-          <JewelButton
-            active={viewMode === 'LYRICS'}
+          <View style={[styles.footerDividerV, { backgroundColor: colors.glassBorderSubtle }]} />
+
+          <TouchableOpacity
+            style={styles.footerQueueBtn}
+            onPress={() => toggleViewMode('QUEUE')}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="list" size={16} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.footerSubLabel, { color: colors.textSubtle }]}>Up Next:</Text>
+              <Text style={[styles.footerBtnText, { color: colors.text }]} numberOfLines={1}>
+                {upcomingTracks.length} {upcomingTracks.length === 1 ? 'track' : 'tracks'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <View style={[styles.footerDividerV, { backgroundColor: colors.glassBorderSubtle }]} />
+
+          <TouchableOpacity
             style={[
               styles.footerLyricsBtn,
-              {
-                backgroundColor: viewMode === 'LYRICS' ? colors.primaryMuted : colors.glassFill,
-                borderColor: viewMode === 'LYRICS' ? colors.borderActive : colors.glassBorder,
-              },
+              viewMode === 'LYRICS' && { backgroundColor: colors.primaryMuted },
             ]}
             onPress={() => toggleViewMode('LYRICS')}
+            activeOpacity={0.8}
           >
             <Ionicons
-              name="text"
-              size={13}
-              color={viewMode === 'LYRICS' ? colors.primaryGlow : colors.textMuted}
+              name="options-outline"
+              size={17}
+              color={viewMode === 'LYRICS' ? colors.primary : colors.textMuted}
             />
             <Text
               style={[
                 styles.upNextCode,
-                { color: viewMode === 'LYRICS' ? colors.primaryGlow : colors.textMuted },
+                { color: viewMode === 'LYRICS' ? colors.primary : colors.textMuted },
               ]}
             >
               LYRICS
             </Text>
-          </JewelButton>
-
-          <JewelButton
-            active={viewMode === 'QUEUE'}
-            style={[
-              styles.footerQueueBtn,
-              {
-                backgroundColor: viewMode === 'QUEUE' ? colors.primaryMuted : colors.glassFill,
-                borderColor: viewMode === 'QUEUE' ? colors.borderActive : colors.glassBorder,
-              },
-            ]}
-            onPress={() => toggleViewMode('QUEUE')}
-          >
-            <Text style={[styles.upNextCode, { color: colors.primaryGlow }]}>UP NEXT</Text>
-            <Text style={[styles.footerBtnText, { color: colors.text }]} numberOfLines={1}>
-              ({upcomingTracks.length})
-            </Text>
-            <Ionicons
-              name={viewMode === 'QUEUE' ? 'chevron-down' : 'chevron-up'}
-              size={13}
-              color={colors.textMuted}
-            />
-          </JewelButton>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     </Modal>
@@ -959,23 +1129,34 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 16,
     justifyContent: 'space-between',
-    paddingBottom: 14,
+    paddingBottom: 12,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     gap: 6,
   },
   squareHeaderBtn: {
-    width: 33,
-    height: 33,
+    width: 34,
+    height: 34,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 3,
+  },
+  nowPlayingEyebrow: {
+    fontFamily: MONO_FONT,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
   },
   headerActionGroup: {
     flexDirection: 'row',
@@ -984,19 +1165,17 @@ const styles = StyleSheet.create({
   telemetryBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     borderWidth: 1,
     paddingHorizontal: 9,
-    height: 33,
+    height: 24,
     borderRadius: RADII.control,
-    flexShrink: 1,
   },
-  syncLed: { width: 6, height: 6, borderRadius: RADII.xs },
   headerLabel: {
     fontFamily: MONO_FONT,
-    fontSize: 9.5,
+    fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   artworkStage: {
     alignItems: 'center',
@@ -1004,46 +1183,48 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   ringStage: {
-    width: 244,
-    height: 244,
+    width: 246,
+    height: 246,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   spectrumHalo: {
     position: 'absolute',
-    width: 240,
-    height: 240,
-    borderRadius: 120,
+    width: 242,
+    height: 242,
+    borderRadius: 121,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   spectrumArm: {
     position: 'absolute',
-    width: 240,
-    height: 240,
+    width: 242,
+    height: 242,
     alignItems: 'center',
     justifyContent: 'flex-start',
   },
   spectrumBar: {
-    width: 2.5,
+    width: 2,
     borderRadius: 1,
     marginTop: 2,
   },
   artworkFrame: {
-    padding: 5,
-    borderRadius: RADII.card,
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   artwork: {
-    width: 186,
-    height: 186,
-    borderRadius: RADII.tile,
+    width: 184,
+    height: 184,
+    borderRadius: 11,
   },
   artworkFallback: {
-    width: 186,
-    height: 186,
-    borderRadius: RADII.tile,
+    width: 184,
+    height: 184,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1051,7 +1232,7 @@ const styles = StyleSheet.create({
     flex: 1,
     marginVertical: 8,
     padding: 12,
-    gap: 10,
+    gap: 8,
   },
   queueHeader: {
     flexDirection: 'row',
@@ -1065,28 +1246,66 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 6,
   },
+  langToggleBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  langPillsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  langSwitchBtn: {
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingHorizontal: 10,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  langSwitchText: {
+    fontFamily: MONO_FONT,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  fallbackNoticeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  fallbackNoticeText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+  },
   queueOverline: {
     fontFamily: MONO_FONT,
     fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 0.9,
+    letterSpacing: 0.8,
   },
   queueTitle: {
-    fontSize: 16.5,
+    fontSize: 16,
     fontWeight: '800',
     marginTop: 2,
   },
   queueBackBox: {
     borderWidth: 1,
     paddingHorizontal: 10,
-    height: 32,
+    height: 30,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: RADII.control,
   },
   queueBackText: {
     fontFamily: MONO_FONT,
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '800',
   },
   queueListContent: { gap: 6, paddingBottom: 8 },
@@ -1111,7 +1330,7 @@ const styles = StyleSheet.create({
   lyricsScrollContent: {
     gap: 4,
     paddingVertical: 4,
-    paddingBottom: 16,
+    paddingBottom: 20,
   },
   lyricRow: {
     flexDirection: 'row',
@@ -1164,23 +1383,22 @@ const styles = StyleSheet.create({
   queueItemTitle: { fontSize: 13, fontWeight: '700' },
   queueItemMeta: { fontSize: 11, marginTop: 1 },
   queueItemActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 4 },
-  metaCard: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    paddingRight: 11,
-    paddingLeft: 14,
+    justifyContent: 'space-between',
     gap: 10,
+    paddingHorizontal: 2,
   },
   metaMain: { flex: 1 },
   title: {
-    fontSize: 17.5,
+    fontSize: 20,
     fontWeight: '800',
-    letterSpacing: -0.3,
+    letterSpacing: -0.35,
   },
   artist: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     marginTop: 2,
   },
   metaActionCol: {
@@ -1212,21 +1430,21 @@ const styles = StyleSheet.create({
   },
   lyricsPanel: {
     borderWidth: 1,
-    borderRadius: RADII.tile,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderRadius: RADII.card,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     gap: 3,
     alignItems: 'center',
   },
   lyricMuted: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '500',
   },
   lyricActive: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '800',
   },
-  progressSection: { gap: 3 },
+  progressSection: { gap: 2 },
   scrubberHitArea: { paddingVertical: 8 },
   progressTrack: {
     height: 4,
@@ -1237,10 +1455,11 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%' },
   scrubberCap: {
     position: 'absolute',
-    marginLeft: -5,
-    width: 10,
-    height: 15,
-    borderRadius: RADII.xs,
+    marginLeft: -6,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
   },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   timeText: {
@@ -1259,25 +1478,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 8,
   },
   ctrlBtn: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: RADII.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
-  mainPlayBtn: {
-    flex: 1,
-    maxWidth: 116,
-    height: 48,
-    borderRadius: RADII.control,
-    borderWidth: 1,
+  mainPlayDisc: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 2.2,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.55,
+    shadowRadius: 14,
+    elevation: 10,
   },
   repeatOneBadge: {
     position: 'absolute',
@@ -1302,38 +1524,43 @@ const styles = StyleSheet.create({
   },
   footerBarRow: {
     flexDirection: 'row',
-    gap: 6,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: RADII.card,
+    height: 46,
+    overflow: 'hidden',
   },
   footerDeviceBtn: {
-    flex: 1.25,
+    flex: 1.2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: RADII.control,
-    paddingHorizontal: 9,
-    height: 36,
-  },
-  footerLyricsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: RADII.control,
+    gap: 7,
     paddingHorizontal: 10,
-    height: 36,
+    height: '100%',
+  },
+  footerDividerV: {
+    width: 1,
+    height: 26,
   },
   footerQueueBtn: {
     flex: 1.15,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    height: '100%',
+  },
+  footerLyricsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    borderWidth: 1,
-    borderRadius: RADII.control,
-    paddingHorizontal: 9,
-    height: 36,
+    paddingHorizontal: 11,
+    height: '100%',
+  },
+  footerSubLabel: {
+    fontSize: 9.5,
+    fontWeight: '600',
   },
   upNextCode: {
     fontFamily: MONO_FONT,
@@ -1342,7 +1569,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   footerBtnText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     flexShrink: 1,
   },

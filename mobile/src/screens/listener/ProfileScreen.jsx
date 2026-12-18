@@ -41,7 +41,7 @@ export function ProfileScreen() {
   const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
-  const appVersion = Constants.expoConfig?.version || '1.8.0';
+  const appVersion = Constants.expoConfig?.version || '1.9.0';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apkUpdates, setApkUpdates] = useState([]);

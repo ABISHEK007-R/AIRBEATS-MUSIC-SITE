@@ -263,23 +263,67 @@ export function HomeScreen({ navigation }) {
           <GlassSurface
             elevated
             chamferAccent
-            leftAccentColor={colors.primaryGlow}
+            leftAccentColor={colors.primary}
             style={styles.spotlightCard}
           >
+            <View style={[styles.spotlightWaveRibbon, { borderBottomColor: colors.glassBorderSubtle }]}>
+              <View style={styles.spotlightBarsRow}>
+                {[9, 15, 21, 13, 24, 18, 12, 22, 16, 11, 19, 14, 10, 17].map((h, idx) => (
+                  <View
+                    key={`sw-${idx}`}
+                    style={{
+                      width: 2.5,
+                      height: h,
+                      borderRadius: 1.5,
+                      backgroundColor: idx % 2 === 0 ? colors.primary : colors.primaryGlow,
+                      opacity: 0.72,
+                    }}
+                  />
+                ))}
+              </View>
+              <Text style={[styles.spotlightOverline, { color: colors.primary }]} numberOfLines={1}>
+                FEATURED MIX • {location.state.toUpperCase()} • {langProfile.displayLanguage.toUpperCase()}
+              </Text>
+            </View>
+
             <View style={styles.spotlightRow}>
               <View style={{ flex: 1, gap: 3 }}>
-                <Text style={[styles.spotlightOverline, { color: colors.primaryGlow }]}>
-                  FEATURED // {location.state.toUpperCase()} • {langProfile.displayLanguage.toUpperCase()}
-                </Text>
                 <Text style={[styles.spotlightTitle, { color: colors.text }]} numberOfLines={2}>
                   {spotlightTrack.title}
                 </Text>
                 <Text style={[styles.spotlightArtist, { color: colors.textMuted }]} numberOfLines={1}>
                   {spotlightTrack.artistName}
                 </Text>
-                <Text style={[styles.spotlightMeta, { color: colors.textSubtle }]}>
-                  {formatDurationMs(spotlightTrack.durationMs)} • {countryDisplay}
-                </Text>
+                <View style={styles.spotlightMetaRow}>
+                  <Text style={[styles.spotlightMeta, { color: colors.textSubtle }]}>
+                    {formatDurationMs(spotlightTrack.durationMs)} • {countryDisplay}
+                  </Text>
+                  {famousAuthors.length > 0 && (
+                    <View style={styles.spotlightAvatarStack}>
+                      {famousAuthors.slice(0, 3).map((auth, idx) => (
+                        <View
+                          key={`sp-av-${auth.name}`}
+                          style={[
+                            styles.spotlightAvatarWrap,
+                            {
+                              borderColor: colors.bg,
+                              backgroundColor: colors.bgDeep,
+                              marginLeft: idx === 0 ? 0 : -8,
+                            },
+                          ]}
+                        >
+                          {auth.imageUrl ? (
+                            <Image source={{ uri: auth.imageUrl }} style={styles.spotlightMiniAv} />
+                          ) : (
+                            <Text style={[styles.spotlightMiniInit, { color: colors.primary }]}>
+                              {getInitials(auth.name)}
+                            </Text>
+                          )}
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
               </View>
 
               <View style={[styles.spotlightArtFrame, { borderColor: colors.borderActive }]}>
@@ -287,7 +331,7 @@ export function HomeScreen({ navigation }) {
                   <Image source={{ uri: spotlightTrack.albumArtUrl }} style={styles.spotlightArt} />
                 ) : (
                   <View style={[styles.spotlightArtFallback, { backgroundColor: colors.bgDeep }]}>
-                    <Ionicons name="musical-notes" size={26} color={colors.primaryGlow} />
+                    <Ionicons name="musical-notes" size={26} color={colors.primary} />
                   </View>
                 )}
               </View>
@@ -296,6 +340,7 @@ export function HomeScreen({ navigation }) {
             <View style={styles.spotlightActions}>
               <JewelButton
                 active
+                glowColor={colors.primary}
                 style={[styles.spotlightPlayBtn, { backgroundColor: colors.ctaBg, borderColor: colors.borderActive }]}
                 onPress={() => playTrack(spotlightTrack, topTracks)}
               >
@@ -459,6 +504,7 @@ export function HomeScreen({ navigation }) {
       showRecent,
       showCharts,
       spotlightTrack,
+      famousAuthors,
       genreDisplayList,
       recentTracks,
       currentTrack?.id,
@@ -546,9 +592,9 @@ export function HomeScreen({ navigation }) {
       <GlassBackdrop />
       <View style={[styles.header, { borderBottomColor: colors.glassBorderSubtle }]}>
         <View style={styles.brandLeft}>
-          <AirBeatsLogo size={34} />
+          <AirBeatsLogo size={36} />
           <View>
-            <Text style={[styles.greeting, { color: colors.text }]}>Discover</Text>
+            <Text style={[styles.greeting, { color: colors.text }]}>AirBeats</Text>
             <Text style={[styles.subBrand, { color: colors.textMuted }]}>
               {langProfile.displayLanguage} • {countryDisplay}
             </Text>
@@ -732,13 +778,41 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   filterChipText: { fontSize: 11.5, fontWeight: '700' },
-  spotlightCard: { paddingVertical: 13, paddingRight: 13, paddingLeft: 16, gap: 12 },
+  spotlightCard: { paddingVertical: 12, paddingRight: 13, paddingLeft: 15, gap: 10 },
+  spotlightWaveRibbon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 7,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  spotlightBarsRow: { flexDirection: 'row', alignItems: 'center', gap: 2.5 },
   spotlightRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  spotlightArtFrame: { width: 88, height: 88, borderRadius: RADII.tile, borderWidth: 1, overflow: 'hidden' },
-  spotlightArt: { width: 88, height: 88 },
+  spotlightMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+    gap: 6,
+  },
+  spotlightAvatarStack: { flexDirection: 'row', alignItems: 'center' },
+  spotlightAvatarWrap: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spotlightMiniAv: { width: 24, height: 24 },
+  spotlightMiniInit: { fontSize: 9.5, fontWeight: '800' },
+  spotlightArtFrame: { width: 82, height: 82, borderRadius: 10, borderWidth: 1, overflow: 'hidden' },
+  spotlightArt: { width: 82, height: 82 },
   spotlightArtFallback: {
-    width: 88,
-    height: 88,
+    width: 82,
+    height: 82,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -800,11 +874,11 @@ const styles = StyleSheet.create({
   },
   recentPlayOverlay: {
     position: 'absolute',
-    right: 5,
-    bottom: 5,
+    right: 6,
+    bottom: 6,
     width: 26,
     height: 26,
-    borderRadius: RADII.xs,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -66,10 +66,10 @@ export function WelcomeScreen({ onEnter }) {
         <View style={styles.heroZone}>
           <View style={styles.emblemRow}>
             <GlassSurface elevated chamferAccent accentColor={colors.borderActive} style={styles.logoFrame}>
-              <AirBeatsLogo size={66} />
+              <AirBeatsLogo size={74} />
             </GlassSurface>
             <View style={styles.eyebrowStack}>
-              <Text style={[styles.eyebrowMono, { color: colors.primaryGlow }]}>PRISM EDITION</Text>
+              <Text style={[styles.eyebrowMono, { color: colors.primary }]}>AIRBEATS // AUDIO DECK</Text>
               <Text style={[styles.title, { color: colors.text }]}>Pure Sound,{'\n'}Precision Cut.</Text>
             </View>
           </View>

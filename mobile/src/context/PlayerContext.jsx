@@ -863,6 +863,7 @@ export function PlayerProvider({ children }) {
 
   useEffect(() => {
     if (!currentTrack) return undefined;
+    const intervalMs = nowPlayingOpen ? 240 : 480;
     const timer = setInterval(async () => {
       const status = await audioManager.getProgress();
       const suppressTransientFalse =
@@ -878,9 +879,9 @@ export function PlayerProvider({ children }) {
         durationSec: status.durationSec > 0 ? status.durationSec : prev.durationSec,
         isBuffering: Boolean(status.isBuffering),
       }));
-    }, 650);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [currentTrack?.id]);
+  }, [currentTrack?.id, nowPlayingOpen]);
 
   const buildAndMergeUpcoming = useCallback((seedTrack, reqSeq, explicitGenreCtx = null) => {
     if (!seedTrack || groupSyncService.status === 'CONNECTED') return;

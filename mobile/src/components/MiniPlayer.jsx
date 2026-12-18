@@ -70,21 +70,37 @@ export function MiniPlayer() {
               {syncActive && (
                 <View style={[styles.syncLed, { backgroundColor: colors.syncAccent }]} />
               )}
-              {isPlaying && (
-                <View style={styles.miniWave}>
-                  <View style={[styles.waveBar, { height: 7, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
-                  <View style={[styles.waveBar, { height: 11, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
-                  <View style={[styles.waveBar, { height: 6, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
-                  <View style={[styles.waveBar, { height: 9, backgroundColor: syncActive ? colors.syncAccent : colors.primaryGlow }]} />
-                </View>
-              )}
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                 {currentTrack.title}
               </Text>
             </View>
-            <Text style={[styles.artist, { color: colors.textMuted }]} numberOfLines={1}>
-              {currentTrack.artistName}
-            </Text>
+            <View style={styles.miniWaveRow}>
+              <View style={styles.miniWave}>
+                {[6, 10, 8, 12, 7, 11, 5, 10, 12, 8, 11, 6, 9, 7].map((barH, idx, arr) => {
+                  const activeLimit = (progress / 100) * arr.length;
+                  const lit = idx <= activeLimit;
+                  return (
+                    <View
+                      key={`mw-${idx}`}
+                      style={[
+                        styles.waveBar,
+                        {
+                          height: isPlaying ? barH : Math.max(4, Math.round(barH * 0.55)),
+                          backgroundColor: lit
+                            ? syncActive
+                              ? colors.syncAccent
+                              : colors.primary
+                            : colors.glassBorder,
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+              <Text style={[styles.artist, { color: colors.textMuted }]} numberOfLines={1}>
+                {currentTrack.artistName}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.controls}>
@@ -188,10 +204,11 @@ const styles = StyleSheet.create({
   },
   meta: { flex: 1, gap: 2 },
   syncLed: { width: 6, height: 6, borderRadius: RADII.xs },
-  miniWave: { flexDirection: 'row', alignItems: 'flex-end', gap: 1.5, marginRight: 2 },
+  miniWaveRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  miniWave: { flexDirection: 'row', alignItems: 'center', gap: 1.5, height: 13 },
   waveBar: { width: 2, borderRadius: 1 },
   title: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
-  artist: { fontFamily: MONO_FONT, fontSize: 10.5 },
+  artist: { fontFamily: MONO_FONT, fontSize: 10, flexShrink: 1 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 2 },
   ctrlSquare: {
     width: 30,
