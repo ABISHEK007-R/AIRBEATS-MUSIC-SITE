@@ -36,14 +36,53 @@ export function DownloadsScreen({ navigation, embedded = false }) {
     removeDownload,
     clearAllDownloads,
     downloadTrack,
+    isOffline,
+    getMissingPlaylistInfo,
+    downloadMissingPlaylist,
   } = useDownloads();
-  const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
+  const { playlists, favorites, isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { currentTrack, playTrack } = usePlayer();
 
   const downloadedTracks = useMemo(
     () => completedDownloads.map((rec) => rec.track).filter(Boolean),
     [completedDownloads]
   );
+
+  const libraryMissingPool = useMemo(() => {
+    const merged = [...favorites];
+    for (const pl of playlists || []) {
+      for (const entry of pl?.tracks || []) {
+        if (entry?.track) merged.push(entry.track);
+      }
+    }
+    return merged;
+  }, [favorites, playlists]);
+
+  const missingLibraryInfo = useMemo(
+    () => getMissingPlaylistInfo({ tracks: libraryMissingPool }),
+    [getMissingPlaylistInfo, libraryMissingPool]
+  );
+  const missingLibraryCount = missingLibraryInfo.missingTracks.length;
+
+  const handleDownloadMissingAll = useCallback(async () => {
+    if (missingLibraryCount === 0) {
+      Alert.alert('All Caught Up', 'Every song from your playlists and favorites is already downloaded.');
+      return;
+    }
+    if (isOffline) {
+      Alert.alert('Offline', 'Connect to the internet to download missing tracks.');
+      return;
+    }
+    try {
+      const stats = await downloadMissingPlaylist({ tracks: libraryMissingPool });
+      Alert.alert(
+        'Downloads Queued',
+        `Queued ${stats.queuedCount} missing ${stats.queuedCount === 1 ? 'song' : 'songs'} (${stats.skippedDownloadedCount} already offline).`
+      );
+    } catch (err) {
+      Alert.alert('Download Notice', err?.message || 'Unable to queue missing tracks right now.');
+    }
+  }, [missingLibraryCount, isOffline, downloadMissingPlaylist, libraryMissingPool]);
 
   const handlePlayAll = useCallback(() => {
     if (downloadedTracks.length > 0) {
@@ -97,13 +136,25 @@ export function DownloadsScreen({ navigation, embedded = false }) {
             <Ionicons name="cloud-done" size={23} color={COLORS.ctaText} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Downloads</Text>
+            <Text style={styles.title}>Offline Storage</Text>
             <Text style={styles.subtitle}>
-              {downloadStats.completedCount}{' '}
-              {downloadStats.completedCount === 1 ? 'song' : 'songs'} •{' '}
-              {formatStorageSize(downloadStats.totalBytes)} offline
+              {formatStorageSize(downloadStats.totalBytes)} used • Offline Ready ({downloadStats.completedCount})
             </Text>
           </View>
+          <GlassPressable
+            style={[
+              styles.dlMissingBtn,
+              {
+                backgroundColor: missingLibraryCount > 0 ? colors.primaryMuted : colors.surface,
+                borderColor: missingLibraryCount > 0 ? colors.borderActive : colors.glassBorder,
+              },
+            ]}
+            onPress={handleDownloadMissingAll}
+          >
+            <Text style={[styles.dlMissingText, { color: missingLibraryCount > 0 ? colors.primaryGlow : colors.textMuted }]}>
+              {missingLibraryCount > 0 ? `Download Missing (${missingLibraryCount})` : 'Download Missing'}
+            </Text>
+          </GlassPressable>
           {downloadedTracks.length > 0 && (
             <TouchableOpacity style={styles.clearBtn} onPress={handleClearAll}>
               <Text style={styles.clearBtnText}>Clear</Text>
@@ -263,6 +314,13 @@ const styles = StyleSheet.create({
     borderColor: COLORS.danger,
   },
   clearBtnText: { fontFamily: MONO_FONT, color: COLORS.danger, fontSize: 10.5, fontWeight: '800' },
+  dlMissingBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.control,
+    borderWidth: 1,
+  },
+  dlMissingText: { fontFamily: MONO_FONT, fontSize: 10, fontWeight: '800' },
   actionBar: { flexDirection: 'row', gap: 7 },
   playAllBtn: {
     flex: 1,

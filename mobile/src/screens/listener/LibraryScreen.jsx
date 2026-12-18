@@ -49,11 +49,11 @@ export function LibraryScreen({ navigation, route }) {
     createPlaylist,
   } = useLibrary();
   const { location } = useLocation();
-  const { downloadStats } = useDownloads();
+  const { downloadStats, isOffline, getMissingPlaylistInfo, downloadMissingPlaylist } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
   const langProfile = getStateLanguageProfile(location);
 
-  const [section, setSection] = useState('PLAYLISTS'); // PLAYLISTS | DOWNLOADS | FAVORITES
+  const [section, setSection] = useState('PLAYLISTS'); // DOWNLOADS | PLAYLISTS | FAVORITES
   const [genrePlaylists, setGenrePlaylists] = useState(() =>
     genrePlaylistsService.getGenreDefinitions(location)
   );
@@ -122,9 +122,9 @@ export function LibraryScreen({ navigation, route }) {
       <GlassBackdrop />
       <View style={[styles.header, { borderBottomColor: colors.glassBorderSubtle }]}>
         <View>
-          <Text style={[styles.title, { color: colors.text }]}>Your Vault</Text>
+          <Text style={[styles.title, { color: colors.text }]}>Vault</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            {playlists.length} PLAYLISTS • {downloadStats.completedCount} OFFLINE • {favorites.length} SAVED
+            {downloadStats.completedCount} OFFLINE • {playlists.length} PLAYLISTS • {favorites.length} FAVORITES
           </Text>
         </View>
         <GlassPressable
@@ -132,31 +132,11 @@ export function LibraryScreen({ navigation, route }) {
           onPress={() => setModalOpen(true)}
         >
           <Ionicons name="add" size={16} color={colors.ctaText} />
-          <Text style={[styles.newBtnText, { color: colors.ctaText }]}>NEW</Text>
+          <Text style={[styles.newBtnText, { color: colors.ctaText }]}>New</Text>
         </GlassPressable>
       </View>
 
       <View style={styles.segmentWrap}>
-        <GlassPressable
-          style={[
-            styles.segmentBtn,
-            {
-              backgroundColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassFill,
-              borderColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassBorder,
-            },
-          ]}
-          onPress={() => setSection('PLAYLISTS')}
-          scaleTo={0.99}
-        >
-          <Text
-            style={[
-              styles.segmentText,
-              { color: section === 'PLAYLISTS' ? colors.ctaText : colors.textMuted },
-            ]}
-          >
-            PLAYLISTS
-          </Text>
-        </GlassPressable>
         <GlassPressable
           style={[
             styles.segmentBtn,
@@ -174,7 +154,27 @@ export function LibraryScreen({ navigation, route }) {
               { color: section === 'DOWNLOADS' ? colors.ctaText : colors.textMuted },
             ]}
           >
-            OFFLINE ({downloadStats.completedCount})
+            Downloads ({downloadStats.completedCount})
+          </Text>
+        </GlassPressable>
+        <GlassPressable
+          style={[
+            styles.segmentBtn,
+            {
+              backgroundColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassFill,
+              borderColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassBorder,
+            },
+          ]}
+          onPress={() => setSection('PLAYLISTS')}
+          scaleTo={0.99}
+        >
+          <Text
+            style={[
+              styles.segmentText,
+              { color: section === 'PLAYLISTS' ? colors.ctaText : colors.textMuted },
+            ]}
+          >
+            Playlists
           </Text>
         </GlassPressable>
         <GlassPressable
@@ -194,7 +194,7 @@ export function LibraryScreen({ navigation, route }) {
               { color: section === 'FAVORITES' ? colors.ctaText : colors.textMuted },
             ]}
           >
-            SAVED ({favorites.length})
+            Favorites ({favorites.length})
           </Text>
         </GlassPressable>
       </View>
@@ -361,15 +361,43 @@ export function LibraryScreen({ navigation, route }) {
           ]}
           ListHeaderComponent={
             favorites.length > 0 ? (
-              <GlassPressable
-                style={[styles.playAllFavBtn, { backgroundColor: colors.ctaBg }]}
-                onPress={() => playTrack(favorites[0], favorites)}
-              >
-                <Ionicons name="play" size={15} color={colors.ctaText} />
-                <Text style={[styles.playAllFavText, { color: colors.ctaText }]}>
-                  Play All Favorites
-                </Text>
-              </GlassPressable>
+              <View style={styles.favActionRow}>
+                <GlassPressable
+                  style={[styles.playAllFavBtn, { flex: 1, backgroundColor: colors.ctaBg }]}
+                  onPress={() => playTrack(favorites[0], favorites)}
+                >
+                  <Ionicons name="play" size={15} color={colors.ctaText} />
+                  <Text style={[styles.playAllFavText, { color: colors.ctaText }]}>
+                    Play All
+                  </Text>
+                </GlassPressable>
+                <GlassPressable
+                  style={[styles.favSecBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  onPress={() => playTrack(favorites[0], favorites, { shuffle: true })}
+                >
+                  <Ionicons name="shuffle" size={15} color={colors.text} />
+                  <Text style={[styles.favSecBtnText, { color: colors.text }]}>Shuffle</Text>
+                </GlassPressable>
+                <GlassPressable
+                  style={[styles.favSecBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+                  onPress={async () => {
+                    const missing = getMissingPlaylistInfo({ tracks: favorites }).missingTracks;
+                    if (missing.length === 0) {
+                      Alert.alert('All Offline', 'All favorite songs are already downloaded.');
+                      return;
+                    }
+                    if (isOffline) {
+                      Alert.alert('Offline', 'Connect to internet to download favorites.');
+                      return;
+                    }
+                    const res = await downloadMissingPlaylist({ tracks: favorites });
+                    Alert.alert('Queued', `Queued ${res.queuedCount} favorite tracks.`);
+                  }}
+                >
+                  <Ionicons name="arrow-down-circle-outline" size={15} color={colors.primaryGlow} />
+                  <Text style={[styles.favSecBtnText, { color: colors.primaryGlow }]}>Missing</Text>
+                </GlassPressable>
+              </View>
             ) : null
           }
           ListEmptyComponent={
@@ -529,10 +557,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     borderRadius: RADII.control,
-    height: 42,
-    marginBottom: 8,
+    height: 40,
   },
   playAllFavText: { fontFamily: MONO_FONT, fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
+  favActionRow: {
+    flexDirection: 'row',
+    gap: 7,
+    marginBottom: 8,
+  },
+  favSecBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  favSecBtnText: { fontFamily: MONO_FONT, fontSize: 11, fontWeight: '800' },
   empty: { textAlign: 'center', marginTop: 28, fontSize: 13.5 },
   modalOverlay: {
     flex: 1,

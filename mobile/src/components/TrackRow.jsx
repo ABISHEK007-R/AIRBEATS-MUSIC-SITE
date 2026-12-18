@@ -86,7 +86,7 @@ export const TrackRow = React.memo(function TrackRow({
               ]}
             >
               <Text style={[styles.downloadedTagText, { color: colors.syncAccent }]}>
-                OFFLINE
+                Downloaded ✓
               </Text>
             </View>
           )}

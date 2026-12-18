@@ -50,6 +50,7 @@ export function GlassSurface({
   accentColor = null,
   leftAccentColor = null,
   chamferAccent = false,
+  onLayout = undefined,
 }) {
   const { colors } = useTheme();
   const isSync = variant === 'sync';
@@ -78,6 +79,7 @@ export function GlassSurface({
 
   return (
     <View
+      onLayout={onLayout}
       style={[
         styles.glassSurface,
         {

@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { PlaylistThumbnail } from './PlaylistThumbnail';
 import { GlassPressable } from './PureGlassUI';
 import { useDownloads } from '../context/DownloadContext';
+import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { COLORS, RADII } from '../theme/colors';
@@ -27,6 +28,7 @@ export function AddToPlaylistModal() {
     createPlaylist,
   } = useLibrary();
   const { getTrackDownloadState, downloadTrack } = useDownloads();
+  const { isHosting } = useGroupSync();
   const { queueNextTrack } = usePlayer();
 
   const [newTitle, setNewTitle] = useState('');
@@ -104,12 +106,21 @@ export function AddToPlaylistModal() {
               style={[styles.playNextBtn, { flex: 1 }]}
               onPress={() => {
                 queueNextTrack(addTargetTrack);
-                Alert.alert('Queued Next', `"${addTargetTrack.title}" will play next in Upcoming Songs.`);
+                Alert.alert(
+                  isHosting ? 'Pinned & Preloading' : 'Queued Next',
+                  isHosting
+                    ? `"${addTargetTrack.title}" pinned & preloading across synced devices for gapless next playback.`
+                    : `"${addTargetTrack.title}" will play next in Upcoming Songs.`
+                );
                 closeAddToPlaylist();
               }}
             >
-              <Ionicons name="play-skip-forward" size={16} color={COLORS.primaryGlow} />
-              <Text style={styles.playNextText}>Play Next</Text>
+              <Ionicons
+                name={isHosting ? 'radio' : 'play-skip-forward'}
+                size={16}
+                color={isHosting ? COLORS.syncAccent : COLORS.primaryGlow}
+              />
+              <Text style={styles.playNextText}>{isHosting ? 'Set as Next' : 'Play Next'}</Text>
             </GlassPressable>
 
             <GlassPressable

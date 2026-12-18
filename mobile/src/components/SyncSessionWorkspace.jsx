@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -132,6 +132,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
     localSyncStatus,
     sessionDevices,
     nowPlaying,
+    preselectedNext,
     readySummary,
     syncDiagnostics,
     extraEvent,
@@ -152,6 +153,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
     startSyncTestMode,
     exportSyncTelemetryCsv,
     exportSyncTelemetryJson,
+    clearPreselectedNextTrack,
   } = useGroupSync();
 
   const [roleTab, setRoleTab] = useState('HOST'); // HOST | JOIN
@@ -164,6 +166,19 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
   const [busy, setBusy] = useState(false);
   const [showTelemetry, setShowTelemetry] = useState(true);
   const [sliderWidth, setSliderWidth] = useState(240);
+  const scrollViewRef = useRef(null);
+  const telemetryYRef = useRef(420);
+  const calibrationYRef = useRef(180);
+
+  const handleFocusDeviceCalibrate = () => {
+    setShowTelemetry(true);
+    setTimeout(() => {
+      scrollViewRef.current?.scrollTo({
+        y: Math.max(0, telemetryYRef.current + calibrationYRef.current - 14),
+        animated: true,
+      });
+    }, 60);
+  };
 
   const sessionActive = isHosting || isClientConnected || isReconnecting;
   const thresholdPct = SYNC_CONFIG.syncStartThresholdPct || 30;
@@ -360,6 +375,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
       </View>
 
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={[
           styles.scroll,
           { paddingBottom: onClose ? 40 : currentTrack ? 172 : 108 },
@@ -620,20 +636,25 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
           </>
         ) : (
           <View style={styles.sessionStack}>
-            <GlassSurface style={styles.panel}>
+            <GlassSurface elevated leftAccentColor={COLORS.syncAccent} style={styles.panel}>
               <View style={styles.rowBetween}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.panelTitle}>
-                    {isHosting ? 'Session Credentials' : 'Connected to Master Host'}
-                  </Text>
-                  <Text style={styles.keepAliveNote}>
-                    Background Keep-Alive Active • Safe to minimize app
-                  </Text>
+                <View style={styles.groupHeaderLeft}>
+                  <Text style={styles.panelTitle}>GROUP PLAYBACK</Text>
+                  <View style={styles.roleTagChip}>
+                    <Text style={styles.roleTagText}>{isHosting ? 'HOST' : 'LISTENER'}</Text>
+                  </View>
+                  <View style={styles.onlinePill}>
+                    <Text style={styles.onlinePillText}>{isReconnecting ? 'Reconnecting' : 'Online'}</Text>
+                  </View>
                 </View>
                 <GlassPressable style={styles.endChip} onPress={stopSession}>
-                  <Text style={styles.endChipText}>{isHosting ? 'End' : 'Leave'}</Text>
+                  <Text style={styles.endChipText}>{isHosting ? 'End Session' : 'Leave'}</Text>
                 </GlassPressable>
               </View>
+
+              <Text style={styles.keepAliveNote}>
+                Background Keep-Alive Active • Safe to minimize app
+              </Text>
 
               <View style={styles.credsGrid}>
                 <View style={styles.credCell}>
@@ -663,7 +684,7 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
             </GlassSurface>
 
             <GlassSurface style={styles.panel}>
-              <Text style={styles.metricLabel}>CURRENTLY PLAYING</Text>
+              <Text style={styles.metricLabel}>CURRENT TRACK</Text>
               {playingTrack ? (
                 <View style={styles.nowPlayingRow}>
                   {playingTrack.albumArtUrl ? (
@@ -692,12 +713,63 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                     : 'Pick any song in Discover or Search. Full track SHA-256 verification and Oboe PCM decoding run before scheduled start.'}
                 </Text>
               )}
+
+              <View style={styles.nextPreloadBox}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.metricLabel}>NEXT SONG (GAPLESS PRELOAD)</Text>
+                  {preselectedNext?.track && (
+                    <View
+                      style={[
+                        styles.preloadStatePill,
+                        preselectedNext.hostReadyState === 'READY' && styles.preloadStateReadyPill,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.preloadStateText,
+                          preselectedNext.hostReadyState === 'READY' && { color: COLORS.syncAccent },
+                        ]}
+                      >
+                        {preselectedNext.hostReadyState === 'READY' ? 'Ready Next' : 'Preloading...'}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                {preselectedNext?.track ? (
+                  <View style={styles.nowPlayingRow}>
+                    {preselectedNext.track.albumArtUrl ? (
+                      <Image source={{ uri: preselectedNext.track.albumArtUrl }} style={styles.nowArt} />
+                    ) : (
+                      <View style={styles.nowArtFallback}>
+                        <Ionicons name="sparkles" size={18} color={COLORS.syncAccent} />
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.nowTitle} numberOfLines={1}>
+                        {preselectedNext.track.title}
+                      </Text>
+                      <Text style={styles.nowArtist} numberOfLines={1}>
+                        {preselectedNext.track.artistName}
+                      </Text>
+                    </View>
+                    {isHosting && (
+                      <TouchableOpacity onPress={clearPreselectedNextTrack} style={styles.endChip}>
+                        <Text style={styles.endChipText}>Clear</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ) : (
+                  <Text style={styles.panelCopy}>
+                    Tap "+ / ..." on any track and choose "Set as Next" (or pin inside Up Next) to preload the next song before transition.
+                  </Text>
+                )}
+              </View>
             </GlassSurface>
 
             <GlassSurface style={styles.panel}>
               <View style={styles.rowBetween}>
                 <Text style={styles.panelTitle}>
-                  Devices ({readySummary?.readyCount || 0}/{readySummary?.totalCount || sessionDevices.length} Ready)
+                  Connected Devices ({readySummary?.readyCount || 0}/{readySummary?.totalCount || sessionDevices.length} Ready)
                 </Text>
                 {readySummary?.allReady && sessionDevices.length > 0 && (
                   <Text style={styles.readyAllText}>30%+ Ready to Sync</Text>
@@ -727,6 +799,12 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
                             : `RTT ${dev.rttMs || 0}ms • Drift ${formatSignedMs(dev.driftMs || 0)}${dev.chunkSource === 'PEER_LAN' ? ` • P2P (${dev.peerChunksReceived || 0})` : ''}`}
                         </Text>
                       </View>
+                      <GlassPressable
+                        style={styles.calibrateChipBtn}
+                        onPress={handleFocusDeviceCalibrate}
+                      >
+                        <Text style={styles.calibrateChipText}>Calibrate</Text>
+                      </GlassPressable>
                       <View
                         style={[
                           styles.devicePill,
@@ -808,7 +886,12 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
         )}
 
         {showTelemetry && (
-          <GlassSurface style={styles.panel}>
+          <GlassSurface
+            style={styles.panel}
+            onLayout={(e) => {
+              telemetryYRef.current = e.nativeEvent.layout.y;
+            }}
+          >
             <View style={styles.rowBetween}>
               <Text style={styles.panelTitle}>Live Sync Telemetry</Text>
               <Text style={styles.telemetryModeBadge}>
@@ -890,7 +973,12 @@ export function SyncSessionWorkspace({ isActiveScreen = true, onClose = null }) 
               </View>
             </View>
 
-            <View style={styles.calibrationBox}>
+            <View
+              style={styles.calibrationBox}
+              onLayout={(e) => {
+                calibrationYRef.current = e.nativeEvent.layout.y;
+              }}
+            >
               <View style={styles.rowBetween}>
                 <Text style={styles.metricLabel}>CALIBRATION (-300..+300 MS, 1 MS STEP)</Text>
                 <Text style={styles.telemetryHint}>{formatSignedMs(manualOffsetMs)}</Text>
@@ -1291,6 +1379,62 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   logText: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 10.5, fontVariant: ['tabular-nums'] },
+  groupHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    flexWrap: 'wrap',
+  },
+  roleTagChip: {
+    backgroundColor: COLORS.primaryMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderActive,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  roleTagText: { fontFamily: MONO_FONT, color: COLORS.primaryGlow, fontSize: 9, fontWeight: '800' },
+  onlinePill: {
+    backgroundColor: COLORS.syncMuted,
+    borderWidth: 1,
+    borderColor: COLORS.syncBorder,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  onlinePillText: { fontFamily: MONO_FONT, color: COLORS.syncAccent, fontSize: 9, fontWeight: '800' },
+  nextPreloadBox: {
+    backgroundColor: COLORS.bgDeep,
+    borderRadius: RADII.tile,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    padding: 10,
+    gap: 7,
+    marginTop: 4,
+  },
+  preloadStatePill: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  preloadStateReadyPill: {
+    backgroundColor: COLORS.syncMuted,
+    borderColor: COLORS.syncBorder,
+  },
+  preloadStateText: { fontFamily: MONO_FONT, color: COLORS.gold, fontSize: 9.5, fontWeight: '800' },
+  calibrateChipBtn: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.control,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  calibrateChipText: { fontFamily: MONO_FONT, color: COLORS.text, fontSize: 9.5, fontWeight: '700' },
   calibrationBox: {
     backgroundColor: COLORS.bgDeep,
     borderRadius: RADII.tile,

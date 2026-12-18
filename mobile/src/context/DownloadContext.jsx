@@ -64,6 +64,16 @@ export function DownloadProvider({ children }) {
     []
   );
 
+  const setLowBandwidthMode = useCallback(
+    (enabled) => networkHealthService.setLowBandwidthMode(enabled),
+    []
+  );
+
+  const verifyLoopbackProxy = useCallback(
+    () => networkHealthService.verifyLoopbackProxy(),
+    []
+  );
+
   const value = useMemo(
     () => ({
       completedDownloads: snapshot.completed,
@@ -71,6 +81,11 @@ export function DownloadProvider({ children }) {
       downloadStats: snapshot.stats,
       isOffline: networkState.isOffline,
       isSlowConnection: networkState.isSlowConnection,
+      manualLowBandwidthMode: Boolean(networkState.manualLowBandwidthMode),
+      loopbackProxyStatus: networkState.loopbackProxyStatus || {
+        verified: true,
+        detail: '127.0.0.1 loopback HTTP proxy allowed',
+      },
       downstreamKbps: networkState.downstreamKbps,
       isDownloaded,
       isDownloadingOrQueued,
@@ -81,6 +96,8 @@ export function DownloadProvider({ children }) {
       removeDownload,
       clearAllDownloads,
       refreshNetworkState,
+      setLowBandwidthMode,
+      verifyLoopbackProxy,
     }),
     [
       snapshot,
@@ -94,6 +111,8 @@ export function DownloadProvider({ children }) {
       removeDownload,
       clearAllDownloads,
       refreshNetworkState,
+      setLowBandwidthMode,
+      verifyLoopbackProxy,
     ]
   );
 

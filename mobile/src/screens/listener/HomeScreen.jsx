@@ -47,7 +47,12 @@ const HOME_INITIAL_CHUNK = 12;
 const HOME_PAGE_CHUNK = 24;
 const HOME_FILTERS = [
   { id: 'ALL', label: 'All' },
-  { id: 'GENRES', label: 'Genre Mixes' },
+  { id: 'genre-love', label: 'Love' },
+  { id: 'genre-vibe', label: 'Vibe' },
+  { id: 'genre-sad', label: 'Sad' },
+  { id: 'genre-party', label: 'Party' },
+  { id: 'genre-chill', label: 'Lo-Fi' },
+  { id: 'GENRES', label: 'Genres' },
   { id: 'CHARTS', label: 'Top Charts' },
   { id: 'RECENT', label: 'Recent' },
   { id: 'ARTISTS', label: 'Artists' },
@@ -141,45 +146,81 @@ export function HomeScreen({ navigation }) {
     loadData({ forceRefresh: false });
   }, [loadData]);
 
-  const visibleTracks = useMemo(
-    () =>
-      activeFilter === 'ALL' || activeFilter === 'CHARTS'
-        ? topTracks.slice(0, visibleCount)
-        : [],
-    [activeFilter, topTracks, visibleCount]
-  );
+  const isGenreChip = activeFilter.startsWith('genre-');
 
   const genreDisplayList = useMemo(
     () =>
-      genrePlaylists.map((genre) => {
-        if (Array.isArray(genre.tracks) && genre.tracks.length > 0) {
-          return genre;
-        }
-        const pureTopMatches = topTracks
-          .filter((t) => evaluateGenrePurity(t, genre).allowed)
-          .slice(0, 4);
-        return {
-          ...genre,
-          fallbackTracks: pureTopMatches,
-        };
-      }),
-    [genrePlaylists, topTracks]
+      genrePlaylists
+        .filter((genre) => !isGenreChip || genre.id === activeFilter)
+        .map((genre) => {
+          if (Array.isArray(genre.tracks) && genre.tracks.length > 0) {
+            return genre;
+          }
+          const pureTopMatches = topTracks
+            .filter((t) => evaluateGenrePurity(t, genre).allowed)
+            .slice(0, 4);
+          return {
+            ...genre,
+            fallbackTracks: pureTopMatches,
+          };
+        }),
+    [genrePlaylists, topTracks, isGenreChip, activeFilter]
+  );
+
+  const chartPool = useMemo(() => {
+    if (!isGenreChip) return topTracks;
+    const selectedGenre = genrePlaylists.find((g) => g.id === activeFilter);
+    if (!selectedGenre) return topTracks;
+    if (Array.isArray(selectedGenre.tracks) && selectedGenre.tracks.length > 0) {
+      return selectedGenre.tracks;
+    }
+    return topTracks.filter((t) => evaluateGenrePurity(t, selectedGenre).allowed);
+  }, [isGenreChip, genrePlaylists, activeFilter, topTracks]);
+
+  const visibleTracks = useMemo(
+    () =>
+      activeFilter === 'ALL' || activeFilter === 'CHARTS' || isGenreChip
+        ? chartPool.slice(0, visibleCount)
+        : [],
+    [activeFilter, isGenreChip, chartPool, visibleCount]
   );
 
   const spotlightTrack = topTracks[0] || null;
   const hasMore =
-    (activeFilter === 'ALL' || activeFilter === 'CHARTS') &&
-    visibleCount < topTracks.length;
+    (activeFilter === 'ALL' || activeFilter === 'CHARTS' || isGenreChip) &&
+    visibleCount < chartPool.length;
 
   const handleLoadMore = useCallback(() => {
-    setVisibleCount((prev) => Math.min(topTracks.length, prev + HOME_PAGE_CHUNK));
-  }, [topTracks.length]);
+    setVisibleCount((prev) => Math.min(chartPool.length, prev + HOME_PAGE_CHUNK));
+  }, [chartPool.length]);
 
   const handlePlayRow = useCallback(
     (track) => {
-      playTrack(track, topTracks);
+      const selectedGenre = isGenreChip
+        ? genrePlaylists.find((g) => g.id === activeFilter)
+        : null;
+      playTrack(
+        track,
+        chartPool,
+        selectedGenre
+          ? {
+              source: 'genre-mix',
+              genreContext: {
+                id: selectedGenre.id,
+                title: selectedGenre.title,
+                queryKeywords: selectedGenre.queryKeywords,
+                positiveRe: selectedGenre.positiveRe,
+                excludeRe: selectedGenre.excludeRe,
+                preferredMoods: selectedGenre.preferredMoods,
+                forbiddenMoods: selectedGenre.forbiddenMoods,
+                language: langProfile.primaryLanguage,
+                allowedLanguages: langProfile.allowedLanguages,
+              },
+            }
+          : {}
+      );
     },
-    [playTrack, topTracks]
+    [playTrack, chartPool, isGenreChip, genrePlaylists, activeFilter, langProfile]
   );
 
   const keyExtractor = useCallback((item, idx) => `${item.id}-${idx}`, []);
@@ -204,26 +245,42 @@ export function HomeScreen({ navigation }) {
   }, []);
 
   const showSpotlight = activeFilter === 'ALL' && Boolean(spotlightTrack);
-  const showGenres = activeFilter === 'ALL' || activeFilter === 'GENRES';
+  const showGenres = activeFilter === 'ALL' || activeFilter === 'GENRES' || isGenreChip;
   const showRecent = activeFilter === 'ALL' || activeFilter === 'RECENT';
-  const showCharts = activeFilter === 'ALL' || activeFilter === 'CHARTS';
+  const showCharts = activeFilter === 'ALL' || activeFilter === 'CHARTS' || isGenreChip;
   const showArtists = activeFilter === 'ALL' || activeFilter === 'ARTISTS';
 
   const renderHomeHeader = useMemo(
     () => (
       <View style={styles.sectionsWrap}>
-        <GlassPressable
-          style={[
-            styles.searchLaunchBar,
-            { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
-          ]}
-          onPress={() => navigation.navigate('Search')}
-        >
-          <Ionicons name="search" size={16} color={colors.primaryGlow} />
-          <Text style={[styles.searchLaunchText, { color: colors.textMuted }]} numberOfLines={1}>
-            Search songs, artists, or playlists...
-          </Text>
-        </GlassPressable>
+        <View style={styles.compactControlRow}>
+          <GlassPressable
+            style={[
+              styles.locationPillBtn,
+              { backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+            ]}
+            onPress={() => setPickerVisible(true)}
+          >
+            <Ionicons name="location-sharp" size={12} color={colors.primaryGlow} />
+            <Text style={[styles.locationPillText, { color: colors.text }]} numberOfLines={1}>
+              {location.state} • {langProfile.displayLanguage}
+            </Text>
+            <Ionicons name="chevron-down" size={12} color={colors.textMuted} />
+          </GlassPressable>
+
+          <GlassPressable
+            style={[
+              styles.searchLaunchBar,
+              { flex: 1, backgroundColor: colors.glassFill, borderColor: colors.glassBorder },
+            ]}
+            onPress={() => navigation.navigate('Search')}
+          >
+            <Ionicons name="search" size={15} color={colors.primaryGlow} />
+            <Text style={[styles.searchLaunchText, { color: colors.textMuted }]} numberOfLines={1}>
+              Search...
+            </Text>
+          </GlassPressable>
+        </View>
 
         <ScrollView
           horizontal
@@ -282,7 +339,7 @@ export function HomeScreen({ navigation }) {
                 ))}
               </View>
               <Text style={[styles.spotlightOverline, { color: colors.primary }]} numberOfLines={1}>
-                FEATURED MIX • {location.state.toUpperCase()} • {langProfile.displayLanguage.toUpperCase()}
+                TOP TRENDING • {location.state.toUpperCase()} MIX
               </Text>
             </View>
 
@@ -487,7 +544,7 @@ export function HomeScreen({ navigation }) {
             <SectionRule
               code="03"
               title={`Top Hits • ${location.state}`}
-              rightText={`${topTracks.length} SONGS`}
+              rightText={`${chartPool.length} SONGS`}
               rightColor={colors.primaryGlow}
             />
             <Text style={[styles.locationSub, { color: colors.textMuted }]}>
@@ -499,6 +556,7 @@ export function HomeScreen({ navigation }) {
     ),
     [
       activeFilter,
+      isGenreChip,
       showSpotlight,
       showGenres,
       showRecent,
@@ -511,10 +569,12 @@ export function HomeScreen({ navigation }) {
       location,
       langProfile.displayLanguage,
       countryDisplay,
+      chartPool,
       topTracks,
       playTrack,
       jumpToAuthors,
       navigation,
+      setPickerVisible,
       colors,
     ]
   );
@@ -531,7 +591,7 @@ export function HomeScreen({ navigation }) {
             onPress={handleLoadMore}
           >
             <Text style={[styles.loadMoreText, { color: colors.primaryGlow }]}>
-              Load More ({topTracks.length - visibleCount} remaining)
+              Load More ({chartPool.length - visibleCount} remaining)
             </Text>
           </GlassPressable>
         )}
@@ -592,7 +652,7 @@ export function HomeScreen({ navigation }) {
       <GlassBackdrop />
       <View style={[styles.header, { borderBottomColor: colors.glassBorderSubtle }]}>
         <View style={styles.brandLeft}>
-          <AirBeatsLogo size={36} />
+          <AirBeatsLogo size={34} />
           <View>
             <Text style={[styles.greeting, { color: colors.text }]}>AirBeats</Text>
             <Text style={[styles.subBrand, { color: colors.textMuted }]}>
@@ -622,16 +682,13 @@ export function HomeScreen({ navigation }) {
           </GlassPressable>
           <GlassPressable
             style={[
-              styles.locationBtn,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              styles.profileAvatarBtn,
+              { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
             ]}
-            onPress={() => setPickerVisible(true)}
+            onPress={() => navigation.navigate('Settings')}
+            accessibilityLabel="Open Settings"
           >
-            <Ionicons name="location-sharp" size={13} color={colors.primaryGlow} />
-            <Text style={[styles.locationBtnText, { color: colors.text }]} numberOfLines={1}>
-              {location.state}
-            </Text>
-            <Ionicons name="chevron-down" size={13} color={colors.textMuted} />
+            <Ionicons name="person" size={15} color={colors.primaryGlow} />
           </GlassPressable>
         </View>
       </View>
@@ -744,6 +801,30 @@ const styles = StyleSheet.create({
     maxWidth: 148,
   },
   locationBtnText: { fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
+  profileAvatarBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  locationPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingHorizontal: 9,
+    height: 38,
+    maxWidth: 162,
+  },
+  locationPillText: { fontSize: 11, fontWeight: '700', flexShrink: 1 },
   netStatusStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -763,11 +844,11 @@ const styles = StyleSheet.create({
   searchLaunchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
     borderWidth: 1,
     borderRadius: RADII.control,
-    paddingHorizontal: 12,
-    height: 40,
+    paddingHorizontal: 11,
+    height: 38,
   },
   searchLaunchText: { flex: 1, fontSize: 13, fontWeight: '500' },
   filterChipsRow: { gap: 6, paddingVertical: 1 },

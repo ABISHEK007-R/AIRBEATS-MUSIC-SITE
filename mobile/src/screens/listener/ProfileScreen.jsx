@@ -5,6 +5,7 @@ import {
   Modal,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -20,6 +21,7 @@ import {
   GlassPressable,
   GlassBackdrop,
 } from '../../components/PureGlassUI';
+import { SYNC_CONFIG } from '../../config/syncConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadContext';
 import { useGroupSync } from '../../context/GroupSyncContext';
@@ -37,13 +39,48 @@ function formatBytes(bytes) {
 export function ProfileScreen() {
   const { colors, themes, selectedThemeId, activePreset, selectTheme, setPickerVisible } = useTheme();
   const { user, isAdmin, login, logout, setAdminPreviewListenerMode } = useAuth();
-  const { downloadStats, isOffline, isSlowConnection } = useDownloads();
-  const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
+  const {
+    downloadStats,
+    isOffline,
+    isSlowConnection,
+    manualLowBandwidthMode,
+    loopbackProxyStatus,
+    downstreamKbps,
+    setLowBandwidthMode,
+    verifyLoopbackProxy,
+  } = useDownloads();
+  const {
+    isHosting,
+    isClientConnected,
+    connectedPeers,
+    syncDiagnostics,
+    setManualLatencyOffsetMs,
+  } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
-  const appVersion = Constants.expoConfig?.version || '1.9.0';
+  const appVersion = Constants.expoConfig?.version || '2.0.0';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [calSliderWidth, setCalSliderWidth] = useState(240);
+  const outLatency = syncDiagnostics?.outputLatency || {};
+  const manualOffsetMs = Math.round(Number(outLatency.manualCalibrationOffsetMs) || 0);
+  const manualOffsetPct = Math.min(
+    100,
+    Math.max(
+      0,
+      ((manualOffsetMs - SYNC_CONFIG.manualOffsetMinMs) /
+        (SYNC_CONFIG.manualOffsetMaxMs - SYNC_CONFIG.manualOffsetMinMs)) *
+        100
+    )
+  );
+  const handleSettingsCalibrationX = (x) => {
+    const ratio = Math.min(1, Math.max(0, x / Math.max(120, calSliderWidth)));
+    const nextMs = Math.round(
+      SYNC_CONFIG.manualOffsetMinMs +
+        ratio * (SYNC_CONFIG.manualOffsetMaxMs - SYNC_CONFIG.manualOffsetMinMs)
+    );
+    setManualLatencyOffsetMs(nextMs).catch(() => {});
+  };
   const [apkUpdates, setApkUpdates] = useState([]);
   const [scanningApks, setScanningApks] = useState(false);
   const [scannedOnce, setScannedOnce] = useState(false);
@@ -203,13 +240,13 @@ export function ProfileScreen() {
         <GlassSurface style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="color-palette-outline" size={18} color={colors.primaryGlow} />
-            <Text style={[styles.cardHeading, { color: colors.text }]}>Color Theme</Text>
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Adaptive Theme</Text>
             <TouchableOpacity style={{ marginLeft: 'auto' }} onPress={() => setPickerVisible(true)}>
               <Text style={[styles.linkText, { color: colors.primaryGlow }]}>ALL THEMES</Text>
             </TouchableOpacity>
           </View>
           <Text style={[styles.shieldItem, { color: colors.textMuted }]}>
-            Pick a glass accent or keep Adaptive to automatically match your selected state.
+            Color Theme: pick a swatch or keep Adaptive to automatically match your selected state.
           </Text>
           <View style={styles.swatchGrid}>
             {themes.map((t) => {
@@ -234,11 +271,99 @@ export function ProfileScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {t.name}
+                    {t.id === 'adaptive' ? 'Adaptive' : t.name}
                   </Text>
                 </GlassPressable>
               );
             })}
+          </View>
+        </GlassSurface>
+
+        <GlassSurface style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="options-outline" size={18} color={colors.primaryGlow} />
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Playback & Optimization</Text>
+          </View>
+
+          <View style={[styles.optRow, { borderBottomColor: colors.glassBorderSubtle }]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.optLabel, { color: colors.text }]}>Low-Bandwidth Mode</Text>
+              <Text style={[styles.optSub, { color: colors.textMuted }]}>
+                {manualLowBandwidthMode
+                  ? 'Forced low-kbps adaptive fetching & compact artwork'
+                  : isSlowConnection
+                    ? `Auto-detected slow link (${downstreamKbps || '<450'} kbps)`
+                    : 'Reduces data & skips remote prefetching on slow kbps links'}
+              </Text>
+            </View>
+            <Switch
+              value={Boolean(manualLowBandwidthMode)}
+              onValueChange={(val) => setLowBandwidthMode(val).catch(() => {})}
+              trackColor={{ false: colors.surfaceElevated, true: colors.syncMuted }}
+              thumbColor={manualLowBandwidthMode ? colors.syncAccent : colors.textMuted}
+            />
+          </View>
+
+          <View style={[styles.optRow, { borderBottomColor: colors.glassBorderSubtle }]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.optLabel, { color: colors.text }]}>Loopback Proxy (127.0.0.1)</Text>
+              <Text style={[styles.optSub, { color: colors.syncAccent }]}>
+                {loopbackProxyStatus?.verified ? 'Verified • ' : ''}
+                {loopbackProxyStatus?.detail || '127.0.0.1 cleartext allowed for local stream proxy'}
+              </Text>
+            </View>
+            <Switch
+              value={Boolean(loopbackProxyStatus?.verified)}
+              onValueChange={() => verifyLoopbackProxy().catch(() => {})}
+              trackColor={{ false: colors.surfaceElevated, true: colors.syncMuted }}
+              thumbColor={loopbackProxyStatus?.verified ? colors.syncAccent : colors.textMuted}
+            />
+          </View>
+
+          <View style={styles.calRowWrap}>
+            <View style={styles.calTopRow}>
+              <Text style={[styles.optLabel, { color: colors.text }]}>Audio Latency Calibration</Text>
+              <Text style={[styles.calValueText, { color: colors.primaryGlow }]}>
+                {manualOffsetMs > 0 ? `+${manualOffsetMs}ms` : `${manualOffsetMs}ms`}
+              </Text>
+            </View>
+            <View
+              style={[styles.calTrack, { backgroundColor: colors.surfaceElevated }]}
+              onLayout={(e) => setCalSliderWidth(e.nativeEvent.layout.width || 240)}
+              onStartShouldSetResponder={() => true}
+              onMoveShouldSetResponder={() => true}
+              onResponderTerminationRequest={() => false}
+              onResponderGrant={(e) => handleSettingsCalibrationX(e.nativeEvent.locationX)}
+              onResponderMove={(e) => handleSettingsCalibrationX(e.nativeEvent.locationX)}
+            >
+              <View
+                style={[
+                  styles.calFill,
+                  { width: `${manualOffsetPct}%`, backgroundColor: colors.syncAccent },
+                ]}
+              />
+              <View
+                style={[
+                  styles.calThumb,
+                  { left: `${manualOffsetPct}%`, backgroundColor: colors.text },
+                ]}
+              />
+            </View>
+            <View style={styles.calNudgeRow}>
+              {[-10, -5, 0, 5, 10].map((d) => (
+                <GlassPressable
+                  key={`set-cal-${d}`}
+                  style={[styles.calChip, { backgroundColor: colors.bgDeep, borderColor: colors.glassBorder }]}
+                  onPress={() =>
+                    setManualLatencyOffsetMs(d === 0 ? 0 : manualOffsetMs + d).catch(() => {})
+                  }
+                >
+                  <Text style={[styles.calChipText, { color: colors.text }]}>
+                    {d === 0 ? 'Reset 0' : `${d > 0 ? '+' : ''}${d}ms`}
+                  </Text>
+                </GlassPressable>
+              ))}
+            </View>
           </View>
         </GlassSurface>
 
@@ -356,20 +481,13 @@ export function ProfileScreen() {
         <GlassSurface elevated style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="sparkles" size={18} color={colors.primaryGlow} />
-            <Text style={[styles.cardHeading, { color: colors.text }]}>Creator Credit</Text>
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Credits & Legal</Text>
           </View>
           <View style={[styles.creatorRow, { backgroundColor: colors.bgDeep, borderColor: colors.borderSubtle }]}>
-            <Text style={[styles.creatorLabel, { color: colors.textMuted }]}>Created & Engineered By</Text>
+            <Text style={[styles.creatorLabel, { color: colors.textMuted }]}>CREATOR</Text>
             <View style={[styles.creatorBadge, { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive }]}>
               <Text style={[styles.creatorName, { color: colors.text }]}>ITACHIAK</Text>
             </View>
-          </View>
-        </GlassSurface>
-
-        <GlassSurface style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Ionicons name="information-circle" size={19} color={colors.textMuted} />
-            <Text style={[styles.cardHeading, { color: colors.text }]}>Educational Notice</Text>
           </View>
           <Text style={[styles.shieldItem, { color: colors.text, fontWeight: '600' }]}>
             Disclaimer: AirBeats is created for educational purposes only.
@@ -489,6 +607,60 @@ const styles = StyleSheet.create({
   cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardHeading: { color: COLORS.text, fontSize: 14.5, fontWeight: '800', letterSpacing: 0.2 },
   shieldItem: { color: COLORS.textMuted, fontSize: 12.5, lineHeight: 18.5 },
+  optRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+  },
+  optLabel: { fontSize: 13.5, fontWeight: '700' },
+  optSub: { fontSize: 11, lineHeight: 15 },
+  calRowWrap: { paddingTop: 6, gap: 9 },
+  calTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  calValueText: {
+    fontFamily: MONO_FONT,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  calTrack: {
+    height: 7,
+    borderRadius: RADII.xs,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  calFill: {
+    height: '100%',
+    borderRadius: RADII.xs,
+  },
+  calThumb: {
+    position: 'absolute',
+    marginLeft: -6,
+    width: 12,
+    height: 16,
+    borderRadius: RADII.xs,
+  },
+  calNudgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  calChip: {
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  calChipText: {
+    fontFamily: MONO_FONT,
+    fontSize: 10,
+    fontWeight: '700',
+  },
   creatorRow: {
     flexDirection: 'row',
     alignItems: 'center',

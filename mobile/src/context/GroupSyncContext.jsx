@@ -23,6 +23,7 @@ export function GroupSyncProvider({ children }) {
     },
     sessionDevices: [],
     nowPlaying: null,
+    preselectedNext: null,
     readySummary: { totalCount: 0, readyCount: 0, downloadingCount: 0, errorCount: 0, allReady: false },
     rttMs: 0,
     clockOffsetMs: 0,
@@ -71,6 +72,7 @@ export function GroupSyncProvider({ children }) {
         pendingPeers: Array.isArray(next.pendingPeers) ? next.pendingPeers : [],
         discoveredHosts: Array.isArray(next.discoveredHosts) ? next.discoveredHosts : [],
         sessionDevices: Array.isArray(next.sessionDevices) ? next.sessionDevices : [],
+        preselectedNext: 'preselectedNext' in next ? next.preselectedNext : prev.preselectedNext,
         syncDiagnostics: next.syncDiagnostics || prev.syncDiagnostics,
       }));
     });
@@ -97,6 +99,14 @@ export function GroupSyncProvider({ children }) {
   const startSyncTestMode = useCallback(() => groupSyncService.startSyncTestMode(), []);
   const exportSyncTelemetryCsv = useCallback(() => groupSyncService.exportSyncTelemetryCsv(), []);
   const exportSyncTelemetryJson = useCallback(() => groupSyncService.exportSyncTelemetryJson(), []);
+  const preselectHostNextTrack = useCallback(
+    (track) => groupSyncService.preselectHostNextTrack(track),
+    []
+  );
+  const clearPreselectedNextTrack = useCallback(
+    () => groupSyncService.clearPreselectedNextTrack(),
+    []
+  );
 
   const value = useMemo(
     () => ({
@@ -122,6 +132,8 @@ export function GroupSyncProvider({ children }) {
       startSyncTestMode,
       exportSyncTelemetryCsv,
       exportSyncTelemetryJson,
+      preselectHostNextTrack,
+      clearPreselectedNextTrack,
     }),
     [
       syncState,
@@ -142,6 +154,8 @@ export function GroupSyncProvider({ children }) {
       startSyncTestMode,
       exportSyncTelemetryCsv,
       exportSyncTelemetryJson,
+      preselectHostNextTrack,
+      clearPreselectedNextTrack,
     ]
   );
 

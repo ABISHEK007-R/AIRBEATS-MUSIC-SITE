@@ -1100,6 +1100,26 @@ export function PlayerProvider({ children }) {
     ];
     queueRef.current = nextList;
     setQueue(nextList);
+
+    if (groupSyncService.status === 'HOSTING') {
+      musicApi
+        .getStreamAccess(track)
+        .then((res) => {
+          const url = res?.streamUrl || track.playbackUrl;
+          if (url) {
+            groupSyncService.preselectHostNextTrack({ ...track, playbackUrl: url }).catch(() => {});
+          }
+        })
+        .catch(() => {
+          if (track.playbackUrl) {
+            groupSyncService.preselectHostNextTrack(track).catch(() => {});
+          }
+        });
+    }
+  }, [guardListenerManualAction]);
+
+  const clearPreselectedNextTrack = useCallback(() => {
+    groupSyncService.clearPreselectedNextTrack().catch(() => {});
   }, []);
 
   const togglePlayPause = useCallback(async () => {
@@ -1157,6 +1177,7 @@ export function PlayerProvider({ children }) {
       removeUpcomingTrack,
       moveUpcomingTrack,
       queueNextTrack,
+      clearPreselectedNextTrack,
       togglePlayPause,
       skipNext,
       skipPrevious,
@@ -1181,6 +1202,7 @@ export function PlayerProvider({ children }) {
       removeUpcomingTrack,
       moveUpcomingTrack,
       queueNextTrack,
+      clearPreselectedNextTrack,
       togglePlayPause,
       skipNext,
       skipPrevious,

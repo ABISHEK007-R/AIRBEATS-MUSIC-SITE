@@ -182,6 +182,7 @@ export function NowPlayingModal() {
     playFromUpcoming,
     removeUpcomingTrack,
     moveUpcomingTrack,
+    queueNextTrack,
     togglePlayPause,
     skipNext,
     skipPrevious,
@@ -190,7 +191,15 @@ export function NowPlayingModal() {
   const { positionSec, durationSec, isBuffering } = usePlayerProgress();
   const { isFavorite, toggleFavorite, openAddToPlaylist } = useLibrary();
   const { isOffline, getTrackDownloadState, downloadTrack } = useDownloads();
-  const { isHosting, isClientConnected, localSyncStatus, readySummary, connectedPeers } = useGroupSync();
+  const {
+    isHosting,
+    isClientConnected,
+    localSyncStatus,
+    readySummary,
+    connectedPeers,
+    preselectedNext,
+    clearPreselectedNextTrack,
+  } = useGroupSync();
 
   const [barWidth, setBarWidth] = useState(0);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -523,6 +532,38 @@ export function NowPlayingModal() {
               </JewelButton>
             </View>
 
+            {preselectedNext?.track && (
+              <View
+                style={[
+                  styles.preselectBanner,
+                  {
+                    backgroundColor: colors.syncMuted,
+                    borderColor: colors.syncBorder,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[styles.preselectEyebrow, { color: colors.syncAccent }]}>
+                    {preselectedNext.hostReadyState === 'READY'
+                      ? 'GAPLESS NEXT // READY NEXT'
+                      : 'GAPLESS NEXT // PRELOADING...'}
+                  </Text>
+                  <Text style={[styles.preselectTitle, { color: colors.text }]} numberOfLines={1}>
+                    {preselectedNext.track.title} • {preselectedNext.track.artistName}
+                  </Text>
+                </View>
+                {isHosting && (
+                  <TouchableOpacity
+                    onPress={clearPreselectedNextTrack}
+                    style={[styles.preselectClearBtn, { borderColor: colors.syncBorder }]}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
+                    <Text style={[styles.preselectClearText, { color: colors.syncAccent }]}>Clear</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
             <FlatList
               data={upcomingTracks}
               keyExtractor={(item, idx) => `${item.id}-${idx}`}
@@ -575,6 +616,23 @@ export function NowPlayingModal() {
                   </TouchableOpacity>
 
                   <View style={styles.queueItemActions}>
+                    {isHosting && (
+                      <TouchableOpacity
+                        onPress={() => queueNextTrack(item)}
+                        hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                        accessibilityLabel="Pin as gapless next song"
+                      >
+                        <Ionicons
+                          name="radio-outline"
+                          size={16}
+                          color={
+                            String(preselectedNext?.track?.id || '') === String(item.id)
+                              ? colors.syncAccent
+                              : colors.primaryGlow
+                          }
+                        />
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity
                       disabled={index === 0}
                       onPress={() => moveUpcomingTrack(item.id, 'up')}
@@ -1309,6 +1367,37 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   queueListContent: { gap: 6, paddingBottom: 8 },
+  preselectBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: RADII.tile,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
+    gap: 8,
+  },
+  preselectEyebrow: {
+    fontFamily: MONO_FONT,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  preselectTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  preselectClearBtn: {
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  preselectClearText: {
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
   queueEmpty: {
     flex: 1,
     alignItems: 'center',

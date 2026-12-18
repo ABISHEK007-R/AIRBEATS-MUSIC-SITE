@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { musicApi } from '../../api/musicApi';
+import { AirBeatsLogo } from '../../components/AirBeatsLogo';
 import {
   GlassSurface,
   GlassPressable,
@@ -220,11 +221,21 @@ export function SearchScreen({ navigation, route }) {
       <GlassBackdrop />
       <View style={[styles.header, { borderBottomColor: colors.glassBorderSubtle }]}>
         <View style={styles.topRow}>
-          <View>
-            <Text style={[styles.title, { color: colors.text }]}>Search</Text>
-            <Text style={[styles.sub, { color: colors.textMuted }]}>
-              {location.state.toUpperCase()} // {langProfile.displayLanguage.toUpperCase()}
-            </Text>
+          <View style={styles.searchBrandRow}>
+            <GlassPressable
+              style={[styles.backBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
+              onPress={() => navigation.navigate('Home')}
+              accessibilityLabel="Back to Home"
+            >
+              <Ionicons name="chevron-back" size={17} color={colors.text} />
+            </GlassPressable>
+            <AirBeatsLogo size={28} />
+            <View>
+              <Text style={[styles.title, { color: colors.text }]}>AirBeats</Text>
+              <Text style={[styles.sub, { color: colors.textMuted }]}>
+                {location.state.toUpperCase()} // {langProfile.displayLanguage.toUpperCase()}
+              </Text>
+            </View>
           </View>
           <GlassPressable
             style={[styles.locationBtn, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
@@ -402,40 +413,42 @@ export function SearchScreen({ navigation, route }) {
                 {recentSearches.length > 0 && (
                   <GlassSurface style={styles.historyCard}>
                     <View style={styles.historyHeader}>
-                      <Text style={[styles.historyTitle, { color: colors.text }]}>RECENTLY SEARCHED</Text>
+                      <Text style={[styles.historyTitle, { color: colors.text }]}>Recently Searched</Text>
                       <TouchableOpacity
                         style={[styles.clearBox, { borderColor: colors.glassBorder }]}
                         onPress={handleClearHistory}
                       >
-                        <Text style={[styles.clearAllText, { color: colors.primaryGlow }]}>CLEAR</Text>
+                        <Text style={[styles.clearAllText, { color: colors.primaryGlow }]}>Clear All</Text>
                       </TouchableOpacity>
                     </View>
 
-                    {recentSearches.map((term, idx) => (
-                      <View
-                        key={term}
-                        style={[styles.historyRow, { borderTopColor: colors.borderSubtle }]}
-                      >
-                        <TouchableOpacity
-                          style={styles.historyTermBtn}
-                          onPress={() => handleSelectHistory(term)}
+                    <View style={styles.recentChipWrap}>
+                      {recentSearches.map((term) => (
+                        <View
+                          key={term}
+                          style={[
+                            styles.recentChip,
+                            { backgroundColor: colors.bgDeep, borderColor: colors.glassBorder },
+                          ]}
                         >
-                          <Text style={[styles.historyCode, { color: colors.textSubtle }]}>
-                            {String(idx + 1).padStart(2, '0')}
-                          </Text>
-                          <Text style={[styles.historyTermText, { color: colors.text }]} numberOfLines={1}>
-                            {term}
-                          </Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.historyDelBtn}
-                          onPress={() => handleRemoveHistoryItem(term)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Ionicons name="close" size={16} color={colors.textSubtle} />
-                        </TouchableOpacity>
-                      </View>
-                    ))}
+                          <TouchableOpacity
+                            style={styles.recentChipTextBtn}
+                            onPress={() => handleSelectHistory(term)}
+                          >
+                            <Text style={[styles.recentChipText, { color: colors.text }]} numberOfLines={1}>
+                              {term}
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.recentChipRemoveBtn}
+                            onPress={() => handleRemoveHistoryItem(term)}
+                            hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
+                          >
+                            <Ionicons name="close" size={13} color={colors.textSubtle} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
                   </GlassSurface>
                 )}
 
@@ -539,7 +552,48 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  title: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
+  searchBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  backBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: RADII.control,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    paddingTop: 4,
+  },
+  recentChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    paddingLeft: 9,
+    paddingRight: 5,
+    paddingVertical: 5,
+    gap: 5,
+    maxWidth: '100%',
+  },
+  recentChipTextBtn: {
+    maxWidth: 180,
+  },
+  recentChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  recentChipRemoveBtn: {
+    padding: 2,
+  },
+  title: { fontSize: 19, fontWeight: '900', letterSpacing: -0.4 },
   sub: { fontFamily: MONO_FONT, fontSize: 10, marginTop: 1 },
   locationBtn: {
     flexDirection: 'row',

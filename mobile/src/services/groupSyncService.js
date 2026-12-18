@@ -64,6 +64,7 @@ export class GroupSyncEngine {
     this.isScanning = false;
     this.lastActiveTrack = null;
     this.nowPlaying = null;
+    this.preselectedNext = null;
     this.localDeviceName = 'This Device';
     this.hostEndpoint = '';
     this.stageSeq = 0;
@@ -111,6 +112,9 @@ export class GroupSyncEngine {
     this.stageSeq += 1;
     const leanTrack = this.compactSyncTrack(track);
     this.lastActiveTrack = leanTrack;
+    if (String(this.preselectedNext?.track?.id || '') === String(leanTrack.id)) {
+      this.preselectedNext = null;
+    }
     this.nowPlaying = {
       id: leanTrack.id,
       title: leanTrack.title,
@@ -274,6 +278,7 @@ export class GroupSyncEngine {
       localSyncStatus: { ...this.localSyncStatus },
       sessionDevices,
       nowPlaying: this.nowPlaying,
+      preselectedNext: this.preselectedNext ? { ...this.preselectedNext } : null,
       readySummary,
       rttMs: this.clockSync.getRttMs(),
       clockOffsetMs: this.clockSync.getOffsetMs(),
@@ -628,18 +633,68 @@ export class GroupSyncEngine {
     const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_ROSTER, {
       stageSeq: this.stageSeq,
       nowPlaying: this.nowPlaying,
+      preselectedNext: this.preselectedNext,
       devices: this.buildHostRosterList(),
     });
     await this.getTransport().broadcastPacket(pkt).catch(() => {});
   }
 
-  async broadcastHostPrefetch(track) {
-    if (this.status !== 'HOSTING' || !track?.playbackUrl || this.connectedPeers.size === 0) return;
-    this.trackCache.prefetchTrack(track).catch(() => {});
-    const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_PREFETCH, {
-      track: this.compactSyncTrack(track),
-    });
-    await this.getTransport().broadcastPacket(pkt).catch(() => {});
+  async broadcastHostPrefetch(track, { isPreselectedNext = false } = {}) {
+    if (this.status !== 'HOSTING' || !track?.playbackUrl) return;
+    const leanTrack = this.compactSyncTrack(track);
+    const prefetchPromise = this.trackCache.prefetchTrack(leanTrack);
+    prefetchPromise.catch(() => {});
+    if (this.connectedPeers.size > 0) {
+      const pkt = this.security.signPacket(SYNC_PACKET_TYPES.SYNC_PREFETCH, {
+        track: leanTrack,
+        isPreselectedNext: Boolean(isPreselectedNext),
+      });
+      await this.getTransport().broadcastPacket(pkt).catch(() => {});
+    }
+    return prefetchPromise;
+  }
+
+  async preselectHostNextTrack(track) {
+    if (this.status !== 'HOSTING' || !track) return null;
+    const leanTrack = this.compactSyncTrack(track);
+    this.preselectedNext = {
+      track: leanTrack,
+      hostReadyState: 'PRELOADING',
+      updatedAtMs: Date.now(),
+    };
+    this.recordDiagnosticLog('PRELOAD', `Preloading next song "${leanTrack.title}" across group...`);
+    this.emitUiSnapshot({ message: `Preloading next: "${leanTrack.title}"` });
+    await this.broadcastHostRoster(true);
+
+    if (leanTrack.playbackUrl) {
+      this.broadcastHostPrefetch(leanTrack, { isPreselectedNext: true })
+        .then(() => {
+          if (
+            this.status === 'HOSTING' &&
+            String(this.preselectedNext?.track?.id || '') === String(leanTrack.id)
+          ) {
+            this.preselectedNext = {
+              ...this.preselectedNext,
+              hostReadyState: 'READY',
+              updatedAtMs: Date.now(),
+            };
+            this.recordDiagnosticLog('PRELOAD', `Ready Next: "${leanTrack.title}" pre-cached.`);
+            this.emitUiSnapshot({ message: `Ready Next: "${leanTrack.title}"` });
+            this.broadcastHostRoster(true).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+    return this.preselectedNext;
+  }
+
+  async clearPreselectedNextTrack() {
+    if (!this.preselectedNext) return;
+    this.preselectedNext = null;
+    this.emitUiSnapshot();
+    if (this.status === 'HOSTING') {
+      await this.broadcastHostRoster(true);
+    }
   }
 
   async stageHostTrack(track, onHostReadyToStart) {
@@ -656,6 +711,9 @@ export class GroupSyncEngine {
     const seq = this.stageSeq;
     const leanTrack = this.compactSyncTrack(track);
     this.lastActiveTrack = leanTrack;
+    if (String(this.preselectedNext?.track?.id || '') === String(leanTrack.id)) {
+      this.preselectedNext = null;
+    }
     this.hostReadyCallback = onHostReadyToStart;
 
     this.nowPlaying = {
@@ -1713,14 +1771,41 @@ export class GroupSyncEngine {
       if (pkt.payload?.nowPlaying) {
         this.nowPlaying = pkt.payload.nowPlaying;
       }
+      if ('preselectedNext' in (pkt.payload || {})) {
+        this.preselectedNext = pkt.payload.preselectedNext || null;
+      }
       this.syncNativePeerChunks(this.sessionRoster);
       this.emitUiSnapshot();
       return;
     }
 
     if (pkt.type === SYNC_PACKET_TYPES.SYNC_PREFETCH && pkt.payload?.track) {
-      this.trackCache.prefetchTrack(pkt.payload.track).catch(() => {});
-      this.playerCallbacks?.onSyncPrefetch?.(pkt.payload.track);
+      const nextTrack = pkt.payload.track;
+      if (pkt.payload.isPreselectedNext) {
+        this.preselectedNext = {
+          track: nextTrack,
+          hostReadyState: 'PRELOADING',
+          updatedAtMs: Date.now(),
+        };
+        this.emitUiSnapshot();
+      }
+      this.trackCache
+        .prefetchTrack(nextTrack)
+        .then(() => {
+          if (
+            pkt.payload?.isPreselectedNext &&
+            String(this.preselectedNext?.track?.id || '') === String(nextTrack.id)
+          ) {
+            this.preselectedNext = {
+              ...this.preselectedNext,
+              hostReadyState: 'READY',
+              updatedAtMs: Date.now(),
+            };
+            this.emitUiSnapshot();
+          }
+        })
+        .catch(() => {});
+      this.playerCallbacks?.onSyncPrefetch?.(nextTrack);
       return;
     }
 
@@ -2052,6 +2137,7 @@ export class GroupSyncEngine {
     this.deferredStartPayload = null;
     this.sessionRoster = [];
     this.nowPlaying = null;
+    this.preselectedNext = null;
     this.hostAddress = '';
     this.hostEndpoint = '';
     this.lastActiveTrack = null;
