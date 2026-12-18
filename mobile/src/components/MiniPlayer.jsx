@@ -2,7 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { GlassPressable } from './PureGlassUI';
+import { GlassPressable, JewelButton } from './PureGlassUI';
 import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
@@ -114,13 +114,18 @@ export function MiniPlayer() {
               <Ionicons name="play-skip-back" size={14} color={colors.text} />
             </TouchableOpacity>
 
-            <TouchableOpacity
+            <JewelButton
+              active={isPlaying}
+              glowColor={syncActive ? colors.syncAccent : colors.primaryGlow}
               style={[
                 styles.playSquare,
-                { backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg },
+                {
+                  backgroundColor: syncActive ? colors.syncAccent : colors.ctaBg,
+                  borderColor: syncActive ? colors.syncBorder : colors.borderActive,
+                },
               ]}
               onPress={(e) => {
-                e.stopPropagation();
+                e?.stopPropagation?.();
                 togglePlayPause();
               }}
             >
@@ -129,7 +134,7 @@ export function MiniPlayer() {
               ) : (
                 <Ionicons name={isPlaying ? 'pause' : 'play'} size={15} color={colors.ctaText} />
               )}
-            </TouchableOpacity>
+            </JewelButton>
 
             <TouchableOpacity
               style={[styles.ctrlSquare, { borderColor: colors.glassBorder }]}
@@ -200,6 +205,7 @@ const styles = StyleSheet.create({
     width: 33,
     height: 30,
     borderRadius: RADII.control,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

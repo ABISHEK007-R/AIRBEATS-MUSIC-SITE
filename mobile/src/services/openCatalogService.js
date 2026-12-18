@@ -4,11 +4,16 @@ import {
   ScoringPipeline,
   SearchProviderRegistry,
 } from '../core/catalogRegistry';
+import {
+  isGenericUntaggedGenre,
+  resolveActiveGenreSpec,
+} from '../core/genreRegistry';
 import { mediaSafety } from '../utils/mediaSafety';
 import { decryptSaavnMediaUrl } from '../utils/saavnCrypto';
 import {
   areTitlesDuplicateOrVariant,
   detectTrackLanguage,
+  evaluateGenrePurity,
   inferTrackMood,
   languagesStrictlyMatch,
   normalizeTitleForComparison,
@@ -639,10 +644,19 @@ export const trackScoringPipeline = new ScoringPipeline()
     },
   });
 
-function isEligibleNextSong(candidate, finishedTrack, excludedTitlesOrKeys) {
+function isEligibleNextSong(candidate, finishedTrack, excludedTitlesOrKeys, options = {}) {
   if (!candidate || !finishedTrack) return false;
   if (String(candidate.id) === String(finishedTrack.id)) return false;
   if (finishedTrack.externalTrackId && candidate.externalTrackId === finishedTrack.externalTrackId) {
+    return false;
+  }
+
+  // Avoid leaking generic built-in starter MP3s into live catalog Up Next queues
+  if (
+    options.excludeGenericStarter !== false &&
+    candidate.externalSource === 'INTERNAL' &&
+    finishedTrack.externalSource !== 'INTERNAL'
+  ) {
     return false;
   }
 
@@ -668,11 +682,27 @@ function isEligibleNextSong(candidate, finishedTrack, excludedTitlesOrKeys) {
   if (mediaSafety.hasUnoriginalModifier(candidate.title, '')) {
     return false;
   }
+  // Enforce active state-language filter when specified
+  if (
+    Array.isArray(options.allowedLanguages) &&
+    options.allowedLanguages.length > 0 &&
+    !trackMatchesAllowedLanguages(candidate, options.allowedLanguages)
+  ) {
+    return false;
+  }
   // Strictly enforce identical language for auto-next recommendations
-  return languagesStrictlyMatch(finishedTrack, candidate);
+  if (!languagesStrictlyMatch(finishedTrack, candidate)) {
+    return false;
+  }
+  // Enforce active genre purity when playing inside or seeded by a specific genre
+  if (options.activeGenreSpec) {
+    const purity = evaluateGenrePurity(candidate, options.activeGenreSpec);
+    if (!purity.allowed) return false;
+  }
+  return true;
 }
 
-function scoreRecommendation(candidate, finishedTrack) {
+function scoreRecommendation(candidate, finishedTrack, activeGenreSpec = null) {
   const finMood = inferTrackMood(finishedTrack).toLowerCase();
   const candMood = inferTrackMood(candidate).toLowerCase();
   const finGenre = String(finishedTrack.genre || '').toLowerCase();
@@ -681,10 +711,17 @@ function scoreRecommendation(candidate, finishedTrack) {
   const candArtist = String(candidate.artistName || '').toLowerCase();
 
   let score = Math.min(40, Math.round((candidate.popularityScore || 60) / 2));
-  if (finArtist && finArtist !== 'unknown artist' && candArtist.includes(finArtist)) {
-    score += 120;
+  if (activeGenreSpec) {
+    score += evaluateGenrePurity(candidate, activeGenreSpec).score;
   }
-  if (finGenre && candGenre && (candGenre.includes(finGenre) || finGenre.includes(candGenre))) {
+  if (finArtist && finArtist !== 'unknown artist' && candArtist.includes(finArtist)) {
+    score += activeGenreSpec ? 75 : 120;
+  }
+  if (
+    !isGenericUntaggedGenre(finGenre) &&
+    !isGenericUntaggedGenre(candGenre) &&
+    (candGenre.includes(finGenre) || finGenre.includes(candGenre))
+  ) {
     score += 65;
   }
   if (finMood && candMood === finMood) {
@@ -695,9 +732,77 @@ function scoreRecommendation(candidate, finishedTrack) {
 
 export const recommendationRegistry = new RecommendationStrategyRegistry()
   .registerStrategy({
+    id: 'active-genre-strict-language',
+    priority: 120,
+    findNext: async ({ finishedTrack, excludedBaseKeys, location, genreContext }) => {
+      const activeGenreSpec = resolveActiveGenreSpec(genreContext || finishedTrack);
+      if (!activeGenreSpec) return null;
+
+      const langProfile = getStateLanguageProfile(location);
+      const stateAllowed = (genreContext?.languages || langProfile.languages || [])
+        .map((l) => String(l || '').toLowerCase().trim())
+        .filter((l) => l && l !== 'tamil');
+      const trackLang = detectTrackLanguage(finishedTrack);
+      const allowedLanguages =
+        trackLang && trackLang !== 'unknown'
+          ? stateAllowed.includes(trackLang)
+            ? [trackLang, ...stateAllowed]
+            : [trackLang]
+          : stateAllowed;
+
+      const cc = (location?.countryCode || 'IN').toUpperCase();
+      const queries = activeGenreSpec.buildQueries(langProfile, location?.musicTag).slice(0, 3);
+      const batches = await runWithConcurrency(
+        queries.map((q) => () =>
+          fetchSaavnFullTracks(q, cc, 24).then((rows) =>
+            rows.map((t) => ({ ...t, _sourceQuery: q }))
+          )
+        ),
+        networkHealthService.getCatalogConcurrency()
+      );
+      const audiusBatch = allowedLanguages.includes('english')
+        ? await fetchAudiusTracks(activeGenreSpec.audiusQuery || activeGenreSpec.title, 16)
+        : [];
+
+      const pool = [...batches.flat(), ...audiusBatch, ...Array.from(trackCache.values())];
+      const eligible = [];
+      const seenIds = new Set();
+      for (const item of pool) {
+        if (!item || seenIds.has(String(item.id))) continue;
+        seenIds.add(String(item.id));
+        if (
+          isEligibleNextSong(item, finishedTrack, excludedBaseKeys, {
+            activeGenreSpec,
+            allowedLanguages,
+          })
+        ) {
+          eligible.push(item);
+        }
+      }
+      if (eligible.length === 0) return null;
+      const top = eligible.sort(
+        (a, b) =>
+          scoreRecommendation(b, finishedTrack, activeGenreSpec) -
+          scoreRecommendation(a, finishedTrack, activeGenreSpec)
+      )[0];
+      return top
+        ? {
+            ...top,
+            genre: activeGenreSpec.title,
+            genreId: activeGenreSpec.id,
+            mood: top.mood || activeGenreSpec.primaryMood,
+          }
+        : null;
+    },
+  })
+  .registerStrategy({
     id: 'same-artist-strict-language',
     priority: 100,
-    findNext: async ({ finishedTrack, excludedBaseKeys, location, service }) => {
+    findNext: async ({ finishedTrack, excludedBaseKeys, location, service, genreContext }) => {
+      const activeGenreSpec = resolveActiveGenreSpec(genreContext || finishedTrack);
+      // Do not fall back outside active locked genre when no pure match exists
+      if (activeGenreSpec) return null;
+
       const artist = extractPrimaryArtist(finishedTrack.artistName);
       const lang = detectTrackLanguage(finishedTrack);
       if (!artist || artist.toLowerCase() === 'unknown artist') return null;
@@ -732,14 +837,17 @@ export const recommendationRegistry = new RecommendationStrategyRegistry()
   .registerStrategy({
     id: 'genre-mood-strict-language',
     priority: 80,
-    findNext: async ({ finishedTrack, excludedBaseKeys, location }) => {
+    findNext: async ({ finishedTrack, excludedBaseKeys, location, genreContext }) => {
+      const activeGenreSpec = resolveActiveGenreSpec(genreContext || finishedTrack);
+      if (activeGenreSpec) return null;
+
       const lang = detectTrackLanguage(finishedTrack);
       if (lang === 'unknown') return null;
 
       const mood = inferTrackMood(finishedTrack);
       const rawGenre = mediaSafety.sanitizeText(finishedTrack.genre || '', 40, '');
       const cleanGenre =
-        rawGenre && !['official audio', 'official full audio'].includes(rawGenre.toLowerCase())
+        rawGenre && !isGenericUntaggedGenre(rawGenre)
           ? rawGenre
           : '';
       const moodTerm = mood !== 'Balanced' ? mood : '';
@@ -767,7 +875,10 @@ export const recommendationRegistry = new RecommendationStrategyRegistry()
   .registerStrategy({
     id: 'regional-same-language-genre-mood',
     priority: 40,
-    findNext: async ({ finishedTrack, excludedBaseKeys, location, service }) => {
+    findNext: async ({ finishedTrack, excludedBaseKeys, location, service, genreContext }) => {
+      const activeGenreSpec = resolveActiveGenreSpec(genreContext || finishedTrack);
+      if (activeGenreSpec) return null;
+
       const lang = detectTrackLanguage(finishedTrack);
       if (lang === 'unknown') return null;
       const regionalTop = await service.getLocationTop10(location);
@@ -778,7 +889,11 @@ export const recommendationRegistry = new RecommendationStrategyRegistry()
         if (!isEligibleNextSong(t, finishedTrack, excludedBaseKeys)) return false;
         const sameMood = inferTrackMood(t).toLowerCase() === finMood;
         const candGenre = String(t.genre || '').toLowerCase();
-        const sameGenre = Boolean(finGenre && candGenre && (candGenre.includes(finGenre) || finGenre.includes(candGenre)));
+        const sameGenre = Boolean(
+          !isGenericUntaggedGenre(finGenre) &&
+            !isGenericUntaggedGenre(candGenre) &&
+            (candGenre.includes(finGenre) || finGenre.includes(candGenre))
+        );
         return sameMood || sameGenre;
       });
       return (
@@ -1149,64 +1264,108 @@ export const openCatalogService = {
     return combined.slice(0, cap);
   },
 
-  async findRelatedNextTrack(finishedTrack, excludedBaseKeys = new Set(), location = DEFAULT_LOCATION) {
+  async findRelatedNextTrack(
+    finishedTrack,
+    excludedBaseKeys = new Set(),
+    location = DEFAULT_LOCATION,
+    options = {}
+  ) {
     if (!finishedTrack) return null;
     return recommendationRegistry.resolveNext({
       finishedTrack,
       excludedBaseKeys,
       location,
       service: this,
+      genreContext: options?.genreContext || null,
     });
   },
 
   /**
-   * Builds an ordered Upcoming Song List for a searched/seed track,
-   * prioritizing same-artist then same-genre/mood in the exact same language,
-   * while excluding duplicate titles or remixes/other-language variants.
+   * Builds an ordered Upcoming Song List for a searched/seed or genre track:
+   * enforces active genre purity & state language strictly so untagged/wrong-genre
+   * tracks never pollute the Up Next queue.
    */
   async buildUpcomingQueue(
     seedTrack,
     excludedBaseKeys = new Set(),
     location = DEFAULT_LOCATION,
-    limit = 8
+    limit = 8,
+    options = {}
   ) {
     if (!seedTrack) return [];
     const targetCount = Math.min(20, Math.max(1, Number(limit) || 8));
+    const activeGenreSpec = resolveActiveGenreSpec(options?.genreContext || seedTrack);
+    const langProfile = getStateLanguageProfile(location);
+    const stateAllowed = (options?.genreContext?.languages || langProfile.languages || [])
+      .map((l) => String(l || '').toLowerCase().trim())
+      .filter((l) => l && l !== 'tamil');
+
     const lang = detectTrackLanguage(seedTrack);
+    const allowedLanguages =
+      activeGenreSpec
+        ? lang && lang !== 'unknown'
+          ? stateAllowed.includes(lang)
+            ? [lang, ...stateAllowed]
+            : [lang]
+          : stateAllowed
+        : lang && lang !== 'unknown'
+          ? [lang]
+          : stateAllowed;
+
     const artist = extractPrimaryArtist(seedTrack.artistName);
     const mood = inferTrackMood(seedTrack);
     const rawGenre = mediaSafety.sanitizeText(seedTrack.genre || '', 40, '');
-    const cleanGenre =
-      rawGenre && !['official audio', 'official full audio'].includes(rawGenre.toLowerCase())
-        ? rawGenre
-        : '';
+    const cleanGenre = rawGenre && !isGenericUntaggedGenre(rawGenre) ? rawGenre : '';
     const cc = (location?.countryCode || 'IN').toUpperCase();
 
     const pool = [];
-    const queries = [];
-    if (artist && artist.toLowerCase() !== 'unknown artist') {
-      queries.push(lang !== 'unknown' ? `${artist} ${lang}` : artist);
-    }
-    if (lang !== 'unknown') {
-      queries.push([lang, mood !== 'Balanced' ? mood : '', cleanGenre, 'songs'].filter(Boolean).join(' ').trim());
-    }
-
-    try {
-      const batches = await Promise.all([
-        ...queries.slice(0, 2).map((q) => fetchSaavnFullTracks(q, cc, 24).catch(() => [])),
-        lang === 'english' && artist
-          ? fetchAudiusTracks(artist, 12).catch(() => [])
-          : Promise.resolve([]),
-        artist && artist.toLowerCase() !== 'unknown artist'
-          ? this.searchAuthorSongs(artist, '', location, 20).catch(() => [])
-          : Promise.resolve([]),
-        this.getLocationTop10(location).catch(() => []),
-      ]);
-      for (const batch of batches) {
-        if (Array.isArray(batch)) pool.push(...batch);
+    if (activeGenreSpec) {
+      const genreQueries = activeGenreSpec.buildQueries(langProfile, location?.musicTag).slice(0, 3);
+      try {
+        const batches = await runWithConcurrency(
+          genreQueries.map((q) => () =>
+            fetchSaavnFullTracks(q, cc, 24).then((rows) =>
+              rows.map((t) => ({ ...t, _sourceQuery: q }))
+            )
+          ),
+          networkHealthService.getCatalogConcurrency()
+        );
+        for (const b of batches) pool.push(...b);
+        if (allowedLanguages.includes('english')) {
+          const audiusRows = await fetchAudiusTracks(
+            activeGenreSpec.audiusQuery || activeGenreSpec.title,
+            16
+          ).catch(() => []);
+          pool.push(...audiusRows);
+        }
+      } catch {
+        // Continue with cached genre matches
       }
-    } catch {
-      // Continue with local cache pool if network fails
+    } else {
+      const queries = [];
+      if (artist && artist.toLowerCase() !== 'unknown artist') {
+        queries.push(lang !== 'unknown' ? `${artist} ${lang}` : artist);
+      }
+      if (lang !== 'unknown') {
+        queries.push([lang, mood !== 'Balanced' ? mood : '', cleanGenre, 'songs'].filter(Boolean).join(' ').trim());
+      }
+
+      try {
+        const batches = await Promise.all([
+          ...queries.slice(0, 2).map((q) => fetchSaavnFullTracks(q, cc, 24).catch(() => [])),
+          lang === 'english' && artist
+            ? fetchAudiusTracks(artist, 12).catch(() => [])
+            : Promise.resolve([]),
+          artist && artist.toLowerCase() !== 'unknown artist'
+            ? this.searchAuthorSongs(artist, '', location, 20).catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        for (const batch of batches) {
+          if (Array.isArray(batch)) pool.push(...batch);
+        }
+      } catch {
+        // Continue with cached matches
+      }
     }
 
     for (const cached of trackCache.values()) {
@@ -1223,13 +1382,22 @@ export const openCatalogService = {
     const eligiblePool = [];
     for (const cand of pool) {
       if (!cand || seenIds.has(String(cand.id))) continue;
-      if (!isEligibleNextSong(cand, seedTrack, seenBaseKeys)) continue;
+      if (
+        !isEligibleNextSong(cand, seedTrack, seenBaseKeys, {
+          activeGenreSpec,
+          allowedLanguages,
+        })
+      ) {
+        continue;
+      }
       seenIds.add(String(cand.id));
       eligiblePool.push(cand);
     }
 
     eligiblePool.sort(
-      (a, b) => scoreRecommendation(b, seedTrack) - scoreRecommendation(a, seedTrack)
+      (a, b) =>
+        scoreRecommendation(b, seedTrack, activeGenreSpec) -
+        scoreRecommendation(a, seedTrack, activeGenreSpec)
     );
 
     for (const cand of eligiblePool) {
@@ -1241,7 +1409,16 @@ export const openCatalogService = {
       }
       if (candBase) seenBaseKeys.add(candBase);
       seenBaseKeys.add(cand.title);
-      chosen.push(cand);
+      chosen.push(
+        activeGenreSpec
+          ? {
+              ...cand,
+              genre: activeGenreSpec.title,
+              genreId: activeGenreSpec.id,
+              mood: cand.mood || activeGenreSpec.primaryMood,
+            }
+          : cand
+      );
     }
 
     return chosen;

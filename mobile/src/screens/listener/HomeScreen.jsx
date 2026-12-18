@@ -19,6 +19,7 @@ import {
   GlassSurface,
   GlassPressable,
   GlassBackdrop,
+  JewelButton,
   SectionRule,
 } from '../../components/PureGlassUI';
 import { PlaylistThumbnail } from '../../components/PlaylistThumbnail';
@@ -38,7 +39,7 @@ import {
   getCountryDisplayName,
   getStateLanguageProfile,
 } from '../../services/locationStore';
-import { MONO_FONT, RADII, SERIF_FONT, SPACING } from '../../theme/colors';
+import { MONO_FONT, RADII, SPACING } from '../../theme/colors';
 import { formatDurationMs } from '../../utils/formatDuration';
 import { evaluateGenrePurity } from '../../utils/trackIntelligence';
 
@@ -227,20 +228,19 @@ export function HomeScreen({ navigation }) {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.filterChipsRow, { borderBottomColor: colors.glassBorderSubtle }]}
+          contentContainerStyle={styles.filterChipsRow}
         >
           {HOME_FILTERS.map((f) => {
             const active = activeFilter === f.id;
             return (
-              <GlassPressable
+              <JewelButton
                 key={f.id}
+                active={active}
                 style={[
                   styles.filterChip,
                   {
-                    backgroundColor: active ? colors.glassFillElevated : 'transparent',
-                    borderColor: active ? colors.border : colors.glassBorderSubtle,
-                    borderBottomColor: active ? colors.primary : colors.glassBorderSubtle,
-                    borderBottomWidth: active ? 2 : 1,
+                    backgroundColor: active ? colors.primaryMuted : colors.glassFill,
+                    borderColor: active ? colors.borderActive : colors.glassBorder,
                   },
                 ]}
                 onPress={() => setActiveFilter(f.id)}
@@ -254,7 +254,7 @@ export function HomeScreen({ navigation }) {
                 >
                   {f.label}
                 </Text>
-              </GlassPressable>
+              </JewelButton>
             );
           })}
         </ScrollView>
@@ -262,13 +262,14 @@ export function HomeScreen({ navigation }) {
         {showSpotlight && (
           <GlassSurface
             elevated
-            leftAccentColor={colors.primary}
+            chamferAccent
+            leftAccentColor={colors.primaryGlow}
             style={styles.spotlightCard}
           >
             <View style={styles.spotlightRow}>
               <View style={{ flex: 1, gap: 3 }}>
-                <Text style={[styles.spotlightOverline, { color: colors.primary }]}>
-                  SIDE A // {location.state.toUpperCase()} • {langProfile.displayLanguage.toUpperCase()}
+                <Text style={[styles.spotlightOverline, { color: colors.primaryGlow }]}>
+                  FEATURED // {location.state.toUpperCase()} • {langProfile.displayLanguage.toUpperCase()}
                 </Text>
                 <Text style={[styles.spotlightTitle, { color: colors.text }]} numberOfLines={2}>
                   {spotlightTrack.title}
@@ -281,38 +282,29 @@ export function HomeScreen({ navigation }) {
                 </Text>
               </View>
 
-              <View style={styles.spotlightVinylWrap}>
-                <View
-                  style={[
-                    styles.spotlightVinylDisc,
-                    { backgroundColor: colors.vinylBlack || '#0D0C0B', borderColor: colors.glassBorder },
-                  ]}
-                >
-                  <View style={[styles.spotlightVinylLabel, { borderColor: colors.primary }]} />
-                </View>
-                <View style={[styles.spotlightArtFrame, { borderColor: colors.glassBorder }]}>
-                  {spotlightTrack.albumArtUrl ? (
-                    <Image source={{ uri: spotlightTrack.albumArtUrl }} style={styles.spotlightArt} />
-                  ) : (
-                    <View style={[styles.spotlightArtFallback, { backgroundColor: colors.bgDeep }]}>
-                      <Ionicons name="musical-notes" size={26} color={colors.primary} />
-                    </View>
-                  )}
-                </View>
+              <View style={[styles.spotlightArtFrame, { borderColor: colors.borderActive }]}>
+                {spotlightTrack.albumArtUrl ? (
+                  <Image source={{ uri: spotlightTrack.albumArtUrl }} style={styles.spotlightArt} />
+                ) : (
+                  <View style={[styles.spotlightArtFallback, { backgroundColor: colors.bgDeep }]}>
+                    <Ionicons name="musical-notes" size={26} color={colors.primaryGlow} />
+                  </View>
+                )}
               </View>
             </View>
 
             <View style={styles.spotlightActions}>
-              <GlassPressable
-                style={[styles.spotlightPlayBtn, { backgroundColor: colors.ctaBg }]}
+              <JewelButton
+                active
+                style={[styles.spotlightPlayBtn, { backgroundColor: colors.ctaBg, borderColor: colors.borderActive }]}
                 onPress={() => playTrack(spotlightTrack, topTracks)}
               >
                 <Ionicons name="play" size={13} color={colors.ctaText} />
                 <Text style={[styles.spotlightPlayText, { color: colors.ctaText }]}>
                   PLAY CHARTS
                 </Text>
-              </GlassPressable>
-              <GlassPressable
+              </JewelButton>
+              <JewelButton
                 style={[
                   styles.spotlightSecBtn,
                   { backgroundColor: colors.bgDeep, borderColor: colors.glassBorder },
@@ -320,7 +312,7 @@ export function HomeScreen({ navigation }) {
                 onPress={jumpToAuthors}
               >
                 <Text style={[styles.spotlightSecText, { color: colors.text }]}>ARTISTS</Text>
-              </GlassPressable>
+              </JewelButton>
             </View>
           </GlassSurface>
         )}
@@ -556,7 +548,7 @@ export function HomeScreen({ navigation }) {
         <View style={styles.brandLeft}>
           <AirBeatsLogo size={34} />
           <View>
-            <Text style={[styles.greeting, { color: colors.text }]}>Liner Notes</Text>
+            <Text style={[styles.greeting, { color: colors.text }]}>Discover</Text>
             <Text style={[styles.subBrand, { color: colors.textMuted }]}>
               {langProfile.displayLanguage} • {countryDisplay}
             </Text>
@@ -674,7 +666,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   brandLeft: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  greeting: { fontFamily: SERIF_FONT, fontSize: 21, fontWeight: '700', letterSpacing: -0.3 },
+  greeting: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
   subBrand: { fontFamily: MONO_FONT, fontSize: 10, marginTop: 1 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   adminReturnBtn: {
@@ -732,7 +724,7 @@ const styles = StyleSheet.create({
     height: 40,
   },
   searchLaunchText: { flex: 1, fontSize: 13, fontWeight: '500' },
-  filterChipsRow: { gap: 6, paddingBottom: 6, borderBottomWidth: 1 },
+  filterChipsRow: { gap: 6, paddingVertical: 1 },
   filterChip: {
     borderWidth: 1,
     borderRadius: RADII.control,
@@ -741,29 +733,7 @@ const styles = StyleSheet.create({
   },
   filterChipText: { fontSize: 11.5, fontWeight: '700' },
   spotlightCard: { paddingVertical: 13, paddingRight: 13, paddingLeft: 16, gap: 12 },
-  spotlightRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  spotlightVinylWrap: {
-    width: 106,
-    height: 88,
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  spotlightVinylDisc: {
-    position: 'absolute',
-    right: 0,
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  spotlightVinylLabel: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-  },
+  spotlightRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   spotlightArtFrame: { width: 88, height: 88, borderRadius: RADII.tile, borderWidth: 1, overflow: 'hidden' },
   spotlightArt: { width: 88, height: 88 },
   spotlightArtFallback: {
@@ -773,7 +743,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   spotlightOverline: { fontFamily: MONO_FONT, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 },
-  spotlightTitle: { fontFamily: SERIF_FONT, fontSize: 17, fontWeight: '700', letterSpacing: -0.2 },
+  spotlightTitle: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.3 },
   spotlightArtist: { fontSize: 12.5, fontWeight: '600' },
   spotlightMeta: { fontFamily: MONO_FONT, fontSize: 10 },
   spotlightActions: { flexDirection: 'row', gap: 8 },
@@ -784,6 +754,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     borderRadius: RADII.control,
+    borderWidth: 1,
     height: 38,
   },
   spotlightPlayText: { fontFamily: MONO_FONT, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.5 },

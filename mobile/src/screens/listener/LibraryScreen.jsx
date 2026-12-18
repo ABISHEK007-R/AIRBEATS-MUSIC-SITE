@@ -29,7 +29,7 @@ import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
 import { genrePlaylistsService } from '../../services/genrePlaylistsService';
 import { getStateLanguageProfile } from '../../services/locationStore';
-import { MONO_FONT, RADII, SERIF_FONT, SPACING } from '../../theme/colors';
+import { MONO_FONT, RADII, SPACING } from '../../theme/colors';
 
 function formatStorageMb(bytes) {
   const num = Number(bytes) || 0;
@@ -443,7 +443,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     borderBottomWidth: 1,
   },
-  title: { fontFamily: SERIF_FONT, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  title: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
   subtitle: { fontFamily: MONO_FONT, fontSize: 10, marginTop: 2 },
   newBtn: {
     flexDirection: 'row',

@@ -1,0 +1,402 @@
+import axios from 'axios';
+import * as FileSystem from 'expo-file-system';
+import {
+  findActiveLyricIndex,
+  parseLrcSyncedLyrics,
+  parsePlainLyricsLines,
+  sanitizeLyricLineText,
+} from '../utils/lyricsParser';
+import { mediaSafety } from '../utils/mediaSafety';
+import { networkHealthService } from './networkHealthService';
+
+const LYRICS_CACHE_FILE = FileSystem.documentDirectory
+  ? `${FileSystem.documentDirectory}airbeats_lyrics_cache_v1.json`
+  : null;
+
+const MAX_NON_PINNED_ENTRIES = 220;
+
+export {
+  findActiveLyricIndex,
+  parseLrcSyncedLyrics,
+  parsePlainLyricsLines,
+  sanitizeLyricLineText,
+};
+
+const safeLyricsHttp = axios.create({
+  timeout: 4500,
+  maxContentLength: 350000,
+  maxBodyLength: 350000,
+  maxRedirects: 2,
+  headers: {
+    Accept: 'application/json',
+    'User-Agent': 'AirBeats/1.8.0 (Mobile Lyrics Client)',
+  },
+});
+
+function buildLyricsKey(track) {
+  if (!track || typeof track !== 'object') return '';
+  if (track.externalSource && track.externalTrackId) {
+    return `${String(track.externalSource).toLowerCase()}:${String(track.externalTrackId)}`;
+  }
+  const title = mediaSafety.sanitizeText(track.title || '', 90, '').toLowerCase();
+  const artist = mediaSafety.sanitizeText(track.artistName || '', 70, '').toLowerCase();
+  return `${title}|${artist}`;
+}
+
+function cleanTrackSearchTitle(rawTitle) {
+  return mediaSafety
+    .sanitizeText(String(rawTitle || ''), 120, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\s+[-|:]\s+from\s+.*$/gi, '')
+    .replace(/\b(feat|ft)\.?\s+.*$/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractPrimarySinger(rawArtist) {
+  return mediaSafety
+    .sanitizeText(String(rawArtist || ''), 90, '')
+    .split(/[,&|/]/)[0]
+    .trim();
+}
+
+/**
+ * OCP Registry for Lyrics Providers (Synced LRC + Plain Text).
+ */
+class LyricsProviderRegistry {
+  constructor() {
+    this.providers = [];
+  }
+
+  register(provider) {
+    if (!provider?.id || typeof provider.fetchLyrics !== 'function') return this;
+    this.providers = [...this.providers.filter((p) => p.id !== provider.id), provider].sort(
+      (a, b) => (b.priority || 0) - (a.priority || 0)
+    );
+    return this;
+  }
+
+  async resolve(track) {
+    for (const provider of this.providers) {
+      try {
+        const res = await provider.fetchLyrics(track);
+        if (res && Array.isArray(res.lines) && res.lines.length > 0) {
+          return res;
+        }
+      } catch {
+        // Continue cleanly to next registered provider
+      }
+    }
+    return null;
+  }
+}
+
+export const lyricsProviderRegistry = new LyricsProviderRegistry()
+  .register({
+    id: 'lrclib',
+    priority: 100,
+    async fetchLyrics(track) {
+      const cleanTitle = cleanTrackSearchTitle(track?.title);
+      const primaryArtist = extractPrimarySinger(track?.artistName);
+      if (!cleanTitle) return null;
+
+      const durationSec = track?.durationMs ? Math.round(Number(track.durationMs) / 1000) : undefined;
+      const timeout = networkHealthService.getHttpTimeoutMs(4200);
+
+      // 1. Direct exact metadata lookup
+      try {
+        const { data } = await safeLyricsHttp.get('https://lrclib.net/api/get', {
+          params: {
+            track_name: cleanTitle,
+            artist_name: primaryArtist || track?.artistName || '',
+            ...(track?.albumName ? { album_name: track.albumName } : {}),
+            ...(durationSec ? { duration: durationSec } : {}),
+          },
+          timeout,
+        });
+        if (data?.syncedLyrics || data?.plainLyrics) {
+          const synced = parseLrcSyncedLyrics(data.syncedLyrics);
+          if (synced.length > 0) {
+            return {
+              isSynced: true,
+              lines: synced,
+              source: 'LRCLIB Synced',
+            };
+          }
+          const plain = parsePlainLyricsLines(data.plainLyrics);
+          if (plain.length > 0) {
+            return {
+              isSynced: false,
+              lines: plain,
+              source: 'LRCLIB',
+            };
+          }
+        }
+      } catch {
+        // Fall through to LRCLIB fuzzy search
+      }
+
+      // 2. Fuzzy search across LRCLIB matching title/artist/duration
+      const query = [cleanTitle, primaryArtist].filter(Boolean).join(' ').trim();
+      const { data: candidates } = await safeLyricsHttp.get('https://lrclib.net/api/search', {
+        params: { q: query },
+        timeout,
+      });
+      if (!Array.isArray(candidates) || candidates.length === 0) return null;
+
+      const titleLower = cleanTitle.toLowerCase();
+      const artistLower = (primaryArtist || '').toLowerCase();
+
+      const scored = candidates
+        .filter((c) => c && (c.syncedLyrics || c.plainLyrics))
+        .map((c) => {
+          let score = 0;
+          const cTitle = String(c.trackName || '').toLowerCase();
+          const cArtist = String(c.artistName || '').toLowerCase();
+          if (cTitle === titleLower) score += 60;
+          else if (cTitle.includes(titleLower) || titleLower.includes(cTitle)) score += 30;
+          if (artistLower && cArtist.includes(artistLower)) score += 45;
+          if (durationSec && c.duration) {
+            const diff = Math.abs(Number(c.duration) - durationSec);
+            if (diff <= 6) score += 30;
+            else if (diff > 35) score -= 35;
+          }
+          if (c.syncedLyrics) score += 20;
+          return { item: c, score };
+        })
+        .filter((s) => s.score >= 30)
+        .sort((a, b) => b.score - a.score);
+
+      const best = scored[0]?.item;
+      if (!best) return null;
+
+      const synced = parseLrcSyncedLyrics(best.syncedLyrics);
+      if (synced.length > 0) {
+        return {
+          isSynced: true,
+          lines: synced,
+          source: 'LRCLIB Synced',
+        };
+      }
+      const plain = parsePlainLyricsLines(best.plainLyrics);
+      if (plain.length > 0) {
+        return {
+          isSynced: false,
+          lines: plain,
+          source: 'LRCLIB',
+        };
+      }
+      return null;
+    },
+  })
+  .register({
+    id: 'saavn',
+    priority: 60,
+    async fetchLyrics(track) {
+      if (String(track?.externalSource || '').toUpperCase() !== 'SAAVN' || !track?.externalTrackId) {
+        return null;
+      }
+      const { data } = await safeLyricsHttp.get('https://www.jiosaavn.com/api.php', {
+        params: {
+          __call: 'lyrics.getLyrics',
+          _format: 'json',
+          _marker: '0',
+          lyrics_id: String(track.externalTrackId),
+        },
+        timeout: networkHealthService.getHttpTimeoutMs(3800),
+      });
+      if (typeof data?.lyrics !== 'string' || !data.lyrics.trim()) return null;
+      const lines = parsePlainLyricsLines(data.lyrics);
+      if (lines.length === 0) return null;
+      return {
+        isSynced: false,
+        lines,
+        source: 'Saavn Lyrics',
+      };
+    },
+  })
+  .register({
+    id: 'embedded',
+    priority: 10,
+    async fetchLyrics(track) {
+      if (!Array.isArray(track?.lyricsLines) || track.lyricsLines.length === 0) return null;
+      const lines = track.lyricsLines
+        .map((line) => {
+          if (typeof line === 'string') {
+            const clean = sanitizeLyricLineText(line);
+            return clean ? { timeSec: null, text: clean, isInstrumental: false } : null;
+          }
+          if (line && typeof line === 'object' && line.text) {
+            const clean = sanitizeLyricLineText(line.text);
+            return clean
+              ? {
+                  timeSec: typeof line.timeSec === 'number' ? line.timeSec : null,
+                  text: clean,
+                  isInstrumental: false,
+                }
+              : null;
+          }
+          return null;
+        })
+        .filter(Boolean);
+      if (lines.length === 0) return null;
+      return {
+        isSynced: lines.some((l) => typeof l.timeSec === 'number'),
+        lines,
+        source: 'Track Metadata',
+      };
+    },
+  });
+
+let cacheLoaded = false;
+let cacheEntries = {};
+const inflightRequests = new Map();
+
+async function loadCache() {
+  if (cacheLoaded) return cacheEntries;
+  cacheLoaded = true;
+  if (!LYRICS_CACHE_FILE) return cacheEntries;
+  try {
+    const info = await FileSystem.getInfoAsync(LYRICS_CACHE_FILE);
+    if (!info.exists) return cacheEntries;
+    const raw = await FileSystem.readAsStringAsync(LYRICS_CACHE_FILE);
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      cacheEntries = parsed;
+    }
+  } catch {
+    cacheEntries = {};
+  }
+  return cacheEntries;
+}
+
+function pruneCacheIfNeeded() {
+  const keys = Object.keys(cacheEntries);
+  const nonPinned = keys
+    .filter((k) => !cacheEntries[k]?.pinnedOffline)
+    .sort((a, b) => (cacheEntries[a]?.updatedAtMs || 0) - (cacheEntries[b]?.updatedAtMs || 0));
+
+  while (nonPinned.length > MAX_NON_PINNED_ENTRIES) {
+    const oldest = nonPinned.shift();
+    if (oldest) delete cacheEntries[oldest];
+  }
+}
+
+async function saveCache() {
+  if (!LYRICS_CACHE_FILE) return;
+  try {
+    pruneCacheIfNeeded();
+    await FileSystem.writeAsStringAsync(LYRICS_CACHE_FILE, JSON.stringify(cacheEntries));
+  } catch {
+    // Keep in-memory lyrics cache cleanly
+  }
+}
+
+export const lyricsService = {
+  buildKey: buildLyricsKey,
+  findActiveLyricIndex,
+
+  async getCachedLyrics(track) {
+    await loadCache();
+    const key = buildLyricsKey(track);
+    if (!key) return null;
+    const hit = cacheEntries[key];
+    if (hit && Array.isArray(hit.lines) && hit.lines.length > 0) {
+      return {
+        status: 'FOUND',
+        isSynced: Boolean(hit.isSynced),
+        lines: hit.lines,
+        source: hit.source || 'Cached',
+        cachedOffline: true,
+      };
+    }
+    return null;
+  },
+
+  async getLyricsForTrack(
+    track,
+    { offlineOnly = false, forceRefresh = false, pinOffline = false } = {}
+  ) {
+    if (!track) {
+      return { status: 'UNAVAILABLE', isSynced: false, lines: [], source: null, cachedOffline: false };
+    }
+
+    await loadCache();
+    const key = buildLyricsKey(track);
+    const cached = key ? cacheEntries[key] : null;
+
+    if (!forceRefresh && cached && Array.isArray(cached.lines) && cached.lines.length > 0) {
+      if (pinOffline && !cached.pinnedOffline) {
+        cacheEntries[key] = { ...cached, pinnedOffline: true, updatedAtMs: Date.now() };
+        saveCache().catch(() => {});
+      }
+      return {
+        status: 'FOUND',
+        isSynced: Boolean(cached.isSynced),
+        lines: cached.lines,
+        source: cached.source || 'Cached',
+        cachedOffline: true,
+      };
+    }
+
+    await networkHealthService.refreshConnectivity().catch(() => {});
+    if (offlineOnly || networkHealthService.isOffline) {
+      return {
+        status: 'UNAVAILABLE_OFFLINE',
+        isSynced: false,
+        lines: [],
+        source: null,
+        cachedOffline: false,
+      };
+    }
+
+    if (inflightRequests.has(key)) {
+      return inflightRequests.get(key);
+    }
+
+    const reqPromise = (async () => {
+      try {
+        const resolved = await lyricsProviderRegistry.resolve(track);
+        if (resolved && Array.isArray(resolved.lines) && resolved.lines.length > 0) {
+          if (key) {
+            cacheEntries[key] = {
+              isSynced: Boolean(resolved.isSynced),
+              lines: resolved.lines.slice(0, 400),
+              source: resolved.source || 'Verified Lyrics',
+              pinnedOffline: Boolean(pinOffline),
+              updatedAtMs: Date.now(),
+            };
+            await saveCache();
+          }
+          return {
+            status: 'FOUND',
+            isSynced: Boolean(resolved.isSynced),
+            lines: resolved.lines,
+            source: resolved.source || 'Verified Lyrics',
+            cachedOffline: true,
+          };
+        }
+        return {
+          status: 'UNAVAILABLE',
+          isSynced: false,
+          lines: [],
+          source: null,
+          cachedOffline: false,
+        };
+      } finally {
+        inflightRequests.delete(key);
+      }
+    })();
+
+    inflightRequests.set(key, reqPromise);
+    return reqPromise;
+  },
+
+  async prefetchForTrack(track, { pinOffline = true } = {}) {
+    if (!track) return null;
+    return this.getLyricsForTrack(track, { offlineOnly: false, forceRefresh: false, pinOffline }).catch(
+      () => null
+    );
+  },
+};

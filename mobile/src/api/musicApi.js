@@ -73,12 +73,12 @@ export const musicApi = {
     return openCatalogService.searchAuthorSongs(authorName, subquery, location, limit);
   },
 
-  async findRelatedNextTrack(finishedTrack, excludedKeys = new Set(), location = DEFAULT_LOCATION) {
-    return openCatalogService.findRelatedNextTrack(finishedTrack, excludedKeys, location);
+  async findRelatedNextTrack(finishedTrack, excludedKeys = new Set(), location = DEFAULT_LOCATION, options = {}) {
+    return openCatalogService.findRelatedNextTrack(finishedTrack, excludedKeys, location, options);
   },
 
-  async buildUpcomingQueue(seedTrack, excludedKeys = new Set(), location = DEFAULT_LOCATION, limit = 8) {
-    return openCatalogService.buildUpcomingQueue(seedTrack, excludedKeys, location, limit);
+  async buildUpcomingQueue(seedTrack, excludedKeys = new Set(), location = DEFAULT_LOCATION, limit = 8, options = {}) {
+    return openCatalogService.buildUpcomingQueue(seedTrack, excludedKeys, location, limit, options);
   },
 
   async getStreamAccess(track) {

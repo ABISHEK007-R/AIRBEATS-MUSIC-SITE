@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system';
 import { mediaSafety } from '../utils/mediaSafety';
+import { lyricsService } from './lyricsService';
 import { networkHealthService } from './networkHealthService';
 import { sessionAudioCache } from './sessionAudioCache';
 
@@ -576,6 +577,9 @@ class OfflineDownloadManager {
     this.indexAliases(task.key, task.track);
     await this.persistIndex().catch(() => {});
     this.notify();
+    if (task.track) {
+      lyricsService.prefetchForTrack(task.track, { pinOffline: true }).catch(() => {});
+    }
   }
 
   async removeDownload(trackOrKey) {
@@ -600,6 +604,9 @@ class OfflineDownloadManager {
     this.removeAliasesForKey(key);
     await this.persistIndex().catch(() => {});
     this.notify();
+    if (task.track) {
+      lyricsService.prefetchForTrack(task.track, { pinOffline: true }).catch(() => {});
+    }
   }
 
   async clearAllDownloads() {
@@ -619,6 +626,9 @@ class OfflineDownloadManager {
     this.aliasToKey.clear();
     await this.persistIndex().catch(() => {});
     this.notify();
+    if (task.track) {
+      lyricsService.prefetchForTrack(task.track, { pinOffline: true }).catch(() => {});
+    }
   }
 }
 

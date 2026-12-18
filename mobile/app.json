@@ -2,7 +2,7 @@
   "expo": {
     "name": "AirBeats",
     "slug": "airbeats-mobile",
-    "version": "1.7.3",
+    "version": "1.8.0",
     "orientation": "portrait",
     "scheme": "airbeats",
     "userInterfaceStyle": "dark",
@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.airbeats.mobile",
-      "buildNumber": "27",
+      "buildNumber": "28",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio",
@@ -26,7 +26,7 @@
     },
     "android": {
       "package": "com.airbeats.mobile",
-      "versionCode": 27,
+      "versionCode": 28,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B0D11"

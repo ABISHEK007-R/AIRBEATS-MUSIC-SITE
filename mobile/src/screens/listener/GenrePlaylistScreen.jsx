@@ -65,7 +65,12 @@ export function GenrePlaylistScreen({ route }) {
           effectiveLocation,
           { forceRefresh, desiredCount: 75 }
         );
-        setTracks(res.tracks || []);
+        const tagged = (res.tracks || []).map((t) => ({
+          ...t,
+          genreId: genre.id,
+          genre: genre.title,
+        }));
+        setTracks(tagged);
         setVisibleCount(PAGE_CHUNK);
       } catch {
         Alert.alert('Notice', 'Unable to load genre tracks right now.');
@@ -110,6 +115,14 @@ export function GenrePlaylistScreen({ route }) {
 
   const handlePlayAll = () => {
     if (tracks.length === 0) return;
+    const genreOpts = {
+      source: 'genre-mix',
+      genreContext: {
+        id: genre?.id,
+        title: genre?.title,
+        languages: langProfile.languages,
+      },
+    };
     if (isOffline) {
       if (downloadedTracks.length === 0) {
         Alert.alert(
@@ -118,10 +131,10 @@ export function GenrePlaylistScreen({ route }) {
         );
         return;
       }
-      playTrack(downloadedTracks[0], downloadedTracks);
+      playTrack(downloadedTracks[0], downloadedTracks, genreOpts);
       return;
     }
-    playTrack(tracks[0], filteredTracks.length > 0 ? filteredTracks : tracks);
+    playTrack(tracks[0], filteredTracks.length > 0 ? filteredTracks : tracks, genreOpts);
   };
 
   const handlePlayRow = useCallback(
@@ -133,9 +146,16 @@ export function GenrePlaylistScreen({ route }) {
         );
         return;
       }
-      playTrack(t, isOffline ? downloadedTracks : filteredTracks);
+      playTrack(t, isOffline ? downloadedTracks : filteredTracks, {
+        source: 'genre-mix',
+        genreContext: {
+          id: genre?.id,
+          title: genre?.title,
+          languages: langProfile.languages,
+        },
+      });
     },
-    [isOffline, isDownloaded, playTrack, downloadedTracks, filteredTracks]
+    [isOffline, isDownloaded, playTrack, downloadedTracks, filteredTracks, genre?.id, genre?.title, langProfile.languages]
   );
 
   const handleDownloadMissing = async () => {

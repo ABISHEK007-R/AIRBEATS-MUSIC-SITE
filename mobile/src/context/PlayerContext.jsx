@@ -4,14 +4,17 @@ import { musicApi } from '../api/musicApi';
 import { useLocation } from './LocationContext';
 import { audioManager } from '../services/audioManager';
 import { SYNC_CONFIG } from '../config/syncConfig';
+import { resolveActiveGenreSpec } from '../core/genreRegistry';
 import { groupSyncService } from '../services/groupSyncService';
 import { listeningHistoryStore } from '../services/listeningHistoryStore';
+import { lyricsService } from '../services/lyricsService';
 import { networkHealthService } from '../services/networkHealthService';
 import { offlineDownloadManager } from '../services/offlineDownloadManager';
 import { extractPrimaryArtist, getBaseSongKey } from '../services/openCatalogService';
 import { mediaSafety } from '../utils/mediaSafety';
 import {
   areTitlesDuplicateOrVariant,
+  evaluateGenrePurity,
   inferTrackMood,
   languagesStrictlyMatch,
 } from '../utils/trackIntelligence';
@@ -28,6 +31,7 @@ export function PlayerProvider({ children }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [shuffleEnabled, setShuffleEnabled] = useState(false);
   const [repeatMode, setRepeatMode] = useState('off');
+  const [activeQueueGenreLabel, setActiveQueueGenreLabel] = useState(null);
   const [grantedQualityKbps, setGrantedQualityKbps] = useState(320);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
 
@@ -64,6 +68,7 @@ export function PlayerProvider({ children }) {
   currentTrackRef.current = currentTrack;
 
   const prefetchedSmartNextRef = useRef({ forTrackId: null, nextTrack: null });
+  const activeQueueContextRef = useRef(null);
   const syncScheduleTimerRef = useRef(null);
 
   const clearSyncScheduleTimer = useCallback(() => {
@@ -104,12 +109,15 @@ export function PlayerProvider({ children }) {
 
     const recentTitles = recentTracksRef.current.map((t) => t.title).filter(Boolean);
     const excluded = new Set([current.title, getBaseSongKey(current.title), ...recentTitles].filter(Boolean));
+    const genreCtx = activeQueueContextRef.current;
+    const activeSpec = resolveActiveGenreSpec(genreCtx || current);
     musicApi
-      .findRelatedNextTrack(current, excluded, locationRef.current)
+      .findRelatedNextTrack(current, excluded, locationRef.current, { genreContext: genreCtx })
       .then((related) => {
         if (!related || reqSeq !== playRequestSeqRef.current) return;
         if (areTitlesDuplicateOrVariant(related.title, current.title, recentTitles)) return;
         if (!languagesStrictlyMatch(current, related)) return;
+        if (activeSpec && !evaluateGenrePurity(related, activeSpec).allowed) return;
         prefetchedSmartNextRef.current = { forTrackId: String(current.id), nextTrack: related };
         if (related.playbackUrl) {
           musicApi
@@ -298,6 +306,10 @@ export function PlayerProvider({ children }) {
         if (!hasConnectedPeers && groupSyncService.status === 'HOSTING') {
           groupSyncService.notifyHostSoloTrackPlaying(target).catch(() => {});
         }
+        if (!networkHealthService.isOffline) {
+          const isDl = Boolean(offlineDownloadManager.getLocalUriSync(target));
+          lyricsService.prefetchForTrack(target, { pinOffline: isDl }).catch(() => {});
+        }
 
         const updatedHistory = await listeningHistoryStore.record(target);
         setRecentTracks([...updatedHistory]);
@@ -395,13 +407,14 @@ export function PlayerProvider({ children }) {
       return;
     }
 
-    // 2. Check pre-resolved smart auto-next track for instant transition
     const pre = prefetchedSmartNextRef.current;
+    const activeSpec = resolveActiveGenreSpec(activeQueueContextRef.current || finishedTrack);
     if (
       pre?.forTrackId === String(finishedTrack.id) &&
       pre?.nextTrack &&
       !areTitlesDuplicateOrVariant(pre.nextTrack.title, finishedTrack.title, recentTitles) &&
-      languagesStrictlyMatch(finishedTrack, pre.nextTrack)
+      languagesStrictlyMatch(finishedTrack, pre.nextTrack) &&
+      (!activeSpec || evaluateGenrePurity(pre.nextTrack, activeSpec).allowed)
     ) {
       prefetchedSmartNextRef.current = { forTrackId: null, nextTrack: null };
       const nextQueue = [...q, pre.nextTrack];
@@ -409,18 +422,20 @@ export function PlayerProvider({ children }) {
       return;
     }
 
-    // 3. Fetch closely related song strictly matching exact same language -> 1. Same Artist, 2. Genre & Mood
+    // 3. Fetch closely related song strictly matching active genre (if any) & exact same language
     try {
       const excluded = new Set([finishedTrack.title, finishedBase, ...recentTitles, ...recentBaseSet].filter(Boolean));
       const related = await musicApi.findRelatedNextTrack(
         finishedTrack,
         excluded,
-        locationRef.current
+        locationRef.current,
+        { genreContext: activeQueueContextRef.current }
       );
       if (
         related &&
         !areTitlesDuplicateOrVariant(related.title, finishedTrack.title, recentTitles) &&
-        languagesStrictlyMatch(finishedTrack, related)
+        languagesStrictlyMatch(finishedTrack, related) &&
+        (!activeSpec || evaluateGenrePurity(related, activeSpec).allowed)
       ) {
         const nextQueue = [...q, related];
         await startTrackAtIndexRef.current?.(nextQueue, nextQueue.length - 1);
@@ -867,8 +882,10 @@ export function PlayerProvider({ children }) {
     return () => clearInterval(timer);
   }, [currentTrack?.id]);
 
-  const buildAndMergeUpcoming = useCallback((seedTrack, reqSeq) => {
+  const buildAndMergeUpcoming = useCallback((seedTrack, reqSeq, explicitGenreCtx = null) => {
     if (!seedTrack || groupSyncService.status === 'CONNECTED') return;
+    const genreCtx = explicitGenreCtx || activeQueueContextRef.current;
+    const activeSpec = resolveActiveGenreSpec(genreCtx || seedTrack);
     const recentTitles = recentTracksRef.current.map((t) => t.title).filter(Boolean);
     const existingBaseKeys = new Set([
       seedTrack.title,
@@ -878,7 +895,9 @@ export function PlayerProvider({ children }) {
     ].filter(Boolean));
 
     musicApi
-      .buildUpcomingQueue(seedTrack, existingBaseKeys, locationRef.current, 8)
+      .buildUpcomingQueue(seedTrack, existingBaseKeys, locationRef.current, 8, {
+        genreContext: genreCtx,
+      })
       .then((upcoming) => {
         if (!Array.isArray(upcoming) || upcoming.length === 0) return;
         if (reqSeq !== playRequestSeqRef.current) return;
@@ -886,7 +905,12 @@ export function PlayerProvider({ children }) {
 
         const baseQueue = queueRef.current;
         const existingIds = new Set(baseQueue.map((item) => String(item.id)));
-        const filtered = upcoming.filter((u) => u && !existingIds.has(String(u.id)));
+        const filtered = upcoming.filter(
+          (u) =>
+            u &&
+            !existingIds.has(String(u.id)) &&
+            (!activeSpec || evaluateGenrePurity(u, activeSpec).allowed)
+        );
         if (filtered.length === 0) return;
 
         const merged = [...baseQueue, ...filtered];
@@ -985,14 +1009,30 @@ export function PlayerProvider({ children }) {
         resolvedIdx = 0;
       }
 
+      const explicitCtx = options?.genreContext || null;
+      const resolvedSpec = resolveActiveGenreSpec(explicitCtx || track);
+      const nextGenreCtx = explicitCtx?.id || resolvedSpec
+        ? {
+            id: explicitCtx?.id || resolvedSpec?.id || null,
+            title: explicitCtx?.title || resolvedSpec?.title || null,
+            languages: explicitCtx?.languages || null,
+          }
+        : null;
+      activeQueueContextRef.current = nextGenreCtx;
+      setActiveQueueGenreLabel(nextGenreCtx?.title || null);
+      prefetchedSmartNextRef.current = { forTrackId: null, nextTrack: null };
+
       await startTrackAtIndex(activeList, resolvedIdx);
 
-      // Populate Upcoming Song List cleanly when user searches/types or starts a single track
+      // Populate Upcoming Song List strictly matching active genre & language
+      const remainingTail = activeList.length - 1 - resolvedIdx;
       if (
-        (options?.source === 'search' || activeList.length <= 1) &&
+        (options?.source === 'search' ||
+          activeList.length <= 1 ||
+          (options?.source === 'genre-mix' && remainingTail <= 2)) &&
         groupSyncService.status !== 'CONNECTED'
       ) {
-        buildAndMergeUpcoming(track, playRequestSeqRef.current);
+        buildAndMergeUpcoming(track, playRequestSeqRef.current, nextGenreCtx);
       }
     },
     [guardListenerManualAction, startTrackAtIndex, buildAndMergeUpcoming, shuffleUpcomingItems]
@@ -1104,6 +1144,7 @@ export function PlayerProvider({ children }) {
       isPlaying,
       shuffleEnabled,
       repeatMode,
+      activeQueueGenreLabel,
       grantedQualityKbps,
       nowPlayingOpen,
       setNowPlayingOpen,
@@ -1128,6 +1169,7 @@ export function PlayerProvider({ children }) {
       isPlaying,
       shuffleEnabled,
       repeatMode,
+      activeQueueGenreLabel,
       grantedQualityKbps,
       nowPlayingOpen,
       playTrack,

@@ -18,7 +18,7 @@ import { useDownloads } from '../../context/DownloadContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
-import { COLORS, MONO_FONT, RADII, SERIF_FONT } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 export function FavoritesScreen({ navigation }) {
   const { colors } = useTheme();
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontFamily: SERIF_FONT, color: COLORS.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.2 },
+  title: { color: COLORS.text, fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
   subtitle: { fontFamily: MONO_FONT, color: COLORS.textMuted, fontSize: 10.5, marginTop: 2 },
   actionBar: {
     flexDirection: 'row',

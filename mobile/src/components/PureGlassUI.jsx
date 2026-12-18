@@ -1,21 +1,22 @@
 import React, { useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
-import { GLASS_SHADOWS, MONO_FONT, RADII, SERIF_FONT } from '../theme/colors';
+import { GLASS_SHADOWS, MONO_FONT, RADII } from '../theme/colors';
 
 /**
- * Editorial Vinyl & Warm Slate studio backdrop with fine sleeve margins and tonal bands.
+ * Calibrated Obsidian Jewel refraction backdrop with dual angled facet washes
+ * and an optical horizon hairline.
  */
 export function GlassBackdrop({ variant = 'default' }) {
   const { colors } = useTheme();
   const isSync = variant === 'sync';
   const isRose = variant === 'rose';
-  const topWashColor = isSync
+  const topZoneColor = isSync
     ? colors.syncMuted
     : isRose
       ? colors.favoriteMuted
       : colors.glassOrbPrimary;
-  const bottomWashColor = isSync
+  const bottomZoneColor = isSync
     ? colors.glassOrbPrimary
     : isRose
       ? colors.primaryMuted
@@ -23,8 +24,9 @@ export function GlassBackdrop({ variant = 'default' }) {
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={[styles.topBand, { backgroundColor: topWashColor }]} />
-      <View style={[styles.bottomBand, { backgroundColor: bottomWashColor }]} />
+      <View style={[styles.topBand, { backgroundColor: topZoneColor }]} />
+      <View style={[styles.prismDiag, { backgroundColor: colors.primaryMuted }]} />
+      <View style={[styles.bottomBand, { backgroundColor: bottomZoneColor }]} />
       <View
         style={[
           styles.horizonRule,
@@ -36,7 +38,8 @@ export function GlassBackdrop({ variant = 'default' }) {
 }
 
 /**
- * Tactile Editorial Sleeve card surface on warm charcoal slate with parchment hairline border.
+ * Jewel-cut optical card container: deep obsidian depth, light-catch specular bevel,
+ * precision top-right chamfer bracket, and optional active rail.
  */
 export function GlassSurface({
   children,
@@ -46,6 +49,7 @@ export function GlassSurface({
   padded = false,
   accentColor = null,
   leftAccentColor = null,
+  chamferAccent = false,
 }) {
   const { colors } = useTheme();
   const isSync = variant === 'sync';
@@ -92,6 +96,18 @@ export function GlassSurface({
           { backgroundColor: colors.glassSpecularTop },
         ]}
       />
+      {(chamferAccent || elevated) && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.surfaceFacetCorner,
+            {
+              borderTopColor: accentColor || colors.primaryGlow,
+              borderRightColor: accentColor || colors.primaryGlow,
+            },
+          ]}
+        />
+      )}
       {leftAccentColor ? (
         <View
           pointerEvents="none"
@@ -104,7 +120,104 @@ export function GlassSurface({
 }
 
 /**
- * Compact bordered editorial label / tag.
+ * Signature AirBeats Optical Chamfered Button:
+ * Custom dual-bevel corner brackets, light-catch catchlight bar, and calibrated active jewel halo.
+ */
+export function JewelButton({
+  children,
+  style,
+  onPress,
+  onLongPress,
+  disabled = false,
+  active = false,
+  chamfered = true,
+  glowColor = null,
+  scaleTo = 0.975,
+  hitSlop,
+  accessibilityLabel,
+}) {
+  const { colors } = useTheme();
+  const scale = useRef(new Animated.Value(1)).current;
+  const resolvedGlow = glowColor || colors.primaryGlow;
+
+  const animateTo = (val) => {
+    Animated.spring(scale, {
+      toValue: val,
+      useNativeDriver: true,
+      speed: 48,
+      bounciness: 1,
+    }).start();
+  };
+
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      disabled={disabled}
+      hitSlop={hitSlop}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPressIn={() => {
+        if (!disabled) animateTo(scaleTo);
+      }}
+      onPressOut={() => animateTo(1)}
+      style={({ pressed }) => [
+        pressed && !disabled ? { opacity: 0.88 } : null,
+        disabled ? { opacity: 0.45 } : null,
+      ]}
+    >
+      <Animated.View
+        style={[
+          styles.jewelBase,
+          active && {
+            borderColor: resolvedGlow,
+            shadowColor: resolvedGlow,
+            shadowOffset: { width: 0, height: 0 },
+            shadowOpacity: 0.45,
+            shadowRadius: 8,
+            elevation: 6,
+          },
+          style,
+          { transform: [{ scale }] },
+        ]}
+      >
+        <View
+          pointerEvents="none"
+          style={[
+            styles.buttonSpecular,
+            { backgroundColor: active ? resolvedGlow : colors.glassSpecularTop },
+          ]}
+        />
+        {chamfered && (
+          <>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.chamferTL,
+                { borderColor: active ? resolvedGlow : colors.glassSpecularEdge },
+              ]}
+            />
+            <View
+              pointerEvents="none"
+              style={[
+                styles.chamferBR,
+                { borderColor: active ? resolvedGlow : colors.glassSpecularEdge },
+              ]}
+            />
+          </>
+        )}
+        {children}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+export function GlassPressable(props) {
+  return <JewelButton {...props} />;
+}
+
+/**
+ * Compact chamfered jewel label / status tag.
  */
 export function GlassTag({ children, style, active = false, sync = false }) {
   const { colors } = useTheme();
@@ -135,7 +248,7 @@ export function GlassTag({ children, style, active = false, sync = false }) {
 export const GlassPill = GlassTag;
 
 /**
- * Editorial section rule combining serif sleeve headings, index codes, and parchment divider line.
+ * Architectural section rule with index code, uppercase clarity & light-catch line.
  */
 export function SectionRule({ code, title, rightText, rightColor }) {
   const { colors } = useTheme();
@@ -144,9 +257,16 @@ export function SectionRule({ code, title, rightText, rightColor }) {
       <View style={styles.sectionRuleTop}>
         <View style={styles.sectionRuleLeft}>
           {code ? (
-            <Text style={[styles.sectionCode, { color: colors.primary }]}>
-              {code}
-            </Text>
+            <View
+              style={[
+                styles.codeChip,
+                { backgroundColor: colors.primaryMuted, borderColor: colors.borderActive },
+              ]}
+            >
+              <Text style={[styles.sectionCode, { color: colors.primaryGlow }]}>
+                {code}
+              </Text>
+            </View>
           ) : null}
           <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
             {title}
@@ -170,7 +290,7 @@ export function SectionRule({ code, title, rightText, rightColor }) {
 }
 
 /**
- * Hairline parchment divider.
+ * Hairline divider.
  */
 export function GlassDivider({ style }) {
   const { colors } = useTheme();
@@ -185,69 +305,31 @@ export function GlassDivider({ style }) {
   );
 }
 
-/**
- * Crisp tactile sleeve pressable with restrained mechanical press feedback.
- */
-export function GlassPressable({
-  children,
-  style,
-  onPress,
-  onLongPress,
-  disabled = false,
-  scaleTo = 0.985,
-  hitSlop,
-  accessibilityLabel,
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const animateTo = (val) => {
-    Animated.spring(scale, {
-      toValue: val,
-      useNativeDriver: true,
-      speed: 45,
-      bounciness: 1,
-    }).start();
-  };
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onLongPress={onLongPress}
-      disabled={disabled}
-      hitSlop={hitSlop}
-      accessibilityLabel={accessibilityLabel}
-      onPressIn={() => {
-        if (!disabled) animateTo(scaleTo);
-      }}
-      onPressOut={() => animateTo(1)}
-      style={({ pressed }) => [
-        pressed && !disabled ? { opacity: 0.88 } : null,
-        disabled ? { opacity: 0.45 } : null,
-      ]}
-    >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>
-        {children}
-      </Animated.View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   topBand: {
     position: 'absolute',
-    top: -110,
-    left: -30,
-    right: -30,
-    height: 220,
-    opacity: 0.5,
+    top: -120,
+    left: -40,
+    right: -40,
+    height: 270,
+    opacity: 0.56,
+  },
+  prismDiag: {
+    position: 'absolute',
+    top: 20,
+    right: -60,
+    width: 220,
+    height: 180,
+    opacity: 0.14,
+    transform: [{ rotate: '-18deg' }],
   },
   bottomBand: {
     position: 'absolute',
-    bottom: -130,
-    left: -40,
-    right: -40,
-    height: 210,
-    opacity: 0.35,
+    bottom: -140,
+    left: -60,
+    right: -60,
+    height: 250,
+    opacity: 0.38,
   },
   horizonRule: {
     position: 'absolute',
@@ -272,12 +354,54 @@ const styles = StyleSheet.create({
     right: 0,
     height: 1,
   },
+  surfaceFacetCorner: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 7,
+    height: 7,
+    borderTopWidth: 1.5,
+    borderRightWidth: 1.5,
+    opacity: 0.72,
+  },
   leftAccentRail: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     left: 0,
     width: 3,
+  },
+  jewelBase: {
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  buttonSpecular: {
+    position: 'absolute',
+    top: 0,
+    left: 4,
+    right: 4,
+    height: 1,
+    opacity: 0.55,
+  },
+  chamferTL: {
+    position: 'absolute',
+    top: 2,
+    left: 2,
+    width: 5,
+    height: 5,
+    borderTopWidth: 1.25,
+    borderLeftWidth: 1.25,
+    opacity: 0.8,
+  },
+  chamferBR: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    width: 5,
+    height: 5,
+    borderBottomWidth: 1.25,
+    borderRightWidth: 1.25,
+    opacity: 0.8,
   },
   tag: {
     borderRadius: RADII.control,
@@ -293,27 +417,33 @@ const styles = StyleSheet.create({
   },
   sectionRuleTop: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
   sectionRuleLeft: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: 7,
     flex: 1,
   },
+  codeChip: {
+    borderWidth: 1,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+  },
   sectionCode: {
     fontFamily: MONO_FONT,
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
   sectionTitle: {
-    fontFamily: SERIF_FONT,
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: -0.2,
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
     flexShrink: 1,
   },
   sectionRight: {

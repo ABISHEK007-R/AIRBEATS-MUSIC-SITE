@@ -27,7 +27,7 @@ import { useLibrary } from '../../context/LibraryContext';
 import { usePlayer } from '../../context/PlayerContext';
 import { useTheme } from '../../context/ThemeContext';
 import { libraryBackupManager } from '../../services/libraryBackupManager';
-import { COLORS, MONO_FONT, RADII, SERIF_FONT } from '../../theme/colors';
+import { COLORS, MONO_FONT, RADII } from '../../theme/colors';
 
 function formatBytes(bytes) {
   const mb = (Number(bytes) || 0) / (1024 * 1024);
@@ -41,7 +41,7 @@ export function ProfileScreen() {
   const { isHosting, isClientConnected, connectedPeers } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
-  const appVersion = Constants.expoConfig?.version || '1.7.3';
+  const appVersion = Constants.expoConfig?.version || '1.8.0';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apkUpdates, setApkUpdates] = useState([]);
@@ -448,7 +448,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   subtitle: { fontFamily: MONO_FONT, fontSize: 10.5 },
-  title: { fontFamily: SERIF_FONT, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  title: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
   swatchGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

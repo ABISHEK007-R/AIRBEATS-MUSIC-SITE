@@ -29,7 +29,7 @@ import { genrePlaylistsService } from '../../services/genrePlaylistsService';
 import { extractPrimaryArtist } from '../../services/openCatalogService';
 import { getCountryDisplayName, getStateLanguageProfile } from '../../services/locationStore';
 import { searchHistoryStore } from '../../services/searchHistoryStore';
-import { MONO_FONT, RADII, SERIF_FONT, SPACING } from '../../theme/colors';
+import { MONO_FONT, RADII, SPACING } from '../../theme/colors';
 
 export function SearchScreen({ navigation, route }) {
   const { colors } = useTheme();
@@ -221,7 +221,7 @@ export function SearchScreen({ navigation, route }) {
       <View style={[styles.header, { borderBottomColor: colors.glassBorderSubtle }]}>
         <View style={styles.topRow}>
           <View>
-            <Text style={[styles.title, { color: colors.text }]}>Crate Search</Text>
+            <Text style={[styles.title, { color: colors.text }]}>Search</Text>
             <Text style={[styles.sub, { color: colors.textMuted }]}>
               {location.state.toUpperCase()} // {langProfile.displayLanguage.toUpperCase()}
             </Text>
@@ -539,7 +539,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  title: { fontFamily: SERIF_FONT, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  title: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
   sub: { fontFamily: MONO_FONT, fontSize: 10, marginTop: 1 },
   locationBtn: {
     flexDirection: 'row',

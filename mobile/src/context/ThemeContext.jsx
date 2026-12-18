@@ -73,7 +73,7 @@ export function ThemeProvider({ children }) {
 export function useTheme() {
   const ctx = useContext(ThemeContext);
   if (!ctx) {
-    const fallback = themeRegistry.get('terracotta');
+    const fallback = themeRegistry.get('ocean');
     return {
       selectedThemeId: fallback.id,
       activePreset: fallback,

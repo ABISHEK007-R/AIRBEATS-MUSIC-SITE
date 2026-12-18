@@ -6,16 +6,16 @@ import { AirBeatsLogo } from '../components/AirBeatsLogo';
 import {
   GlassBackdrop,
   GlassDivider,
-  GlassPressable,
   GlassSurface,
+  JewelButton,
 } from '../components/PureGlassUI';
 import { useTheme } from '../context/ThemeContext';
-import { MONO_FONT, RADII, SERIF_FONT } from '../theme/colors';
+import { MONO_FONT, RADII } from '../theme/colors';
 
-const LINER_NOTES = [
-  { code: 'SIDE A', title: 'REGIONAL PRESSINGS', detail: 'State-aligned language shelves & full-length hits' },
-  { code: 'SIDE B', title: 'OFFLINE ARCHIVE', detail: 'Deduplicated local sleeve vault & missing track sync' },
-  { code: 'LOCKED', title: 'MASTER CLOCK', detail: 'Sub-10ms LAN alignment with shared chunk relay' },
+const JEWEL_SPECS = [
+  { code: '01', title: 'GENRE-LOCKED QUEUES', detail: 'State-language mixes with pure Up Next progression' },
+  { code: '02', title: 'SYNCED LYRICS & VAULT', detail: 'Time-synced lines saved for offline playback' },
+  { code: '03', title: 'MASTER CLOCK SYNC', detail: 'Sub-10ms LAN alignment with P2P chunk sharing' },
 ];
 
 export function WelcomeScreen({ onEnter }) {
@@ -51,50 +51,39 @@ export function WelcomeScreen({ onEnter }) {
       >
         <View style={[styles.headerStrip, { borderBottomColor: colors.glassBorderSubtle }]}>
           <View style={styles.brandBlock}>
-            <View style={[styles.statusLed, { backgroundColor: colors.primary }]} />
-            <Text style={[styles.brandCode, { color: colors.textMuted }]}>AIRBEATS // VINYL PRESS</Text>
+            <View style={[styles.statusLed, { backgroundColor: colors.syncAccent }]} />
+            <Text style={[styles.brandCode, { color: colors.textMuted }]}>AIRBEATS // JEWEL CONSOLE</Text>
           </View>
-          <GlassPressable
+          <JewelButton
             style={[styles.themeBox, { backgroundColor: colors.glassFill, borderColor: colors.glassBorder }]}
             onPress={() => setPickerVisible(true)}
           >
             <View style={[styles.swatchBlock, { backgroundColor: activePreset.swatch || colors.primary }]} />
             <Text style={[styles.themeBoxText, { color: colors.text }]}>{activePreset.name}</Text>
-          </GlassPressable>
+          </JewelButton>
         </View>
 
         <View style={styles.heroZone}>
           <View style={styles.emblemRow}>
-            <View style={styles.vinylStage}>
-              <View
-                style={[
-                  styles.vinylDisc,
-                  { backgroundColor: colors.vinylBlack || '#0D0C0B', borderColor: colors.glassBorder },
-                ]}
-              >
-                <View style={[styles.vinylGroove, { borderColor: colors.vinylGroove || colors.glassBorderSubtle }]} />
-                <View style={[styles.vinylInnerRing, { borderColor: colors.primary }]} />
-              </View>
-              <GlassSurface elevated style={styles.logoFrame}>
-                <AirBeatsLogo size={64} />
-              </GlassSurface>
-            </View>
+            <GlassSurface elevated chamferAccent accentColor={colors.borderActive} style={styles.logoFrame}>
+              <AirBeatsLogo size={66} />
+            </GlassSurface>
             <View style={styles.eyebrowStack}>
-              <Text style={[styles.eyebrowMono, { color: colors.primary }]}>EDITORIAL SLATE</Text>
-              <Text style={[styles.title, { color: colors.text }]}>Warm Sound,{'\n'}On Every Deck.</Text>
+              <Text style={[styles.eyebrowMono, { color: colors.primaryGlow }]}>PRISM EDITION</Text>
+              <Text style={[styles.title, { color: colors.text }]}>Pure Sound,{'\n'}Precision Cut.</Text>
             </View>
           </View>
 
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            A quiet warm-slate listening room for regional discovery, gapless local sleeves, and tightly clocked multi-room sessions.
+            Deep obsidian audio deck built for pure genre discovery, offline lyric sync, and calibrated multi-device timing.
           </Text>
 
-          <GlassSurface leftAccentColor={colors.primary} style={styles.specLedger}>
-            {LINER_NOTES.map((spec, idx) => (
+          <GlassSurface leftAccentColor={colors.primaryGlow} chamferAccent style={styles.specLedger}>
+            {JEWEL_SPECS.map((spec, idx) => (
               <View key={spec.code}>
                 {idx > 0 && <GlassDivider />}
                 <View style={styles.specRow}>
-                  <Text style={[styles.specCode, { color: colors.primary }]}>{spec.code}</Text>
+                  <Text style={[styles.specCode, { color: colors.primaryGlow }]}>{spec.code}</Text>
                   <View style={styles.specBody}>
                     <Text style={[styles.specTitle, { color: colors.text }]}>{spec.title}</Text>
                     <Text style={[styles.specDetail, { color: colors.textMuted }]}>{spec.detail}</Text>
@@ -105,14 +94,16 @@ export function WelcomeScreen({ onEnter }) {
           </GlassSurface>
         </View>
 
-        <GlassPressable
-          style={[styles.enterBtn, { backgroundColor: colors.ctaBg }]}
+        <JewelButton
+          active
+          glowColor={colors.primaryGlow}
+          style={[styles.enterBtn, { backgroundColor: colors.ctaBg, borderColor: colors.borderActive }]}
           onPress={onEnter}
-          scaleTo={0.985}
+          scaleTo={0.98}
         >
-          <Text style={[styles.enterText, { color: colors.ctaText }]}>ENTER LISTENING ROOM</Text>
+          <Text style={[styles.enterText, { color: colors.ctaText }]}>ENTER AIRBEATS</Text>
           <Ionicons name="arrow-forward" size={18} color={colors.ctaText} />
-        </GlassPressable>
+        </JewelButton>
       </Animated.View>
     </SafeAreaView>
   );
@@ -156,43 +147,12 @@ const styles = StyleSheet.create({
   emblemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
-  },
-  vinylStage: {
-    width: 102,
-    height: 88,
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  vinylDisc: {
-    position: 'absolute',
-    right: 0,
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  vinylGroove: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  vinylInnerRing: {
-    position: 'absolute',
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
+    gap: 15,
   },
   logoFrame: {
-    width: 80,
-    height: 80,
-    padding: 7,
+    width: 86,
+    height: 86,
+    padding: 9,
     borderRadius: RADII.card,
     alignItems: 'center',
     justifyContent: 'center',
@@ -205,10 +165,9 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
   },
   title: {
-    fontFamily: SERIF_FONT,
-    fontSize: 27,
-    fontWeight: '700',
-    letterSpacing: -0.4,
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: -0.6,
     lineHeight: 33,
   },
   subtitle: {
@@ -228,9 +187,9 @@ const styles = StyleSheet.create({
   },
   specCode: {
     fontFamily: MONO_FONT,
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '800',
-    width: 48,
+    width: 24,
   },
   specBody: { flex: 1, gap: 2 },
   specTitle: { fontSize: 12.5, fontWeight: '800', letterSpacing: 0.4 },
@@ -238,6 +197,7 @@ const styles = StyleSheet.create({
   enterBtn: {
     height: 50,
     borderRadius: RADII.control,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
