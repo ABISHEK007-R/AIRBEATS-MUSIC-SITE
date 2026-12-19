@@ -81,7 +81,7 @@ export const musicApi = {
     return openCatalogService.buildUpcomingQueue(seedTrack, excludedKeys, location, limit, options);
   },
 
-  async getStreamAccess(track) {
+  async getStreamAccess(track, { offlineOnly = false } = {}) {
     // Always prefer verified offline downloaded file first for zero-latency offline & slow-kbps playback
     const localUri = await offlineDownloadManager.getVerifiedLocalUri(track).catch(() => null);
     if (localUri) {
@@ -95,6 +95,10 @@ export const musicApi = {
         adFree: true,
         premiumOnly: false,
       };
+    }
+
+    if (offlineOnly) {
+      throw new Error(`Offline queue locked — "${track?.title || 'this song'}" is not downloaded.`);
     }
 
     await networkHealthService.refreshConnectivity().catch(() => {});

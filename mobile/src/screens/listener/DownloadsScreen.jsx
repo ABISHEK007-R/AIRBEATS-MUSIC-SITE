@@ -86,13 +86,20 @@ export function DownloadsScreen({ navigation, embedded = false }) {
 
   const handlePlayAll = useCallback(() => {
     if (downloadedTracks.length > 0) {
-      playTrack(downloadedTracks[0], downloadedTracks);
+      playTrack(downloadedTracks[0], downloadedTracks, {
+        source: 'offline-downloads',
+        offlineOnly: true,
+      });
     }
   }, [downloadedTracks, playTrack]);
 
   const handleShuffle = useCallback(() => {
     if (downloadedTracks.length === 0) return;
-    playTrack(downloadedTracks[0], downloadedTracks, { shuffle: true });
+    playTrack(downloadedTracks[0], downloadedTracks, {
+      shuffle: true,
+      source: 'offline-downloads',
+      offlineOnly: true,
+    });
   }, [downloadedTracks, playTrack]);
 
   const handleRemoveSingle = useCallback(
@@ -268,7 +275,12 @@ export function DownloadsScreen({ navigation, embedded = false }) {
           rank={index + 1}
           isActive={currentTrack?.id === item.id}
           isFavorite={isFavorite(item.id)}
-          onPlay={(t) => playTrack(t, downloadedTracks)}
+          onPlay={(t) =>
+            playTrack(t, downloadedTracks, {
+              source: 'offline-downloads',
+              offlineOnly: true,
+            })
+          }
           onToggleFavorite={toggleFavorite}
           onAddToPlaylist={openAddToPlaylist}
           onRemoveDownload={handleRemoveSingle}

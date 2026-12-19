@@ -123,7 +123,10 @@ export function PlaylistDetailScreen({ route, navigation }) {
         );
         return;
       }
-      playTrack(downloadedPlaylistTracks[0], downloadedPlaylistTracks);
+      playTrack(downloadedPlaylistTracks[0], downloadedPlaylistTracks, {
+        source: 'offline-downloads',
+        offlineOnly: true,
+      });
       return;
     }
     playTrack(tracks[0], tracks);
@@ -138,7 +141,10 @@ export function PlaylistDetailScreen({ route, navigation }) {
         );
         return;
       }
-      playTrack(t, downloadedPlaylistTracks.length > 0 ? downloadedPlaylistTracks : [t]);
+      playTrack(t, downloadedPlaylistTracks.length > 0 ? downloadedPlaylistTracks : [t], {
+        source: 'offline-downloads',
+        offlineOnly: true,
+      });
       return;
     }
     playTrack(t, tracks);

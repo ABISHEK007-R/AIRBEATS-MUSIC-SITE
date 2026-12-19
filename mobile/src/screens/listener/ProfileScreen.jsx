@@ -58,7 +58,7 @@ export function ProfileScreen() {
   } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
-  const appVersion = Constants.expoConfig?.version || '2.0.0';
+  const appVersion = Constants.expoConfig?.version || '2.1.0';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [calSliderWidth, setCalSliderWidth] = useState(240);
@@ -251,19 +251,36 @@ export function ProfileScreen() {
           <View style={styles.swatchGrid}>
             {themes.map((t) => {
               const active = t.id === selectedThemeId;
+              const shortName =
+                t.id === 'adaptive'
+                  ? 'Auto'
+                  : t.id === 'ocean'
+                    ? 'Cyan'
+                    : t.id === 'emerald'
+                      ? 'Emerald'
+                      : t.id === 'ochre'
+                        ? 'Amber'
+                        : t.id === 'violet'
+                          ? 'Violet'
+                          : t.id === 'rose'
+                            ? 'Rose'
+                            : t.name.split(' ')[0];
               return (
                 <GlassPressable
                   key={t.id}
-                  style={[
-                    styles.swatchTile,
-                    {
-                      backgroundColor: active ? colors.glassFillElevated : colors.bgDeep,
-                      borderColor: active ? t.swatch : colors.glassBorderSubtle,
-                    },
-                  ]}
+                  style={styles.swatchTile}
                   onPress={() => selectTheme(t.id)}
                 >
-                  <View style={[styles.swatchDot, { backgroundColor: t.swatch }]} />
+                  <View
+                    style={[
+                      styles.swatchDot,
+                      {
+                        backgroundColor: t.swatch,
+                        borderColor: active ? colors.text : colors.glassBorder,
+                        borderWidth: active ? 2 : 1,
+                      },
+                    ]}
+                  />
                   <Text
                     style={[
                       styles.swatchLabel,
@@ -271,7 +288,7 @@ export function ProfileScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {t.id === 'adaptive' ? 'Adaptive' : t.name}
+                    {shortName}
                   </Text>
                 </GlassPressable>
               );
@@ -569,22 +586,26 @@ const styles = StyleSheet.create({
   title: { fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
   swatchGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-    paddingTop: 2,
+    justifyContent: 'space-between',
+    gap: 6,
+    paddingTop: 4,
   },
   swatchTile: {
-    width: '48.8%',
-    flexDirection: 'row',
+    flex: 1,
     alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: RADII.control,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    gap: 5,
+    paddingVertical: 2,
   },
-  swatchDot: { width: 12, height: 12, borderRadius: RADII.xs },
-  swatchLabel: { fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  swatchDot: {
+    width: '100%',
+    height: 36,
+    borderRadius: RADII.tile,
+  },
+  swatchLabel: {
+    fontFamily: MONO_FONT,
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
   card: {
     paddingVertical: 14,
     paddingRight: 14,

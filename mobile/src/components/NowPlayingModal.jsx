@@ -27,7 +27,7 @@ import { useGroupSync } from '../context/GroupSyncContext';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer, usePlayerProgress } from '../context/PlayerContext';
 import { useTheme } from '../context/ThemeContext';
-import { lyricsService } from '../services/lyricsService';
+import { ROMAN_SCRIPT_MODES, lyricsService } from '../services/lyricsService';
 import { MONO_FONT, RADII } from '../theme/colors';
 import { formatDurationMs, formatDurationSeconds } from '../utils/formatDuration';
 
@@ -178,7 +178,11 @@ export function NowPlayingModal() {
     cycleRepeatMode,
     grantedQualityKbps,
     nowPlayingOpen,
+    isOfflineQueue,
+    offlineQueueFinished,
     setNowPlayingOpen,
+    replayOfflineQueue,
+    switchOfflineQueueToOnline,
     playFromUpcoming,
     removeUpcomingTrack,
     moveUpcomingTrack,
@@ -204,7 +208,7 @@ export function NowPlayingModal() {
   const [barWidth, setBarWidth] = useState(0);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [viewMode, setViewMode] = useState('DECK'); // 'DECK' | 'LYRICS' | 'QUEUE'
-  const [lyricsLang, setLyricsLang] = useState('original'); // 'original' | 'english'
+  const [lyricsLang, setLyricsLang] = useState('original'); // 'original' | 'roman' | 'tanglish' | 'tenlish' | 'hinglish' | ...
   const [userPausedAutoScroll, setUserPausedAutoScroll] = useState(false);
   const [livePositionSec, setLivePositionSec] = useState(0);
   const [lyricsState, setLyricsState] = useState({
@@ -215,7 +219,8 @@ export function NowPlayingModal() {
     source: null,
     cachedOffline: false,
     activeLang: 'original',
-    translationFallbackNotice: null,
+    romanLabel: 'Romanized',
+    scriptNotice: null,
   });
 
   const lyricsScrollRef = useRef(null);
@@ -271,24 +276,26 @@ export function NowPlayingModal() {
         source: null,
         cachedOffline: false,
         activeLang: requestedLang,
-        translationFallbackNotice: null,
+        romanLabel: prev.romanLabel || 'Romanized',
+        scriptNotice: null,
       }));
 
       const res = await lyricsService
         .getLyricsForTrack(currentTrack, {
-          offlineOnly: isOffline,
+          offlineOnly: isOffline || isOfflineQueue,
           forceRefresh,
           pinOffline: isTrackDownloaded,
           targetLanguage: requestedLang,
         })
         .catch(() => ({
-          status: isOffline ? 'UNAVAILABLE_OFFLINE' : 'UNAVAILABLE',
+          status: isOffline || isOfflineQueue ? 'UNAVAILABLE_OFFLINE' : 'UNAVAILABLE',
           isSynced: false,
           lines: [],
           source: null,
           cachedOffline: false,
           activeLang: requestedLang,
-          translationFallbackNotice: null,
+          romanLabel: 'Romanized',
+          scriptNotice: null,
         }));
 
       setLyricsState((curr) => {
@@ -301,21 +308,26 @@ export function NowPlayingModal() {
           source: res.source || null,
           cachedOffline: Boolean(res.cachedOffline),
           activeLang: res.activeLang || requestedLang,
-          translationFallbackNotice: res.translationFallbackNotice || null,
+          romanLabel: res.romanLabel || 'Romanized',
+          scriptNotice: res.scriptNotice || null,
         };
       });
     },
-    [currentTrack, isOffline, isTrackDownloaded, lyricsLang]
+    [currentTrack, isOffline, isOfflineQueue, isTrackDownloaded, lyricsLang]
   );
 
   useEffect(() => {
     if (!currentTrack) return;
+    manualLyricsScrollTsRef.current = 0;
+    setUserPausedAutoScroll(false);
     loadLyricsForActiveTrack({ forceRefresh: false, targetLanguage: lyricsLang });
   }, [currentTrack?.id, loadLyricsForActiveTrack, lyricsLang]);
 
   const handleToggleLyricsLanguage = useCallback(
-    async (nextLang) => {
-      const normalized = nextLang === 'english' ? 'english' : 'original';
+    async (nextMode) => {
+      const normalized = lyricsService.normalizeLyricsScriptMode(nextMode);
+      manualLyricsScrollTsRef.current = 0;
+      setUserPausedAutoScroll(false);
       setLyricsLang(normalized);
       await lyricsService.setPreferredLanguage(normalized);
       loadLyricsForActiveTrack({ forceRefresh: false, targetLanguage: normalized });
@@ -349,10 +361,16 @@ export function NowPlayingModal() {
   }, []);
 
   useEffect(() => {
-    if (viewMode !== 'LYRICS' || activeLyricIdx < 0) return;
-    if (Date.now() - manualLyricsScrollTsRef.current < 3200) return;
+    if (viewMode !== 'LYRICS' || activeLyricIdx < 0) return undefined;
+    if (Date.now() - manualLyricsScrollTsRef.current < 3200) return undefined;
     scrollToActiveLyric(activeLyricIdx);
-  }, [viewMode, activeLyricIdx, scrollToActiveLyric]);
+    const settleTimer = setTimeout(() => {
+      if (Date.now() - manualLyricsScrollTsRef.current >= 3200) {
+        scrollToActiveLyric(activeLyricIdx);
+      }
+    }, 90);
+    return () => clearTimeout(settleTimer);
+  }, [viewMode, activeLyricIdx, lyricsState.activeLang, scrollToActiveLyric]);
 
   const handleLyricsDragStart = useCallback(() => {
     manualLyricsScrollTsRef.current = Date.now();
@@ -392,11 +410,14 @@ export function NowPlayingModal() {
   const syncActive = isHosting || isClientConnected;
   const accentGlow = syncActive ? colors.syncAccent : colors.primary;
 
-  let syncBannerLabel = `${grantedQualityKbps || 320} KBPS STUDIO AUDIO`;
+  let syncBannerLabel = isOfflineQueue
+    ? 'OFFLINE QUEUE • LOCAL ONLY'
+    : `${grantedQualityKbps || 320} KBPS STUDIO AUDIO`;
   let deviceFooterLabel = 'Solo Device';
   if (syncActive) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(localSyncStatus?.downloadPct) || 0)));
-    const devCount = (connectedPeers?.size || 0) + 1;
+    const peerCount = Array.isArray(connectedPeers) ? connectedPeers.length : connectedPeers?.size || 0;
+    const devCount = peerCount + 1;
     deviceFooterLabel = `${devCount} Synced`;
     if (localSyncStatus?.readyState === 'DOWNLOADING') {
       syncBannerLabel = `BUFFERING ${pct}% • START AT 30%`;
@@ -691,51 +712,45 @@ export function NowPlayingModal() {
             </View>
 
             <View style={styles.langToggleBar}>
-              <View style={styles.langPillsRow}>
-                <JewelButton
-                  active={lyricsLang === 'original'}
-                  glowColor={colors.primary}
-                  style={[
-                    styles.langSwitchBtn,
-                    {
-                      backgroundColor: lyricsLang === 'original' ? colors.primaryMuted : colors.bgDeep,
-                      borderColor: lyricsLang === 'original' ? colors.borderActive : colors.glassBorderSubtle,
-                    },
-                  ]}
-                  onPress={() => handleToggleLyricsLanguage('original')}
-                >
-                  <Text
-                    style={[
-                      styles.langSwitchText,
-                      { color: lyricsLang === 'original' ? colors.text : colors.textMuted },
-                    ]}
-                  >
-                    {trackOrigLangLabel}
-                  </Text>
-                </JewelButton>
-
-                <JewelButton
-                  active={lyricsLang === 'english'}
-                  glowColor={colors.primaryGlow}
-                  style={[
-                    styles.langSwitchBtn,
-                    {
-                      backgroundColor: lyricsLang === 'english' ? colors.primaryMuted : colors.bgDeep,
-                      borderColor: lyricsLang === 'english' ? colors.borderActive : colors.glassBorderSubtle,
-                    },
-                  ]}
-                  onPress={() => handleToggleLyricsLanguage('english')}
-                >
-                  <Text
-                    style={[
-                      styles.langSwitchText,
-                      { color: lyricsLang === 'english' ? colors.text : colors.textMuted },
-                    ]}
-                  >
-                    ENGLISH
-                  </Text>
-                </JewelButton>
-              </View>
+              <ScrollView
+                style={{ flex: 1 }}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.langPillsRow}
+              >
+                {ROMAN_SCRIPT_MODES.map((mode) => {
+                  const isActive =
+                    lyricsLang === mode.id ||
+                    (lyricsLang === 'roman' &&
+                      mode.id !== 'original' &&
+                      mode.label.toLowerCase() === String(lyricsState.romanLabel || '').toLowerCase());
+                  const chipLabel = mode.id === 'original' ? trackOrigLangLabel : mode.label.toUpperCase();
+                  return (
+                    <JewelButton
+                      key={mode.id}
+                      active={isActive}
+                      glowColor={colors.primaryGlow}
+                      style={[
+                        styles.langSwitchBtn,
+                        {
+                          backgroundColor: isActive ? colors.primaryMuted : colors.bgDeep,
+                          borderColor: isActive ? colors.borderActive : colors.glassBorderSubtle,
+                        },
+                      ]}
+                      onPress={() => handleToggleLyricsLanguage(mode.id)}
+                    >
+                      <Text
+                        style={[
+                          styles.langSwitchText,
+                          { color: isActive ? colors.text : colors.textMuted },
+                        ]}
+                      >
+                        {chipLabel}
+                      </Text>
+                    </JewelButton>
+                  );
+                })}
+              </ScrollView>
 
               {lyricsState.status !== 'LOADING' && (
                 <TouchableOpacity
@@ -747,7 +762,7 @@ export function NowPlayingModal() {
               )}
             </View>
 
-            {lyricsState.translationFallbackNotice ? (
+            {lyricsState.scriptNotice ? (
               <View
                 style={[
                   styles.fallbackNoticeBar,
@@ -756,7 +771,7 @@ export function NowPlayingModal() {
               >
                 <Ionicons name="language-outline" size={13} color={colors.gold} />
                 <Text style={[styles.fallbackNoticeText, { color: colors.textMuted }]} numberOfLines={2}>
-                  {lyricsState.translationFallbackNotice}
+                  {lyricsState.scriptNotice}
                 </Text>
               </View>
             ) : null}
@@ -765,8 +780,8 @@ export function NowPlayingModal() {
               <View style={styles.queueEmpty}>
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.queueEmptySub, { color: colors.textMuted }]}>
-                  {lyricsLang === 'english'
-                    ? 'Preparing English lyrics & sync timings...'
+                  {lyricsLang !== 'original'
+                    ? 'Preparing Romanized lyrics & sync timings...'
                     : 'Fetching synchronized lyrics...'}
                 </Text>
               </View>
@@ -1025,6 +1040,34 @@ export function NowPlayingModal() {
             </Text>
           </View>
         </View>
+
+        {offlineQueueFinished && (
+          <View
+            style={[
+              styles.offlineDoneCard,
+              { backgroundColor: colors.glassFillElevated, borderColor: colors.syncBorder },
+            ]}
+          >
+            <Text style={[styles.offlineDoneText, { color: colors.text }]}>
+              Offline queue finished — tap to replay or switch to online
+            </Text>
+            <View style={styles.offlineDoneActions}>
+              <JewelButton
+                active
+                style={[styles.offlineDoneBtn, { backgroundColor: colors.syncAccent, borderColor: colors.syncBorder }]}
+                onPress={replayOfflineQueue}
+              >
+                <Text style={[styles.offlineDoneBtnText, { color: colors.ctaText }]}>Replay Offline</Text>
+              </JewelButton>
+              <JewelButton
+                style={[styles.offlineDoneBtn, { backgroundColor: colors.bgDeep, borderColor: colors.glassBorder }]}
+                onPress={switchOfflineQueueToOnline}
+              >
+                <Text style={[styles.offlineDoneBtnText, { color: colors.text }]}>Switch to Online</Text>
+              </JewelButton>
+            </View>
+          </View>
+        )}
 
         <View style={styles.transportConsole}>
           <JewelButton
@@ -1312,7 +1355,9 @@ const styles = StyleSheet.create({
   },
   langPillsRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
+    paddingRight: 8,
   },
   langSwitchBtn: {
     borderWidth: 1,
@@ -1367,6 +1412,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   queueListContent: { gap: 6, paddingBottom: 8 },
+  offlineDoneCard: {
+    borderWidth: 1,
+    borderRadius: RADII.tile,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 7,
+    marginBottom: 4,
+  },
+  offlineDoneText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  offlineDoneActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  offlineDoneBtn: {
+    flex: 1,
+    height: 32,
+    borderWidth: 1,
+    borderRadius: RADII.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offlineDoneBtnText: {
+    fontFamily: MONO_FONT,
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
   preselectBanner: {
     flexDirection: 'row',
     alignItems: 'center',

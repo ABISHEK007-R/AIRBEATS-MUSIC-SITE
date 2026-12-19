@@ -37,7 +37,10 @@ export function FavoritesScreen({ navigation }) {
         Alert.alert('Offline', 'No favorite songs are downloaded yet.');
         return;
       }
-      playTrack(downloadedFavs[0], downloadedFavs);
+      playTrack(downloadedFavs[0], downloadedFavs, {
+        source: 'offline-downloads',
+        offlineOnly: true,
+      });
       return;
     }
     playTrack(favorites[0], favorites);
@@ -49,7 +52,10 @@ export function FavoritesScreen({ navigation }) {
       Alert.alert('Offline', 'No downloaded favorites available right now.');
       return;
     }
-    playTrack(pool[0], pool, { shuffle: true });
+    playTrack(pool[0], pool, {
+      shuffle: true,
+      ...(isOffline ? { source: 'offline-downloads', offlineOnly: true } : {}),
+    });
   }, [favorites, downloadedFavs, isOffline, playTrack]);
 
   const handleDownloadMissingFavs = useCallback(async () => {

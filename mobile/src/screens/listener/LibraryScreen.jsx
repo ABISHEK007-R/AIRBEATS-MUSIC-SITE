@@ -49,7 +49,7 @@ export function LibraryScreen({ navigation, route }) {
     createPlaylist,
   } = useLibrary();
   const { location } = useLocation();
-  const { downloadStats, isOffline, getMissingPlaylistInfo, downloadMissingPlaylist } = useDownloads();
+  const { downloadStats, isOffline, isDownloaded, getMissingPlaylistInfo, downloadMissingPlaylist } = useDownloads();
   const { currentTrack, playTrack } = usePlayer();
   const langProfile = getStateLanguageProfile(location);
 
@@ -364,16 +364,40 @@ export function LibraryScreen({ navigation, route }) {
               <View style={styles.favActionRow}>
                 <GlassPressable
                   style={[styles.playAllFavBtn, { flex: 1, backgroundColor: colors.ctaBg }]}
-                  onPress={() => playTrack(favorites[0], favorites)}
+                  onPress={() => {
+                    if (isOffline) {
+                      const offlineFavs = favorites.filter((t) => isDownloaded(t));
+                      if (offlineFavs.length === 0) {
+                        Alert.alert('Offline', 'No favorite songs are downloaded yet.');
+                        return;
+                      }
+                      playTrack(offlineFavs[0], offlineFavs, {
+                        source: 'offline-downloads',
+                        offlineOnly: true,
+                      });
+                      return;
+                    }
+                    playTrack(favorites[0], favorites);
+                  }}
                 >
                   <Ionicons name="play" size={15} color={colors.ctaText} />
                   <Text style={[styles.playAllFavText, { color: colors.ctaText }]}>
-                    Play All
+                    {isOffline ? 'Play Offline' : 'Play All'}
                   </Text>
                 </GlassPressable>
                 <GlassPressable
                   style={[styles.favSecBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                  onPress={() => playTrack(favorites[0], favorites, { shuffle: true })}
+                  onPress={() => {
+                    const pool = isOffline ? favorites.filter((t) => isDownloaded(t)) : favorites;
+                    if (pool.length === 0) {
+                      Alert.alert('Offline', 'No downloaded favorites available right now.');
+                      return;
+                    }
+                    playTrack(pool[0], pool, {
+                      shuffle: true,
+                      ...(isOffline ? { source: 'offline-downloads', offlineOnly: true } : {}),
+                    });
+                  }}
                 >
                   <Ionicons name="shuffle" size={15} color={colors.text} />
                   <Text style={[styles.favSecBtnText, { color: colors.text }]}>Shuffle</Text>
@@ -410,7 +434,21 @@ export function LibraryScreen({ navigation, route }) {
               track={item}
               isActive={currentTrack?.id === item.id}
               isFavorite={isFavorite(item.id)}
-              onPlay={(t) => playTrack(t, favorites)}
+              onPlay={(t) => {
+                if (isOffline) {
+                  if (!isDownloaded(t)) {
+                    Alert.alert('Offline Mode', `"${t.title}" is not downloaded yet.`);
+                    return;
+                  }
+                  const offlineFavs = favorites.filter((f) => isDownloaded(f));
+                  playTrack(t, offlineFavs.length > 0 ? offlineFavs : [t], {
+                    source: 'offline-downloads',
+                    offlineOnly: true,
+                  });
+                  return;
+                }
+                playTrack(t, favorites);
+              }}
               onToggleFavorite={toggleFavorite}
               onAddToPlaylist={openAddToPlaylist}
             />

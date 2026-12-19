@@ -34,6 +34,8 @@ export function PlayerProvider({ children }) {
   const [activeQueueGenreLabel, setActiveQueueGenreLabel] = useState(null);
   const [grantedQualityKbps, setGrantedQualityKbps] = useState(320);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [isOfflineQueue, setIsOfflineQueue] = useState(false);
+  const [offlineQueueFinished, setOfflineQueueFinished] = useState(false);
 
   const [progressState, setProgressState] = useState({
     positionSec: 0,
@@ -45,6 +47,7 @@ export function PlayerProvider({ children }) {
   const originalQueueOrderRef = useRef([]);
   const shuffleEnabledRef = useRef(false);
   const repeatModeRef = useRef('off');
+  const offlineQueueRef = useRef(false);
   const currentIndexRef = useRef(-1);
   const locationRef = useRef(location);
   const recentTracksRef = useRef([]);
@@ -86,6 +89,7 @@ export function PlayerProvider({ children }) {
   }, [clearSyncScheduleTimer]);
 
   const prefetchNextTrack = useCallback((list, index, reqSeq) => {
+    if (offlineQueueRef.current) return;
     const candidate = list?.[index + 1];
     if (candidate?.playbackUrl) {
       const localAvailable = offlineDownloadManager.getLocalUriSync(candidate);
@@ -158,6 +162,7 @@ export function PlayerProvider({ children }) {
       setQueue(list);
       setCurrentIndex(index);
       setIsPlaying(shouldPlay);
+      setOfflineQueueFinished(false);
       setProgressState({
         positionSec: initialSeekSec,
         durationSec: (target.durationMs || 0) / 1000,
@@ -168,7 +173,7 @@ export function PlayerProvider({ children }) {
       try {
         const access = overrideUrl
           ? { streamUrl: overrideUrl, isLocalOffline: String(overrideUrl).startsWith('file://') }
-          : await musicApi.getStreamAccess(target);
+          : await musicApi.getStreamAccess(target, { offlineOnly: offlineQueueRef.current });
         const resolvedUrl = access.streamUrl;
         if (reqSeq !== playRequestSeqRef.current) return;
 
@@ -327,7 +332,7 @@ export function PlayerProvider({ children }) {
             const localUri =
               offlineDownloadManager.getLocalUriSync(cand) ||
               (await offlineDownloadManager.getVerifiedLocalUri(cand).catch(() => null));
-            if (localUri || !networkHealthService.isOffline) {
+            if (localUri || (!offlineQueueRef.current && !networkHealthService.isOffline)) {
               await startTrackAtIndexRef.current?.(list, nextIdx, {
                 fromRemoteSync: false,
                 initialSeekSec: 0,
@@ -359,6 +364,14 @@ export function PlayerProvider({ children }) {
     // When connected as Hotspot Wi-Fi sync client, let the Host lead track progression
     if (groupSyncService.isListenerSyncLocked?.() || groupSyncService.status === 'CONNECTED') {
       setIsPlaying(false);
+      return;
+    }
+
+    // Strict Offline-to-Online Boundary: never auto-switch to online streaming from an offline queue
+    if (offlineQueueRef.current) {
+      await audioManager.setPlaying(false).catch(() => {});
+      setIsPlaying(false);
+      setOfflineQueueFinished(true);
       return;
     }
 
@@ -473,6 +486,13 @@ export function PlayerProvider({ children }) {
       return;
     }
 
+    if (offlineQueueRef.current) {
+      await audioManager.setPlaying(false).catch(() => {});
+      setIsPlaying(false);
+      setOfflineQueueFinished(true);
+      return;
+    }
+
     await handleSmartAutoNext();
   }, [handleSmartAutoNext]);
 
@@ -502,8 +522,40 @@ export function PlayerProvider({ children }) {
       await startTrackAtIndexRef.current?.(q, 0);
       return;
     }
+    if (offlineQueueRef.current) {
+      await audioManager.setPlaying(false).catch(() => {});
+      setIsPlaying(false);
+      setOfflineQueueFinished(true);
+      return;
+    }
     await handleSmartAutoNext();
   }, [guardListenerManualAction, handleSmartAutoNext]);
+
+  const replayOfflineQueue = useCallback(async () => {
+    const q = queueRef.current;
+    if (q.length === 0) return;
+    setOfflineQueueFinished(false);
+    offlineQueueRef.current = true;
+    setIsOfflineQueue(true);
+    await startTrackAtIndexRef.current?.(q, 0, { initialSeekSec: 0, shouldPlay: true });
+  }, []);
+
+  const switchOfflineQueueToOnline = useCallback(async () => {
+    offlineQueueRef.current = false;
+    setIsOfflineQueue(false);
+    setOfflineQueueFinished(false);
+    await networkHealthService.refreshConnectivity({ force: true }).catch(() => {});
+    if (networkHealthService.isOffline) {
+      Alert.alert(
+        'Still Offline',
+        'No internet connection detected. Connect to Wi-Fi or mobile data to switch to online streaming.'
+      );
+      offlineQueueRef.current = true;
+      setIsOfflineQueue(true);
+      return;
+    }
+    await handleSmartAutoNext();
+  }, [handleSmartAutoNext]);
 
   const skipPrevious = useCallback(async () => {
     if (guardListenerManualAction()) return;
@@ -1023,11 +1075,25 @@ export function PlayerProvider({ children }) {
       setActiveQueueGenreLabel(nextGenreCtx?.title || null);
       prefetchedSmartNextRef.current = { forTrackId: null, nextTrack: null };
 
+      const allLocal =
+        activeList.length > 0 &&
+        activeList.every((t) => Boolean(offlineDownloadManager.getLocalUriSync(t)));
+      const shouldLockOffline = Boolean(
+        options?.offlineOnly === true ||
+          options?.source === 'offline-downloads' ||
+          networkHealthService.isOffline ||
+          allLocal
+      );
+      offlineQueueRef.current = shouldLockOffline;
+      setIsOfflineQueue(shouldLockOffline);
+      setOfflineQueueFinished(false);
+
       await startTrackAtIndex(activeList, resolvedIdx);
 
-      // Populate Upcoming Song List strictly matching active genre & language
+      // Populate Upcoming Song List strictly matching active genre & language (NEVER when offline-contained)
       const remainingTail = activeList.length - 1 - resolvedIdx;
       if (
+        !shouldLockOffline &&
         (options?.source === 'search' ||
           activeList.length <= 1 ||
           (options?.source === 'genre-mix' && remainingTail <= 2)) &&
@@ -1168,8 +1234,12 @@ export function PlayerProvider({ children }) {
       activeQueueGenreLabel,
       grantedQualityKbps,
       nowPlayingOpen,
+      isOfflineQueue,
+      offlineQueueFinished,
       setNowPlayingOpen,
       playTrack,
+      replayOfflineQueue,
+      switchOfflineQueueToOnline,
       toggleShuffle,
       cycleRepeatMode,
       setRepeatMode: setRepeatModeSafe,
@@ -1194,7 +1264,11 @@ export function PlayerProvider({ children }) {
       activeQueueGenreLabel,
       grantedQualityKbps,
       nowPlayingOpen,
+      isOfflineQueue,
+      offlineQueueFinished,
       playTrack,
+      replayOfflineQueue,
+      switchOfflineQueueToOnline,
       toggleShuffle,
       cycleRepeatMode,
       setRepeatModeSafe,
