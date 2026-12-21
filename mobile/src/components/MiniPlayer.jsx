@@ -37,7 +37,7 @@ export function MiniPlayer() {
         style={[
           styles.container,
           {
-            backgroundColor: colors.glassFillDock,
+            backgroundColor: colors.bgDeep,
             borderTopColor: syncActive ? colors.syncBorder : colors.glassBorder,
           },
         ]}
@@ -174,7 +174,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    zIndex: 35,
+    zIndex: 44,
+    elevation: 14,
   },
   container: {
     borderTopWidth: 1,

@@ -138,63 +138,78 @@ export function LibraryScreen({ navigation, route }) {
 
       <View style={styles.segmentWrap}>
         <GlassPressable
+          active={section === 'DOWNLOADS'}
+          containerStyle={{ flex: 1 }}
           style={[
             styles.segmentBtn,
             {
-              backgroundColor: section === 'DOWNLOADS' ? colors.ctaBg : colors.glassFill,
+              backgroundColor: section === 'DOWNLOADS' ? colors.ctaBg : colors.surfaceSolid,
               borderColor: section === 'DOWNLOADS' ? colors.ctaBg : colors.glassBorder,
             },
           ]}
           onPress={() => setSection('DOWNLOADS')}
           scaleTo={0.99}
+          accessibilityLabel={`Downloads (${downloadStats.completedCount})`}
         >
           <Text
+            numberOfLines={1}
+            allowFontScaling={false}
             style={[
               styles.segmentText,
-              { color: section === 'DOWNLOADS' ? colors.ctaText : colors.textMuted },
+              { color: section === 'DOWNLOADS' ? colors.ctaText : colors.text },
             ]}
           >
-            Downloads ({downloadStats.completedCount})
+            {`Downloads (${downloadStats.completedCount})`}
           </Text>
         </GlassPressable>
         <GlassPressable
+          active={section === 'PLAYLISTS'}
+          containerStyle={{ flex: 1 }}
           style={[
             styles.segmentBtn,
             {
-              backgroundColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassFill,
+              backgroundColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.surfaceSolid,
               borderColor: section === 'PLAYLISTS' ? colors.ctaBg : colors.glassBorder,
             },
           ]}
           onPress={() => setSection('PLAYLISTS')}
           scaleTo={0.99}
+          accessibilityLabel="Playlists"
         >
           <Text
+            numberOfLines={1}
+            allowFontScaling={false}
             style={[
               styles.segmentText,
-              { color: section === 'PLAYLISTS' ? colors.ctaText : colors.textMuted },
+              { color: section === 'PLAYLISTS' ? colors.ctaText : colors.text },
             ]}
           >
             Playlists
           </Text>
         </GlassPressable>
         <GlassPressable
+          active={section === 'FAVORITES'}
+          containerStyle={{ flex: 1 }}
           style={[
             styles.segmentBtn,
             {
-              backgroundColor: section === 'FAVORITES' ? colors.ctaBg : colors.glassFill,
+              backgroundColor: section === 'FAVORITES' ? colors.ctaBg : colors.surfaceSolid,
               borderColor: section === 'FAVORITES' ? colors.ctaBg : colors.glassBorder,
             },
           ]}
           onPress={() => setSection('FAVORITES')}
           scaleTo={0.99}
+          accessibilityLabel={`Favorites (${favorites.length})`}
         >
           <Text
+            numberOfLines={1}
+            allowFontScaling={false}
             style={[
               styles.segmentText,
-              { color: section === 'FAVORITES' ? colors.ctaText : colors.textMuted },
+              { color: section === 'FAVORITES' ? colors.ctaText : colors.text },
             ]}
           >
-            Favorites ({favorites.length})
+            {`Favorites (${favorites.length})`}
           </Text>
         </GlassPressable>
       </View>
@@ -208,7 +223,7 @@ export function LibraryScreen({ navigation, route }) {
           windowSize={5}
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: currentTrack ? 154 : 88 },
+            { paddingBottom: currentTrack ? 176 : 104 },
           ]}
           ListHeaderComponent={
             <View style={{ gap: 14, marginBottom: 6 }}>
@@ -357,7 +372,7 @@ export function LibraryScreen({ navigation, route }) {
           keyExtractor={(item, idx) => `${item.id}-${idx}`}
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: currentTrack ? 154 : 88 },
+            { paddingBottom: currentTrack ? 176 : 104 },
           ]}
           ListHeaderComponent={
             favorites.length > 0 ? (
@@ -528,8 +543,11 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   segmentBtn: {
-    flex: 1,
+    minHeight: 38,
+    width: '100%',
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
     paddingVertical: 9,
     borderWidth: 1,
     borderRadius: RADII.control,

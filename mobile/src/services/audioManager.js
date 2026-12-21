@@ -38,6 +38,7 @@ class BackgroundAudioManager {
     this.currentDurationSec = 0;
     this.currentTrackMeta = null;
     this.finishNotifiedForToken = 0;
+    this.repeatOneEnabled = false;
     this.playToken = 0;
     this.isSwitchingTrack = false;
     this.lastLoadTs = 0;
@@ -232,7 +233,73 @@ class BackgroundAudioManager {
     this.expoAudioReady = true;
   }
 
+  setRepeatOne(enabled) {
+    this.repeatOneEnabled = Boolean(enabled);
+    if (this.usingRntp && rntp && rntpModule?.RepeatMode) {
+      const mode = this.repeatOneEnabled ? rntpModule.RepeatMode.Track : rntpModule.RepeatMode.Off;
+      rntp.setRepeatMode?.(mode)?.catch?.(() => {});
+    }
+    if (this.expoSound && typeof this.expoSound.setIsLoopingAsync === 'function') {
+      this.expoSound.setIsLoopingAsync(this.repeatOneEnabled).catch(() => {});
+    }
+  }
+
+  async replayFromStart() {
+    this.finishNotifiedForToken = 0;
+    this.explicitPauseRequestedForToken = 0;
+    this.intendedPlaying = true;
+    this.playCommandAtMs = Date.now();
+    this.lastLoadTs = Date.now();
+    try {
+      if (this.usingNativeOboe && AirBeatsNative?.scheduleNativeSyncStart && AirBeatsNative?.getMonotonicMs) {
+        const nowM = await AirBeatsNative.getMonotonicMs();
+        await AirBeatsNative.scheduleNativeSyncStart(nowM + 8, 0);
+        return true;
+      }
+      if (this.usingRntp && rntp) {
+        await rntp.seekTo(0);
+        await rntp.play();
+        return true;
+      }
+      if (this.expoSound) {
+        if (typeof this.expoSound.replayAsync === 'function') {
+          await this.expoSound.replayAsync();
+        } else {
+          await this.expoSound.setStatusAsync({ positionMillis: 0, shouldPlay: true });
+        }
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
   notifyFinishedOnce() {
+    if (this.repeatOneEnabled) {
+      this.replayFromStart().then((ok) => {
+        if (ok) {
+          this.onStatusChange?.({
+            isPlaying: true,
+            isBuffering: false,
+            positionSec: 0,
+            durationSec: this.currentDurationSec,
+            didJustFinish: false,
+          });
+        } else if (this.finishNotifiedForToken !== this.playToken) {
+          this.finishNotifiedForToken = this.playToken;
+          this.intendedPlaying = false;
+          this.onStatusChange?.({
+            isPlaying: false,
+            isBuffering: false,
+            positionSec: this.currentDurationSec,
+            durationSec: this.currentDurationSec,
+            didJustFinish: true,
+          });
+        }
+      });
+      return;
+    }
     if (this.finishNotifiedForToken === this.playToken) return;
     this.finishNotifiedForToken = this.playToken;
     this.intendedPlaying = false;
@@ -350,6 +417,7 @@ class BackgroundAudioManager {
         targetLocal || targetLoopback ? { uri: targetUri } : { uri: targetUri, headers: STREAM_HEADERS },
         {
           shouldPlay: autoPlay,
+          isLooping: Boolean(this.repeatOneEnabled),
           positionMillis: initialSeekSec > 0 ? Math.round(initialSeekSec * 1000) : 0,
           progressUpdateIntervalMillis: 240,
         },
@@ -569,6 +637,11 @@ class BackgroundAudioManager {
           },
         ]);
         if (token !== this.playToken) return token;
+        if (rntpModule?.RepeatMode) {
+          await rntp
+            .setRepeatMode?.(this.repeatOneEnabled ? rntpModule.RepeatMode.Track : rntpModule.RepeatMode.Off)
+            ?.catch?.(() => {});
+        }
         if (initialSeekSec > 0.2) {
           await rntp.seekTo(initialSeekSec).catch(() => {});
         }

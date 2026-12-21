@@ -727,7 +727,7 @@ export function HomeScreen({ navigation }) {
           ListFooterComponent={renderAuthorsFooter}
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: currentTrack ? 154 : 88 },
+            { paddingBottom: currentTrack ? 176 : 104 },
           ]}
           initialNumToRender={10}
           maxToRenderPerBatch={8}

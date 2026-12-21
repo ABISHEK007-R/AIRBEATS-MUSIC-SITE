@@ -167,7 +167,7 @@ function ArchitecturalConsoleRail({ state, navigation }) {
         styles.dockWrap,
         {
           paddingBottom: Math.max(insets.bottom, 6),
-          backgroundColor: colors.glassFillDock,
+          backgroundColor: colors.bg,
           borderTopColor: colors.glassBorder,
         },
       ]}
@@ -288,7 +288,8 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     borderTopWidth: 1,
-    zIndex: 40,
+    zIndex: 50,
+    elevation: 18,
     ...GLASS_SHADOWS.dock,
   },
   dockRow: {

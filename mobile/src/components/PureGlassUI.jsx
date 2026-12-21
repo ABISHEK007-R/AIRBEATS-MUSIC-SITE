@@ -128,6 +128,7 @@ export function GlassSurface({
 export function JewelButton({
   children,
   style,
+  containerStyle,
   onPress,
   onLongPress,
   disabled = false,
@@ -141,6 +142,38 @@ export function JewelButton({
   const { colors } = useTheme();
   const scale = useRef(new Animated.Value(1)).current;
   const resolvedGlow = glowColor || colors.primaryGlow;
+
+  // Hoist outer flex/width/margin layout properties onto Pressable so Android Flexbox
+  // never collapses inner Animated.View buttons (fixes blank flex:1 segmented buttons).
+  const flatStyle = StyleSheet.flatten(style) || {};
+  const outerLayout = {};
+  const innerStyle = { ...flatStyle };
+  for (const key of [
+    'flex',
+    'flexGrow',
+    'flexShrink',
+    'flexBasis',
+    'alignSelf',
+    'margin',
+    'marginTop',
+    'marginBottom',
+    'marginLeft',
+    'marginRight',
+    'marginHorizontal',
+    'marginVertical',
+    'width',
+    'minWidth',
+    'maxWidth',
+  ]) {
+    if (innerStyle[key] !== undefined) {
+      outerLayout[key] = innerStyle[key];
+      delete innerStyle[key];
+    }
+  }
+  const innerStretchWidth =
+    outerLayout.flex !== undefined || outerLayout.flexGrow !== undefined || outerLayout.width !== undefined
+      ? { width: '100%' }
+      : null;
 
   const animateTo = (val) => {
     Animated.spring(scale, {
@@ -164,6 +197,8 @@ export function JewelButton({
       }}
       onPressOut={() => animateTo(1)}
       style={({ pressed }) => [
+        outerLayout,
+        containerStyle,
         pressed && !disabled ? { opacity: 0.88 } : null,
         disabled ? { opacity: 0.45 } : null,
       ]}
@@ -171,6 +206,7 @@ export function JewelButton({
       <Animated.View
         style={[
           styles.jewelBase,
+          innerStretchWidth,
           active && {
             borderColor: resolvedGlow,
             shadowColor: resolvedGlow,
@@ -179,7 +215,7 @@ export function JewelButton({
             shadowRadius: 8,
             elevation: 6,
           },
-          style,
+          innerStyle,
           { transform: [{ scale }] },
         ]}
       >

@@ -58,7 +58,7 @@ export function ProfileScreen() {
   } = useGroupSync();
   const { playlists, favorites, refreshAll } = useLibrary();
   const { currentTrack } = usePlayer();
-  const appVersion = Constants.expoConfig?.version || '2.1.0';
+  const appVersion = Constants.expoConfig?.version || '2.2.0';
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [calSliderWidth, setCalSliderWidth] = useState(240);
@@ -193,7 +193,7 @@ export function ProfileScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { paddingBottom: currentTrack ? 156 : 94 },
+          { paddingBottom: currentTrack ? 176 : 104 },
         ]}
         showsVerticalScrollIndicator={false}
       >

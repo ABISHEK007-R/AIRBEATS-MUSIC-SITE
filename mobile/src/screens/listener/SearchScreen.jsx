@@ -329,7 +329,7 @@ export function SearchScreen({ navigation, route }) {
           removeClippedSubviews
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: currentTrack ? 154 : 88 },
+            { paddingBottom: currentTrack ? 176 : 104 },
           ]}
           ListHeaderComponent={
             <View style={{ gap: 12 }}>

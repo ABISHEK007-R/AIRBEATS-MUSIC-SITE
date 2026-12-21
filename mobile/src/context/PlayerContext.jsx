@@ -471,7 +471,15 @@ export function PlayerProvider({ children }) {
     const mode = repeatModeRef.current;
 
     if (mode === 'one' && curIdx >= 0 && curIdx < q.length) {
-      await startTrackAtIndexRef.current?.(q, curIdx, { initialSeekSec: 0, shouldPlay: true });
+      lastSeekTsRef.current = Date.now();
+      lastPlayIntentTsRef.current = Date.now();
+      setOfflineQueueFinished(false);
+      setIsPlaying(true);
+      setProgressState((prev) => ({ ...prev, positionSec: 0, isBuffering: false }));
+      const replayed = await audioManager.replayFromStart().catch(() => false);
+      if (!replayed) {
+        await startTrackAtIndexRef.current?.(q, curIdx, { initialSeekSec: 0, shouldPlay: true });
+      }
       return;
     }
 
@@ -1019,12 +1027,18 @@ export function PlayerProvider({ children }) {
     }
   }, [guardListenerManualAction, shuffleUpcomingItems]);
 
+  useEffect(() => {
+    const isListenerLocked = groupSyncService.status === 'CONNECTED';
+    audioManager.setRepeatOne(repeatMode === 'one' && !isListenerLocked);
+  }, [repeatMode, currentTrack?.id]);
+
   const cycleRepeatMode = useCallback(() => {
     if (guardListenerManualAction()) return;
     setRepeatMode((prev) => {
       const idx = REPEAT_MODES.indexOf(prev);
       const next = REPEAT_MODES[(idx + 1) % REPEAT_MODES.length];
       repeatModeRef.current = next;
+      audioManager.setRepeatOne(next === 'one' && groupSyncService.status !== 'CONNECTED');
       return next;
     });
   }, [guardListenerManualAction]);
@@ -1033,6 +1047,7 @@ export function PlayerProvider({ children }) {
     if (guardListenerManualAction()) return;
     if (!REPEAT_MODES.includes(mode)) return;
     repeatModeRef.current = mode;
+    audioManager.setRepeatOne(mode === 'one' && groupSyncService.status !== 'CONNECTED');
     setRepeatMode(mode);
   }, [guardListenerManualAction]);
 
